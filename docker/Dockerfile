@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /openbyte ./cmd/openbyte
 
 # Server image
-FROM alpine:3.24 AS server
+FROM alpine:3.25 AS server
 
 RUN apk add --no-cache ca-certificates tzdata
 
