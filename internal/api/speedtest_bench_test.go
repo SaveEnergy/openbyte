@@ -37,6 +37,24 @@ func BenchmarkUploadHandler(b *testing.B) {
 	}
 }
 
+func BenchmarkDownloadParams(b *testing.B) {
+	for _, tc := range []struct{ name, query string }{
+		{"Browser", "duration=3&chunk=1048576"},
+		{"Encoded", "duration=%33&chunk=1048576"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/download?"+tc.query, nil)
+			b.ReportAllocs()
+			for b.Loop() {
+				d, chunk, err := parseDownloadParams(req, 300)
+				if err != nil || d != 3*time.Second || chunk != 1048576 {
+					b.Fatalf("duration %v chunk %d error %v", d, chunk, err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkWriteChunkFromSource mirrors HTTP /download chunking (speedtest_download.go) without timers or flushing.
 func BenchmarkWriteChunkFromSource(b *testing.B) {
 	source := make([]byte, 1024*1024)

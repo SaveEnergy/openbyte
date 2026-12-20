@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -220,6 +221,35 @@ func TestParseDownloadParamsBoundsDefaultByConfiguredMaximum(t *testing.T) {
 			t.Fatalf("max %d: duration = %v, want %v", tt.maxDurationSec, duration, tt.wantDuration)
 		}
 	}
+}
+
+func checkDownloadQuery(t *testing.T, raw string) {
+	t.Helper()
+	u := &url.URL{RawQuery: raw}
+	want := u.Query()
+	duration, chunk := downloadQuery(u)
+	if duration != want.Get("duration") || chunk != want.Get("chunk") {
+		t.Fatalf("query %q: got duration=%q chunk=%q, want %v", raw, duration, chunk, want)
+	}
+}
+
+func TestDownloadQueryParameterLimit(t *testing.T) {
+	for _, limit := range []string{"1", "2", "3"} {
+		t.Setenv("GODEBUG", "urlmaxqueryparams="+limit)
+		checkDownloadQuery(t, "duration=3")
+		checkDownloadQuery(t, "duration=3&chunk=65536")
+	}
+}
+
+func FuzzDownloadQuery(f *testing.F) {
+	for _, raw := range []string{
+		"", "duration=3&chunk=1048576", "chunk=65536&duration=5", "chunk=262144",
+		"duration=&chunk=", "duration=1&duration=2", "duration=3&chunk=65536&chunk=0",
+		"duration=+2", "duration=%2B2&ch%75nk=65536", "duration=%zz&duration=1", "duration=1;chunk=2",
+	} {
+		f.Add(raw)
+	}
+	f.Fuzz(checkDownloadQuery)
 }
 
 func TestNewRouterDoesNotBroadenFractionalDurationLimit(t *testing.T) {

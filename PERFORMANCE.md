@@ -133,6 +133,10 @@ response buffer to isolate request handling costs, including security
 headers and client IP resolution.
 Measure end-to-end latency separately with a browser.
 
+`BenchmarkDownloadParams` compares the browser's plain decimal query with an
+equivalent percent-encoded request. Both use the same duration and chunk
+limits. Query parsing runs once per download stream, before the first write.
+
 `BenchmarkLoggingMiddleware` isolates access logging around a handler that
 only writes a status. It covers text formatting with output discarded,
 disabled logging and a short successful upload that stays quiet.
