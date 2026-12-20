@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/saveenergy/openbyte/internal/config"
 )
 
 const testPathAPIUpload = "/api/v1/upload"
@@ -114,6 +116,80 @@ func TestAccessLogAtCompletion(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRateLimitedAccessLogIP(t *testing.T) {
+	var out bytes.Buffer
+	useAccessLogger(t, slog.NewJSONHandler(&out, nil))
+	cfg := &config.Config{
+		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
+		RateLimitPerIP: 1, GlobalRateLimit: 10,
+	}
+	r := &Router{clientIPResolver: NewClientIPResolver(cfg), limiter: NewRateLimiter(cfg)}
+	limited := r.applyRateLimit(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	direct := &Router{clientIPResolver: NewClientIPResolver(nil)}
+	for _, tc := range []struct {
+		logger            *Router
+		forwarded, wantIP string
+		status            int
+	}{
+		{r, "198.51.100.1, 203.0.113.1, 192.0.2.2", "203.0.113.1", http.StatusNoContent},
+		{r, "198.51.100.2, ::ffff:203.0.113.1", "203.0.113.1", http.StatusTooManyRequests},
+		// The outer logger has its own proxy trust policy.
+		{direct, "203.0.113.2", "192.0.2.1", http.StatusNoContent},
+		{r, "203.0.113.2", "203.0.113.2", http.StatusTooManyRequests},
+	} {
+		out.Reset()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/results/ABC12345", nil)
+		req.RemoteAddr = "192.0.2.1:8080"
+		req.Header.Set("X-Forwarded-For", tc.forwarded)
+		rec := httptest.NewRecorder()
+		tc.logger.LoggingMiddleware(limited).ServeHTTP(rec, req)
+		var entry struct {
+			IP     string
+			Status int
+		}
+		if err := json.Unmarshal(out.Bytes(), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != tc.status || entry.Status != tc.status || entry.IP != tc.wantIP {
+			t.Errorf("forwarded %q: status %d, log %s", tc.forwarded, rec.Code, out.Bytes())
+		}
+	}
+}
+
+func BenchmarkRateLimitedAccessLog(b *testing.B) {
+	useAccessLogger(b, slog.NewTextHandler(io.Discard, nil))
+	for _, tc := range []struct{ name, remote, forwarded string }{
+		{"direct", "198.51.100.1:80", ""},
+		{"proxy", "192.0.2.1:80", "198.51.100.1, 2001:db8::1, 192.0.2.2"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			cfg := &config.Config{
+				TrustProxyHeaders: tc.forwarded != "", TrustedProxyCIDRs: []string{"192.0.2.0/24"},
+				RateLimitPerIP: 100_000_000, GlobalRateLimit: 100_000_000,
+			}
+			r := &Router{clientIPResolver: NewClientIPResolver(cfg), limiter: NewRateLimiter(cfg)}
+			served := 0
+			h := r.LoggingMiddleware(r.applyRateLimit(func(w http.ResponseWriter, _ *http.Request) {
+				served++
+				w.WriteHeader(http.StatusOK)
+			}))
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/results/ABC12345", nil)
+			req.RemoteAddr = tc.remote
+			req.Header.Set("X-Forwarded-For", tc.forwarded)
+			w := &deadlineResponseWriter{header: make(http.Header)}
+			b.ReportAllocs()
+			for b.Loop() {
+				h.ServeHTTP(w, req)
+			}
+			if served != b.N {
+				b.Fatalf("served %d of %d requests", served, b.N)
+			}
+		})
+	}
 }
 
 func BenchmarkLoggingMiddleware(b *testing.B) {

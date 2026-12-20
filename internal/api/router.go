@@ -154,7 +154,7 @@ func (r *Router) pingJSON(req *http.Request) []byte {
 	const prefix = `{"client_ip":"`
 	// Reserve room for the longest address in this family, the closing
 	// quote, optional pre-encoded metadata and the closing brace.
-	ip := r.clientIPResolver.addrFromRequest(req)
+	ip, _ := r.clientIPResolver.addrFromRequest(req)
 	maxAddrLen := 15
 	if ip.Is6() {
 		maxAddrLen = 39
@@ -178,8 +178,4 @@ func (r *Router) HealthCheck(w http.ResponseWriter, req *http.Request) {
 	if _, err := w.Write([]byte(`{"status":"ok"}`)); err != nil {
 		slog.Warn("health: write response", "error", err)
 	}
-}
-
-func (r *Router) resolveClientIP(req *http.Request) string {
-	return r.clientIPResolver.FromRequest(req)
 }

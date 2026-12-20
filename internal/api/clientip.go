@@ -36,34 +36,39 @@ func NewClientIPResolver(cfg *config.Config) *ClientIPResolver {
 }
 
 func (r *ClientIPResolver) FromRequest(req *http.Request) string {
-	ip := r.addrFromRequest(req)
+	ip, literal := r.addrFromRequest(req)
+	if literal != "" {
+		return literal
+	}
 	if !ip.IsValid() {
 		return unknownClientIP
 	}
 	return ip.String()
 }
 
-func (r *ClientIPResolver) addrFromRequest(req *http.Request) netip.Addr {
-	remoteIP := parseClientIP(req.RemoteAddr)
+// Only return a reusable literal from the socket. Forwarded header
+// substrings could retain the entire header in a rate limit bucket.
+func (r *ClientIPResolver) addrFromRequest(req *http.Request) (netip.Addr, string) {
+	remoteIP, literal := parseClientAddress(req.RemoteAddr)
 	if r == nil || !r.trustProxyHeaders || !r.isTrustedProxy(remoteIP) {
-		return remoteIP
+		return remoteIP, literal
 	}
 
 	xff := req.Header.Get("X-Forwarded-For")
 	if clientIP := r.rightmostUntrustedIP(xff); clientIP.IsValid() {
-		return clientIP
+		return clientIP, ""
 	}
 	// When XFF contains only trusted hops, do not fall back to X-Real-IP:
 	// a proxy may not strip it, allowing an attacker to spoof (trusted XFF + fake X-Real-IP).
 	// Fall back to the direct connection (remoteAddr).
 	if xff != "" {
-		return remoteIP
+		return remoteIP, literal
 	}
 	if clientIP := parseClientIP(req.Header.Get("X-Real-IP")); clientIP.IsValid() {
-		return clientIP
+		return clientIP, ""
 	}
 
-	return remoteIP
+	return remoteIP, literal
 }
 
 // rightmostUntrustedIP walks X-Forwarded-For entries from right to left,
@@ -123,23 +128,32 @@ func parseTrustedProxyCIDRs(cidrs []string) ([]*net.IPNet, []string) {
 	return networks, invalid
 }
 
+func parseClientIP(value string) netip.Addr {
+	ip, _ := parseClientAddress(value)
+	return ip
+}
+
 // Accept a socket address or a bare proxy hop. Skip SplitHostPort for
 // bare IPs, including unbracketed IPv6, to avoid allocating a parse error.
-func parseClientIP(value string) netip.Addr {
+func parseClientAddress(value string) (netip.Addr, string) {
 	addr := strings.TrimSpace(value)
 	if strings.HasPrefix(addr, "[") && strings.HasSuffix(addr, "]") {
 		addr = addr[1 : len(addr)-1]
 	} else if strings.HasPrefix(addr, "[") || strings.Count(addr, ":") == 1 {
 		host, _, err := net.SplitHostPort(addr)
 		if err != nil {
-			return netip.Addr{}
+			return netip.Addr{}, ""
 		}
 		addr = host
 	}
 	ip, err := netip.ParseAddr(addr)
 	if err != nil || ip.Zone() != "" {
-		return netip.Addr{}
+		return netip.Addr{}, ""
+	}
+	// ParseAddr accepts native IPv4 only in canonical dotted decimal.
+	if ip.Is4() {
+		return ip, addr
 	}
 	// Keep IPv4-mapped IPv6 on the same trust checks and per-IP limits as IPv4.
-	return ip.Unmap()
+	return ip.Unmap(), ""
 }

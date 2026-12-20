@@ -136,6 +136,9 @@ Measure end-to-end latency separately with a browser.
 `BenchmarkLoggingMiddleware` isolates access logging around a handler that
 only writes a status. It covers text formatting with output discarded,
 disabled logging and a short successful upload that stays quiet.
+`BenchmarkRateLimitedAccessLog` adds the results rate limiter and compares
+direct IPv4 with a trusted proxy chain. The access log can reuse the address
+that the same resolver picked for the limit check.
 
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
 text assets. The pool reuses each gzip writer and its 32 KiB copy buffer.

@@ -51,7 +51,7 @@ func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
 	}
 	protect := func(next http.HandlerFunc) http.HandlerFunc {
 		return guard(func(w http.ResponseWriter, req *http.Request) {
-			if !limits.Allow(r.resolveClientIP(req)) {
+			if !limits.Allow(r.clientIPResolver.resolveForLimit(w, req)) {
 				httpbody.Abort(w, req)
 				w.Header().Set(headerRetryAfter, retryAfterSec)
 				themeError(w, errRateLimitExceeded, http.StatusTooManyRequests)

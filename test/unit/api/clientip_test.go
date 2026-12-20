@@ -116,6 +116,9 @@ func TestClientIPResolverAddressForms(t *testing.T) {
 	for _, tc := range []struct {
 		remote, forwarded, want string
 	}{
+		{" 192.0.2.1:80 ", forwardedClientIP, "192.0.2.1"},
+		{"[192.0.2.1]", forwardedClientIP, "192.0.2.1"},
+		{"192.0.02.1:80", forwardedClientIP, "unknown"},
 		{"[::ffff:192.0.2.1]:80", forwardedClientIP, "192.0.2.1"},
 		{"[::ffff:127.0.0.1]:80", "203.0.113.10:42, ::ffff:10.0.0.1", forwardedClientIP},
 		{"[2001:db8:1::1]:80", "[2001:db8::A]:443, [2001:db8:1::2]", "2001:db8::a"},

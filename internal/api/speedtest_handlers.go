@@ -12,7 +12,7 @@ func respondSpeedtestError(w http.ResponseWriter, msg string, code int) {
 }
 
 func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
-	clientIP := h.clientIPResolver.FromRequest(r)
+	clientIP := h.clientIPResolver.resolveForLimit(w, r)
 	if !h.tryAcquireSpeedtestSlot(clientIP, true) {
 		respondSpeedtestError(w, "too many concurrent downloads", http.StatusServiceUnavailable)
 		return
