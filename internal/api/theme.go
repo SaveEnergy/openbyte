@@ -17,6 +17,7 @@ type themeSnapshot struct {
 	theme      results.Theme
 	logos      *themeLogos
 	css        []byte
+	preload    string
 	compressed func() ([]byte, error)
 }
 
@@ -38,6 +39,7 @@ type siteThemes struct {
 	defaults       *themeSnapshot
 	presets        []results.Theme
 	impressum      bool
+	embedded       bool
 	logoUploadMu   sync.Mutex
 	defaultPalette config.BrandPalette
 	adminDigest    []byte
@@ -59,7 +61,8 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 		classic.SecondaryDark, classic.SecondaryLight = palette.Dark.Secondary, palette.Light.Secondary
 	}
 	s := &siteThemes{
-		store: store, impressum: cfg.ImpressumURL != "", adminDigest: cfg.ThemeAdminTokenSHA256,
+		embedded: cfg.WebRoot == "",
+		store:    store, impressum: cfg.ImpressumURL != "", adminDigest: cfg.ThemeAdminTokenSHA256,
 		presets: []results.Theme{
 			classicPreset:   classic,
 			nebelwaldPreset: {Name: "nebelwald", PrimaryDark: "#ffda95", PrimaryLight: "#805310", SecondaryDark: "#a4f1d8", SecondaryLight: "#146454"},
@@ -140,7 +143,15 @@ func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot,
 	default:
 		return nil, errors.New("unknown theme")
 	}
-	return newThemeSnapshot(t, logos, css), nil
+	if !s.embedded || t.Name == "classic" {
+		return newThemeSnapshot(t, logos, css), nil
+	}
+	// Resolve artwork once at publication, using the same URLs for CSS and
+	// the preload header. Operator-supplied logos keep their uncached route.
+	css = []byte(embeddedRelease.cssURLs.Replace(string(css)))
+	snapshot := newThemeSnapshot(t, logos, css)
+	snapshot.preload = "<" + embeddedRelease.url("themes/"+t.Name+".webp") + ">; rel=preload; as=image"
+	return snapshot, nil
 }
 
 func (s *siteThemes) publish(ctx context.Context, edit *themeEdit) (*themeSnapshot, error) {

@@ -1,7 +1,7 @@
 /* Nebelwald at dusk. Keep the sky and foreground aligned when the viewport
    changes. The photograph doubles as a luminance mask for the moving mist. */
 :root {
-  --forest: url("/themes/nebelwald.webp?dusk");
+  --forest: url("/themes/nebelwald.webp");
   --forest-position: 50% 45%;
   --snow: #f5fafc;
   --ice: #e6f4fb;

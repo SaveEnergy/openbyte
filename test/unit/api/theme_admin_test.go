@@ -180,8 +180,13 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 			}
 		} else {
 			image, _, ok := strings.Cut(strings.TrimPrefix(link, "<"), ">; rel=preload; as=image")
-			if !ok || !strings.HasPrefix(image, "/themes/"+preset.Name+".webp") || !strings.Contains(css(), `url("`+image+`")`) {
+			if !ok || !strings.HasPrefix(image, "/assets/") || !strings.HasSuffix(image, "/themes/"+preset.Name+".webp") ||
+				!strings.Contains(css(), `url("`+image+`")`) {
 				t.Fatalf("preload %q does not match the published %s artwork", link, preset.Name)
+			}
+			art := themeRequest(h, "GET", image, "", "")
+			if art.Code != 200 || !strings.Contains(art.Header().Get("Cache-Control"), "immutable") {
+				t.Fatalf("published artwork %q should be immutable", image)
 			}
 		}
 	}
@@ -250,6 +255,16 @@ func TestConcurrentThemePublication(t *testing.T) {
 	fresh := api.NewRouter(cfg, store).SetupRoutes()
 	if themeRequest(h, "GET", "/branding.css", "", "").Body.String() != themeRequest(fresh, "GET", "/branding.css", "", "").Body.String() {
 		t.Fatal("database and live styles diverged")
+	}
+}
+
+func TestWebRootKeepsThemeArtworkUnversioned(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.WebRoot = t.TempDir()
+	h := api.NewRouter(cfg, nil).SetupRoutes()
+	css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
+	if !strings.Contains(css, `url("/themes/nebelwald.webp")`) || strings.Contains(css, "/assets/") {
+		t.Fatal("WEB_ROOT must resolve local artwork without immutable URLs")
 	}
 }
 

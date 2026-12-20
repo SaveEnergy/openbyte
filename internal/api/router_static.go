@@ -22,6 +22,7 @@ type staticGzipAsset struct {
 
 type embeddedAsset struct {
 	data        []byte
+	revision    string
 	contentType string
 	compressed  func() ([]byte, error)
 }
@@ -41,7 +42,11 @@ func newStaticAllowlistHandler(webFS http.FileSystem) http.Handler {
 	}
 	assets := make(map[string]embeddedAsset, len(embeddedRelease.files))
 	for name, data := range embeddedRelease.files {
-		asset := embeddedAsset{data: data, contentType: mime.TypeByExtension(path.Ext(name))}
+		asset := embeddedAsset{
+			data:        data,
+			revision:    embeddedRelease.revisions[name],
+			contentType: mime.TypeByExtension(path.Ext(name)),
+		}
 		if compressibleAsset(name) {
 			asset.compressed = sync.OnceValues(func() ([]byte, error) {
 				return gzipContent(bytes.NewReader(data))
@@ -60,13 +65,15 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := path.Clean(strings.TrimPrefix(r.URL.Path, "/"))
 	if rest, ok := strings.CutPrefix(name, "assets/"); ok {
 		revision, file, found := strings.Cut(rest, "/")
-		if h.embedded == nil || !found || !versionedAsset(file) || !isAllowedStaticAsset(file) {
+		// Only public embedded files have a revision. WEB_ROOT has no entries.
+		asset := h.embedded[file]
+		if !found || asset.revision == "" {
 			http.NotFound(w, r)
 			return
 		}
-		if revision == embeddedRelease.revision {
+		if revision == asset.revision {
 			w.Header().Set(headerCacheControl, "public, max-age=31536000, immutable")
-		} else if embeddedRelease.validRevision(revision) {
+		} else if validRevision(revision) {
 			// A tab opened before a rollout may still need a worker or a
 			// dynamic import. Never cache new bytes under the old revision.
 			w.Header().Set(headerCacheControl, valueNoStore)
@@ -74,7 +81,8 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		name = file
+		asset.serve(w, r, file)
+		return
 	}
 	if name == "." || name == "/" {
 		name = "index.html"
@@ -129,21 +137,34 @@ func wantsGzip(w http.ResponseWriter, r *http.Request) bool {
 
 func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name string) {
 	data := asset.data
+	gzipped := false
 	if asset.compressed != nil && wantsGzip(w, r) {
 		if compressed, err := asset.compressed(); err == nil {
 			data = compressed
-			w = &staticGzipResponseWriter{w}
+			gzipped = true
 		}
 	}
 	// Keep net/http's precondition, range and content sniffing semantics.
 	// Ordinary full responses can skip ServeContent's temporary copy buffer.
 	if asset.contentType == "" || hasRangeOrCondition(r.Header) {
+		if gzipped {
+			w = &staticGzipResponseWriter{w}
+		}
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 		return
 	}
-	w.Header().Set(headerContentType, asset.contentType)
-	w.Header().Set("Accept-Ranges", "bytes")
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	// Full responses always return 200. Only ServeContent needs a wrapper
+	// to defer Content-Encoding until the response status is known.
+	h := w.Header()
+	if gzipped {
+		h["Content-Encoding"] = []string{"gzip"}
+	}
+	// Allocate the values together and cap each slice so Header.Add cannot
+	// overwrite a neighboring field.
+	fields := [...]string{asset.contentType, "bytes", strconv.Itoa(len(data))}
+	h[headerContentType] = fields[0:1:1]
+	h["Accept-Ranges"] = fields[1:2:2]
+	h["Content-Length"] = fields[2:3:3]
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(data)
@@ -151,8 +172,13 @@ func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name st
 }
 
 func hasRangeOrCondition(h http.Header) bool {
-	return h.Get("Range") != "" || h.Get("If-Match") != "" || h.Get("If-None-Match") != "" ||
-		h.Get("If-Modified-Since") != "" || h.Get("If-Unmodified-Since") != ""
+	// net/http already canonicalized these request header names.
+	for _, key := range [...]string{"Range", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since"} {
+		if values := h[key]; len(values) > 0 && values[0] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 type staticGzipResponseWriter struct {

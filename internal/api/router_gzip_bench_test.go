@@ -37,13 +37,13 @@ func BenchmarkStaticCachedGzipSmallAsset(b *testing.B) {
 // request and response buffer so the harness doesn't allocate the payload.
 func BenchmarkEmbeddedAsset(b *testing.B) {
 	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
-	prefix := "/assets/" + embeddedRelease.revision + "/"
+	url := embeddedRelease.url
 	for _, asset := range []struct{ name, path string }{
 		{"home", "/"},
-		{"site.css", prefix + "site.css"},
-		{"openbyte.js", prefix + "openbyte.js"},
-		{"dm-sans-latin.woff2", prefix + "fonts/dm-sans-latin.woff2"},
-		{"nebelwald.webp", "/themes/nebelwald.webp?dusk"},
+		{"site.css", url("site.css")},
+		{"openbyte.js", url("openbyte.js")},
+		{"dm-sans-latin.woff2", url("fonts/dm-sans-latin.woff2")},
+		{"nebelwald.webp", url("themes/nebelwald.webp")},
 	} {
 		b.Run(asset.name, func(b *testing.B) {
 			req := httptest.NewRequest(http.MethodGet, asset.path, nil)

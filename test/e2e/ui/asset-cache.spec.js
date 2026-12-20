@@ -12,14 +12,15 @@ test("repeat visits reuse the embedded UI but still fetch branding and readiness
   expect(entry).toMatch(/^\/assets\/[a-f0-9]{24}\/openbyte\.js$/);
   const resources = await page.evaluate(() => performance.getEntriesByType("resource")
     .map((resource) => new URL(resource.name).pathname));
-  for (const file of ["state.js", "openbyte.js", "site.css"]) {
-    expect(resources.filter((path) => path.endsWith("/" + file))).toEqual([
-      entry.replace("openbyte.js", file),
-    ]);
-  }
   expect(resources.filter((path) => path.endsWith(".js")).sort()).toEqual([
     entry, entry.replace("openbyte.js", "state.js"),
   ]);
+  const styles = ["site.css", "fonts/dm-sans-latin.woff2", "fonts/jetbrains-mono-latin.woff2"];
+  for (const file of styles) {
+    const href = await page.locator(`link[href$="/${file}"]`).getAttribute("href");
+    expect(href).toMatch(/^\/assets\/[a-f0-9]{24}\//);
+    expect(resources.filter((path) => path.endsWith("/" + file))).toEqual([href]);
+  }
   await page.goto("/?maxStreams=1");
   await expect(page.locator("#startBtn")).toBeEnabled();
   expect(bootstrap).toHaveLength(2);
@@ -28,9 +29,10 @@ test("repeat visits reuse the embedded UI but still fetch branding and readiness
       .filter((entry) => new URL(entry.name).origin === location.origin)
       .map((entry) => ({ path: new URL(entry.name).pathname, bytes: entry.transferSize })),
   );
-  for (const file of ["openbyte.js", "state.js", "site.css", "fonts/dm-sans-latin.woff2"]) {
-    const resource = timings.find((item) => item.path.endsWith("/" + file));
-    expect(resource?.bytes, file).toBe(0);
+  for (const file of ["openbyte.js", "state.js", ...styles, "themes/nebelwald.webp"]) {
+    const matches = timings.filter((item) => item.path.endsWith("/" + file));
+    expect(matches.length, file).toBeGreaterThan(0);
+    for (const resource of matches) expect(resource.bytes, file).toBe(0);
   }
   for (const path of ["/branding.css", "/api/v1/ping"]) {
     expect(timings.find((item) => item.path === path)?.bytes, path).toBeGreaterThan(0);

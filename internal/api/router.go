@@ -108,12 +108,9 @@ func (r *Router) SetupRoutes() http.Handler {
 		}
 		// Start the active scene alongside the page modules, before the
 		// browser discovers its background URL in the branding stylesheet.
-		if r.webFS == nil && req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/index.html") {
-			switch r.themes.active.Load().theme.Name {
-			case "nebelwald":
-				w.Header().Add("Link", "</themes/nebelwald.webp?dusk>; rel=preload; as=image")
-			case "feldberg":
-				w.Header().Add("Link", "</themes/feldberg.webp>; rel=preload; as=image")
+		if req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/index.html") {
+			if preload := r.themes.active.Load().preload; preload != "" {
+				w.Header().Add("Link", preload)
 			}
 		}
 		staticHandler.ServeHTTP(w, req)

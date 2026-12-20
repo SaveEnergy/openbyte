@@ -33,13 +33,15 @@ Measurement pings return only the client IP.
   with esbuild. A Go embed overlay replaces their contents and removes
   redundant module preloads without writing to `web/`. The server binary
   needs no JavaScript toolchain. Plain `go build` embeds the source graph.
-- Embedded pages link to JavaScript, CSS and WOFF2 files under a common
-  content revision. Relative imports, worker modules and fonts follow that
-  revision. Only a matching revision receives a year of immutable caching.
-  Earlier tabs can still fetch modules after a rollout with `no-store`.
-  At startup the server expands the flat imports in `web/site.css` into one
-  stylesheet. HTML, branding and admin routes stay fresh. Development
-  overrides use unversioned paths and native CSS imports.
+- Embedded JavaScript shares one content revision so relative imports and
+  workers resolve under the same URL prefix. Fonts and images have individual
+  revisions. At startup the server expands the flat imports in `web/site.css`,
+  rewrites font links and hashes each finished stylesheet. Theme publication
+  uses the same artwork URL for the CSS and the home page preload.
+  Only matching revisions receive a year of immutable caching. Earlier tabs
+  can still fetch modules after a rollout with `no-store`. HTML, branding
+  and admin routes stay fresh. Development overrides use unversioned paths
+  and native CSS imports.
 - Embedded shared-result pages advertise the validated result's same-origin
   API URL in a fetch preload. HTML stays independent of the result. The
   browser fetch still uses the rate-limited, uncached API and renders the

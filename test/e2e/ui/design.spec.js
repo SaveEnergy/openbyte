@@ -133,7 +133,7 @@ test.describe("brand and localized layout", () => {
     expect(await layers()).toEqual(["none", "none"]);
     await expect(page.locator("#startBtn")).toBeEnabled();
     expect(await page.evaluate(() => getComputedStyle(document.body, "::before").backgroundImage))
-      .toContain("nebelwald.webp?dusk");
+      .toMatch(/\/assets\/[a-f0-9]{24}\/themes\/nebelwald\.webp/);
   });
 
   test("keeps the preferences trigger and panel inside narrow headers", async ({

@@ -69,12 +69,18 @@ The generated files and Go overlay live under `bin/web/`. Plain `go build`
 and `make dev` still use the original modules. Compare the same build path
 on both sides when measuring unrelated changes.
 
-The embedded UI versions the JavaScript, CSS and font graph together so
-returning visitors can reuse these files without network revalidation.
-The server expands the local imports in `web/site.css` once at startup.
-Keep imports in cascade order and in the same directory so relative font
-URLs resolve in both the embedded and `WEB_ROOT` builds. The HTML entry
-points, branding and ping are still fetched on each visit.
+Returning visitors can reuse fonts and scene artwork across script and
+style changes. Embedded JavaScript shares a revision with the worker.
+Each stylesheet gets its own revision after the server expands the local
+imports in `web/site.css` and inserts the versioned font URLs. Changing a
+font therefore also invalidates the stylesheets that reference it. HTML,
+branding and ping are still fetched on each visit.
+
+Keep the flat imports in cascade order and in the same directory. Use
+double-quoted URLs such as `url("fonts/dm-sans-latin.woff2")` and
+`url("/themes/nebelwald.webp")` without query strings. The server matches
+these references to the preloads in embedded builds. `WEB_ROOT` uses the
+original paths directly.
 
 The server retains one immutable copy of the public assets (about 1 MiB
 in the current build). Each embedded text file gets a lazy gzip cache.

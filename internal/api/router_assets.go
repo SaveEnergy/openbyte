@@ -11,11 +11,12 @@ import (
 	"github.com/saveenergy/openbyte/web"
 )
 
-// Use one content revision for the whole module graph. Relative imports,
-// Worker URLs and font URLs inherit the same prefix without a bundler.
+const revisionBytes = 12
+
 type assetRelease struct {
-	revision string
-	files    map[string][]byte
+	files     map[string][]byte
+	revisions map[string]string
+	cssURLs   *strings.Replacer
 }
 
 var embeddedRelease = buildAssetRelease(web.Assets, embeddedAssetNames())
@@ -38,16 +39,17 @@ func embeddedAssetNames() []string {
 	return names
 }
 
-func versionedAsset(name string) bool {
-	switch path.Ext(name) {
-	case ".js", ".css", ".woff2":
-		return true
-	}
-	return false
+func (release *assetRelease) url(name string) string {
+	return "/assets/" + release.revisions[name] + "/" + name
 }
 
-func (release *assetRelease) validRevision(revision string) bool {
-	if len(revision) != len(release.revision) {
+func contentRevision(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:revisionBytes])
+}
+
+func validRevision(revision string) bool {
+	if len(revision) != 2*revisionBytes {
 		return false
 	}
 	for _, c := range revision {
@@ -59,45 +61,65 @@ func (release *assetRelease) validRevision(revision string) bool {
 }
 
 func buildAssetRelease(files fs.FS, names []string) assetRelease {
-	release := assetRelease{files: make(map[string][]byte, len(names))}
-	hash := sha256.New()
-	var imports []string
+	release := assetRelease{
+		files:     make(map[string][]byte, len(names)),
+		revisions: make(map[string]string, len(names)),
+	}
+	// Relative module imports and the worker inherit one JavaScript prefix.
+	// Fonts and theme images have no dependencies and can be cached separately.
+	scripts := sha256.New()
+	var imports, cssURLs []string
 	for _, name := range names {
-		// Keep one immutable copy to write directly on full responses.
 		data, err := fs.ReadFile(files, name)
 		if err != nil {
 			panic(err)
 		}
 		release.files[name] = data
-		if versionedAsset(name) {
+		switch path.Ext(name) {
+		case ".js":
 			digest := sha256.Sum256(data)
-			hash.Write([]byte(name))
-			hash.Write([]byte{0})
-			hash.Write(digest[:])
-			if path.Ext(name) == ".css" && name != "site.css" {
+			scripts.Write([]byte(name))
+			scripts.Write([]byte{0})
+			scripts.Write(digest[:])
+		case ".css":
+			if name != "site.css" {
 				imports = append(imports, `@import "`+name+`";`, string(data))
 			}
+		case ".woff2", ".webp", ".svg":
+			release.revisions[name] = contentRevision(data)
+			url := `url("` + release.url(name) + `")`
+			cssURLs = append(cssURLs, `url("`+name+`")`, url, `url("/`+name+`")`, url)
 		}
 	}
-	release.revision = hex.EncodeToString(hash.Sum(nil)[:12])
+	release.cssURLs = strings.NewReplacer(cssURLs...)
+	if site, ok := release.files["site.css"]; ok {
+		release.files["site.css"] = []byte(strings.NewReplacer(imports...).Replace(string(site)))
+	}
+
+	scriptRevision := hex.EncodeToString(scripts.Sum(nil)[:revisionBytes])
 	var links []string
 	for _, name := range names {
-		if !versionedAsset(name) {
+		switch path.Ext(name) {
+		case ".js":
+			release.revisions[name] = scriptRevision
+		case ".css":
+			// Hash the delivered CSS, including expanded imports and font URLs.
+			data := []byte(release.cssURLs.Replace(string(release.files[name])))
+			release.files[name] = data
+			release.revisions[name] = contentRevision(data)
+		}
+		if release.revisions[name] == "" {
 			continue
 		}
-		// Module preloads and script tags must resolve to the same URL.
-		url := "/assets/" + release.revision + "/" + name + `"`
+		// Preloads must use the same URL as the consuming script or stylesheet.
+		url := release.url(name) + `"`
 		for _, attr := range []string{`href="`, `src="`} {
 			links = append(links, attr+"/"+name+`"`, attr+url, attr+name+`"`, attr+url)
 		}
 	}
-	// Only expand the flat, same-directory imports in the embedded stylesheet.
-	// Dynamic branding and WEB_ROOT files keep their normal request paths.
 	replace := strings.NewReplacer(links...)
 	for _, name := range names {
-		if name == "site.css" {
-			release.files[name] = []byte(strings.NewReplacer(imports...).Replace(string(release.files[name])))
-		} else if path.Ext(name) == ".html" {
+		if path.Ext(name) == ".html" {
 			release.files[name] = []byte(replace.Replace(string(release.files[name])))
 		}
 	}

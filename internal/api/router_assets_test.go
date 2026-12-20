@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -12,42 +13,79 @@ import (
 
 func TestAssetReleaseTracksDependencies(t *testing.T) {
 	files := fstest.MapFS{
-		"index.html": {Data: []byte(`<script src="main.js"></script><link rel="modulepreload" href="/dep.js"><link href="/site.css"><link href="/branding.css">`)},
-		"main.js":    {Data: []byte(`import "./dep.js"`)},
-		"dep.js":     {Data: []byte("first")},
-		"site.css":   {Data: []byte("body {}")},
+		"index.html":       {Data: []byte(`<script src="main.js"></script><link rel="modulepreload" href="/dep.js"><link href="/site.css"><link href="/fonts/a.woff2"><link href="/branding.css">`)},
+		"main.js":          {Data: []byte(`import "./dep.js"`)},
+		"dep.js":           {Data: []byte("first")},
+		"site.css":         {Data: []byte(`@import "base.css";`)},
+		"base.css":         {Data: []byte(`@font-face {src: url("fonts/a.woff2")}`)},
+		"fonts/a.woff2":    {Data: []byte("font")},
+		"themes/mist.webp": {Data: []byte("art")},
 	}
-	names := []string{"dep.js", "index.html", "main.js", "site.css"}
-	first := buildAssetRelease(files, names)
-	files["dep.js"].Data = []byte("other")
-	second := buildAssetRelease(files, names)
-	if first.revision == second.revision {
-		t.Fatal("a change to a transitive import must invalidate the entry point")
-	}
-	for _, release := range []assetRelease{first, second} {
-		prefix := "/assets/" + release.revision + "/"
-		page := string(release.files["index.html"])
-		for _, url := range []string{prefix + "main.js", prefix + "dep.js", prefix + "site.css", `href="/branding.css"`} {
-			if !strings.Contains(page, url) {
-				t.Fatalf("missing %q in %s", url, page)
+	names := []string{"base.css", "dep.js", "fonts/a.woff2", "index.html", "main.js", "site.css", "themes/mist.webp"}
+	before := buildAssetRelease(files, names)
+	for _, change := range []struct {
+		file        string
+		invalidates []string
+	}{
+		{"dep.js", []string{"dep.js", "main.js"}},
+		{"base.css", []string{"base.css", "site.css"}},
+		{"fonts/a.woff2", []string{"fonts/a.woff2", "base.css", "site.css"}},
+		{"themes/mist.webp", []string{"themes/mist.webp"}},
+	} {
+		t.Run(change.file, func(t *testing.T) {
+			data := files[change.file].Data
+			files[change.file].Data = append(data, '!')
+			after := buildAssetRelease(files, names)
+			files[change.file].Data = data
+			for _, name := range names {
+				if name == "index.html" {
+					continue
+				}
+				if !validRevision(after.revisions[name]) {
+					t.Errorf("missing valid revision for %s", name)
+				}
+				if (after.revisions[name] != before.revisions[name]) != slices.Contains(change.invalidates, name) {
+					t.Errorf("unexpected cache invalidation for %s after changing %s", name, change.file)
+				}
 			}
-		}
+			if after.revisions["main.js"] != after.revisions["dep.js"] {
+				t.Fatal("relative import would use a different URL from its preload")
+			}
+			page := string(after.files["index.html"])
+			for _, name := range []string{"main.js", "dep.js", "site.css", "fonts/a.woff2"} {
+				if !strings.Contains(page, after.url(name)) {
+					t.Fatalf("missing %q in %s", after.url(name), page)
+				}
+			}
+			if !strings.Contains(string(after.files["site.css"]), after.url("fonts/a.woff2")) {
+				t.Fatal("font preload and CSS URLs disagree")
+			}
+		})
 	}
 }
 
 func TestEmbeddedStylesheet(t *testing.T) {
-	h := newStaticAllowlistHandler(nil)
-	path := "/assets/" + embeddedRelease.revision + "/site.css"
+	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
+	path := embeddedRelease.url("site.css")
 	rec := serveStaticRequest(h, "GET", path, "gzip", "")
+	if !strings.Contains(rec.Header().Get(headerCacheControl), "immutable") {
+		t.Fatal("embedded stylesheet must be immutable")
+	}
 	css := gunzipBody(t, rec.Body.Bytes())
 	if bytes.Contains(css, []byte("@import")) {
 		t.Fatal("embedded styles still require a second round of requests")
+	}
+	for name := range embeddedRelease.revisions {
+		if strings.HasSuffix(name, ".woff2") && !bytes.Contains(css, []byte(embeddedRelease.url(name))) {
+			t.Errorf("embedded stylesheet missing versioned URL for %s", name)
+		}
 	}
 	for _, file := range []string{"base.css", "preferences.css", "speed.css", "speed-results.css", "results.css", "toast.css", "legal.css", "motion.css"} {
 		source, err := web.Assets.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
+		source = []byte(embeddedRelease.cssURLs.Replace(string(source)))
 		var found bool
 		_, css, found = bytes.Cut(css, source)
 		if !found {
@@ -62,24 +100,24 @@ func TestEmbeddedStylesheet(t *testing.T) {
 
 func TestEmbeddedAssetRelease(t *testing.T) {
 	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
-	prefix := "/assets/" + embeddedRelease.revision + "/"
+	url := embeddedRelease.url
 	for page, script := range map[string]string{
 		"/": "openbyte.js", "/results.html": "results.js", "/privacy": "preferences.js",
 	} {
 		rec := serveStaticRequest(h, "GET", page, "gzip", "")
 		html := string(gunzipBody(t, rec.Body.Bytes()))
-		if rec.Header().Get(headerCacheControl) != valueNoStore || !strings.Contains(html, `src="`+prefix+script+`"`) ||
-			!strings.Contains(html, prefix+"site.css") || !strings.Contains(html, prefix+"fonts/dm-sans-latin.woff2") ||
+		if rec.Header().Get(headerCacheControl) != valueNoStore || !strings.Contains(html, `src="`+url(script)+`"`) ||
+			!strings.Contains(html, url("site.css")) || !strings.Contains(html, url("fonts/dm-sans-latin.woff2")) ||
 			!strings.Contains(html, `href="/branding.css"`) {
 			t.Fatalf("incorrect asset links or caching on %s", page)
 		}
 	}
-	for _, file := range []string{"openbyte.js", "speedtest-worker.js", "speedtest-http-upload.js", "base.css", "fonts/dm-sans-latin.woff2"} {
+	for _, file := range []string{"openbyte.js", "speedtest-worker.js", "speedtest-http-upload.js", "speed.css", "fonts/dm-sans-latin.woff2", "themes/nebelwald.webp", "themes/fir.svg"} {
 		data, err := web.Assets.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec := serveStaticRequest(h, "GET", prefix+file, "gzip", "")
+		rec := serveStaticRequest(h, "GET", url(file), "gzip", "")
 		if !strings.Contains(rec.Header().Get(headerCacheControl), "immutable") {
 			t.Errorf("missing immutable cache header for %s", file)
 		}
@@ -90,23 +128,30 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 		if !bytes.Equal(body, data) {
 			t.Errorf("incorrect versioned response for %s", file)
 		}
-		ranged := serveStaticRequest(h, "GET", prefix+file, "gzip", "bytes=0-5")
+		ranged := serveStaticRequest(h, "GET", url(file), "gzip", "bytes=0-5")
 		if ranged.Code != 206 || !bytes.Equal(ranged.Body.Bytes(), data[:6]) {
 			t.Errorf("%s range differs from original", file)
 		}
 	}
-	stale := serveStaticRequest(h, "GET", "/assets/"+strings.Repeat("0", 24)+"/speedtest-worker.js", "", "")
-	if stale.Code != 200 || stale.Header().Get(headerCacheControl) != valueNoStore {
-		t.Fatal("pre-deployment tab cannot fetch a worker safely")
+	for _, file := range []string{"speedtest-worker.js", "themes/nebelwald.webp", "fonts/dm-sans-latin.woff2"} {
+		stale := serveStaticRequest(h, "GET", "/assets/"+embeddedRelease.revisions["site.css"]+"/"+file, "", "")
+		if stale.Code != 200 || stale.Header().Get(headerCacheControl) != valueNoStore {
+			t.Fatalf("mismatched revision for %s must stay usable and uncached", file)
+		}
+	}
+	for _, invalid := range []string{"short", strings.Repeat("g", 24)} {
+		if rec := serveStaticRequest(h, "GET", "/assets/"+invalid+"/site.css", "", ""); rec.Code != 404 {
+			t.Errorf("malformed asset revision %q returned %d", invalid, rec.Code)
+		}
 	}
 	for _, name := range []string{"privacy.html", "index.html", "admin/editor.js", "branding.css", "private.js", "themes/scenic.css"} {
-		if rec := serveStaticRequest(h, "GET", prefix+name, "", ""); rec.Code != 404 {
+		if rec := serveStaticRequest(h, "GET", "/assets/"+embeddedRelease.revisions["openbyte.js"]+"/"+name, "", ""); rec.Code != 404 {
 			t.Errorf("unexpected versioned access to %q", name)
 		}
 	}
 	dev := newStaticAllowlistHandler(http.FS(web.Assets))
 	rec := serveStaticRequest(dev, "GET", "/", "", "")
-	if strings.Contains(rec.Body.String(), prefix) || serveStaticRequest(dev, "GET", prefix+"site.css", "", "").Code != 404 {
+	if strings.Contains(rec.Body.String(), "/assets/") || serveStaticRequest(dev, "GET", url("site.css"), "", "").Code != 404 {
 		t.Fatal("WEB_ROOT must not use immutable links")
 	}
 }
