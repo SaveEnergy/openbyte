@@ -20,6 +20,10 @@ func respondJSON(w http.ResponseWriter, data any, statusCode int) {
 		payload = []byte(`{"error":"internal error"}`)
 	}
 	w.Header().Set(headerContentType, contentTypeJSON)
+	writeJSONBody(w, payload, statusCode)
+}
+
+func writeJSONBody(w http.ResponseWriter, payload []byte, statusCode int) {
 	w.WriteHeader(statusCode)
 	if _, err := w.Write(payload); err != nil {
 		slog.Warn("JSON response write failed", "error", err)

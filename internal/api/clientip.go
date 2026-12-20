@@ -10,6 +10,8 @@ import (
 	"github.com/saveenergy/openbyte/internal/config"
 )
 
+const unknownClientIP = "unknown"
+
 type ClientIPResolver struct {
 	trustProxyHeaders bool
 	trustedProxyNets  []*net.IPNet
@@ -34,26 +36,34 @@ func NewClientIPResolver(cfg *config.Config) *ClientIPResolver {
 }
 
 func (r *ClientIPResolver) FromRequest(req *http.Request) string {
+	ip := r.addrFromRequest(req)
+	if !ip.IsValid() {
+		return unknownClientIP
+	}
+	return ip.String()
+}
+
+func (r *ClientIPResolver) addrFromRequest(req *http.Request) netip.Addr {
 	remoteIP := parseClientIP(req.RemoteAddr)
-	if !r.trustProxyHeaders || !r.isTrustedProxy(remoteIP) {
-		return ipString(remoteIP)
+	if r == nil || !r.trustProxyHeaders || !r.isTrustedProxy(remoteIP) {
+		return remoteIP
 	}
 
 	xff := req.Header.Get("X-Forwarded-For")
 	if clientIP := r.rightmostUntrustedIP(xff); clientIP.IsValid() {
-		return ipString(clientIP)
+		return clientIP
 	}
 	// When XFF contains only trusted hops, do not fall back to X-Real-IP:
 	// a proxy may not strip it, allowing an attacker to spoof (trusted XFF + fake X-Real-IP).
 	// Fall back to the direct connection (remoteAddr).
 	if xff != "" {
-		return ipString(remoteIP)
+		return remoteIP
 	}
 	if clientIP := parseClientIP(req.Header.Get("X-Real-IP")); clientIP.IsValid() {
-		return ipString(clientIP)
+		return clientIP
 	}
 
-	return ipString(remoteIP)
+	return remoteIP
 }
 
 // rightmostUntrustedIP walks X-Forwarded-For entries from right to left,
@@ -132,11 +142,4 @@ func parseClientIP(value string) netip.Addr {
 	}
 	// Keep IPv4-mapped IPv6 on the same trust checks and per-IP limits as IPv4.
 	return ip.Unmap()
-}
-
-func ipString(ip netip.Addr) string {
-	if !ip.IsValid() {
-		return "unknown"
-	}
-	return ip.String()
 }

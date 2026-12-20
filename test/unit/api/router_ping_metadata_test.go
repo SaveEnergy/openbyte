@@ -38,6 +38,43 @@ func TestPingBootstrapIncludesServerName(t *testing.T) {
 	}
 }
 
+func TestPingJSONMatchesStandardEncoder(t *testing.T) {
+	const name = "München \"West\"\n<edge> & \\test\u2028\xff"
+	cfg := config.DefaultConfig()
+	cfg.ServerName = "  " + name + "  "
+	cfg.TrustProxyHeaders = true
+	cfg.TrustedProxyCIDRs = []string{trustedLoopbackCIDR, trustedPrivateCIDR}
+	handler := api.NewRouter(cfg, nil).SetupRoutes()
+
+	for _, tc := range []struct {
+		query, forwarded, wantIP, wantName string
+	}{
+		{"meta=1", "203.0.113.1, 2001:0db8::1, 10.1.1.1", "2001:db8::1", name},
+		{"m%65ta=%31", "::ffff:192.0.2.3", "192.0.2.3", name},
+		{"x=1&meta=1&meta=0", "10.1.1.1", clientLoopbackIP, name},
+		{"meta=0&meta=1", "192.0.2.3", "192.0.2.3", ""},
+		{"meta=1%zz", "invalid", clientLoopbackIP, ""},
+	} {
+		req := httptest.NewRequest(http.MethodGet, pingAPIPath+"?"+tc.query, nil)
+		req.RemoteAddr = localhostWithPort
+		req.Header.Set(headerForwardedFor, tc.forwarded)
+		req.Header.Set(headerRealIP, realIPHeaderValue)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		want, err := json.Marshal(struct {
+			ClientIP   string `json:"client_ip"`
+			ServerName string `json:"server_name,omitempty"`
+		}{tc.wantIP, tc.wantName})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), want) {
+			t.Errorf("%s: got %d %q, want 200 %q", tc.query, rec.Code, rec.Body.Bytes(), want)
+		}
+	}
+}
+
 func TestPlainPing(t *testing.T) {
 	handler := api.NewRouter(config.DefaultConfig(), nil).SetupRoutes()
 	for _, tt := range []struct {
@@ -46,6 +83,8 @@ func TestPlainPing(t *testing.T) {
 	}{
 		{"203.0.113.10:12345", "203.0.113.10"},
 		{"[2001:db8::1]:4242", "2001:db8::1"},
+		{"[fe80::1%eth0]:80", "unknown"},
+		{"invalid", "unknown"},
 	} {
 		t.Run(tt.wantIP, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, pingAPIPath, nil)
@@ -98,6 +137,14 @@ func TestCrossOriginAccessIsLimitedToPing(t *testing.T) {
 		}
 		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != tt.wantOrigin {
 			t.Errorf("%s: Access-Control-Allow-Origin = %q, want %q", tt.path, got, tt.wantOrigin)
+		}
+		if tt.path == pingAPIPath {
+			h := rec.Header()
+			h.Add(cacheControlKey, "private")
+			h.Add(routerContentTypeKey, "extra")
+			if h.Get(routerContentTypeKey) != routerContentTypeJSON || h.Get("Access-Control-Allow-Origin") != "*" {
+				t.Fatal("appending a ping header corrupted another field")
+			}
 		}
 	}
 }

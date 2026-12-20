@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -11,7 +12,7 @@ import (
 )
 
 type Router struct {
-	serverName       string
+	pingMetadata     string
 	themes           *siteThemes
 	impressumURL     string
 	privacyURL       string
@@ -36,12 +37,14 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 	if serverName == "" {
 		serverName = config.DefaultServerName
 	}
+	// The name is constant for this router. Let encoding/json escape it once.
+	nameJSON, _ := json.Marshal(serverName)
 	var webFS http.FileSystem
 	if cfg.WebRoot != "" {
 		webFS = http.Dir(cfg.WebRoot)
 	}
 	return &Router{
-		serverName:       serverName,
+		pingMetadata:     `,"server_name":` + string(nameJSON),
 		themes:           newSiteThemes(cfg, resultsStore),
 		impressumURL:     cfg.ImpressumURL,
 		privacyURL:       cfg.PrivacyURL,
@@ -122,24 +125,48 @@ func (r *Router) SetupRoutes() http.Handler {
 	return r.LoggingMiddleware(handler)
 }
 
-type pingResponse struct {
-	ClientIP   string `json:"client_ip"`
-	ServerName string `json:"server_name,omitempty"`
+func (r *Router) ping(w http.ResponseWriter, req *http.Request) {
+	// Keep each field independently appendable and local to this response.
+	h := w.Header()
+	var fields []string
+	if origins := req.Header["Origin"]; len(origins) > 0 && origins[0] != "" {
+		fields = []string{valueNoStore, contentTypeJSON, "*"}
+		h["Access-Control-Allow-Origin"] = fields[2:3:3]
+	} else {
+		fields = []string{valueNoStore, contentTypeJSON}
+	}
+	h[headerCacheControl] = fields[:1:1]
+	h[headerContentType] = fields[1:2:2]
+	writeJSONBody(w, r.pingJSON(req), http.StatusOK)
 }
 
-func (r *Router) ping(w http.ResponseWriter, req *http.Request) {
-	serverName := ""
-	if req.URL.RawQuery != "" && req.URL.Query().Get("meta") == "1" {
-		serverName = r.serverName
+func (r *Router) pingJSON(req *http.Request) []byte {
+	// The browser uses exactly meta=1. Preserve URL.Query's handling of
+	// escaped parameters and repeated keys for other clients.
+	var metadata string
+	if q := req.URL.RawQuery; q == "meta=1" || (q != "" && req.URL.Query().Get("meta") == "1") {
+		metadata = r.pingMetadata
 	}
-	w.Header().Set(headerCacheControl, valueNoStore)
-	if req.Header.Get("Origin") != "" {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+
+	const prefix = `{"client_ip":"`
+	// Reserve room for the longest address in this family, the closing
+	// quote, optional pre-encoded metadata and the closing brace.
+	ip := r.clientIPResolver.addrFromRequest(req)
+	maxAddrLen := 15
+	if ip.Is6() {
+		maxAddrLen = 39
 	}
-	respondJSON(w, pingResponse{
-		ClientIP:   r.resolveClientIP(req),
-		ServerName: serverName,
-	}, http.StatusOK)
+	buf := make([]byte, 0, len(prefix)+maxAddrLen+len(metadata)+2)
+	buf = append(buf, prefix...)
+	// Only zone-free numeric addresses can go directly inside JSON quotes.
+	if ip.IsValid() && ip.Zone() == "" {
+		buf = ip.AppendTo(buf)
+	} else {
+		buf = append(buf, unknownClientIP...)
+	}
+	buf = append(buf, '"')
+	buf = append(buf, metadata...)
+	return append(buf, '}')
 }
 
 func (r *Router) HealthCheck(w http.ResponseWriter, req *http.Request) {
@@ -151,8 +178,5 @@ func (r *Router) HealthCheck(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *Router) resolveClientIP(req *http.Request) string {
-	if r.clientIPResolver == nil {
-		return ipString(parseClientIP(req.RemoteAddr))
-	}
 	return r.clientIPResolver.FromRequest(req)
 }

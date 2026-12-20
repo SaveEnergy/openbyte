@@ -127,9 +127,10 @@ artwork may still be loading when the numbers appear.
 
 The [`make perf-bench` suite](test/perf/README.md) covers transfer read/write loops, cached gzip assets, JSON handling,
 ping responses, complete upload-handler lifecycle, and SQLite result save/get.
-`BenchmarkSpeedTestPing` runs the full router with direct IPv4, IPv6 and
-forwarded requests. It reuses the response buffer to isolate request
-handling costs, including security headers and client IP resolution.
+`BenchmarkSpeedTestPing` runs the full router with direct IPv4, IPv6,
+forwarded requests and the browser's `?meta=1` bootstrap. It reuses the
+response buffer to isolate request handling costs, including security
+headers and client IP resolution.
 Measure end-to-end latency separately with a browser.
 
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
