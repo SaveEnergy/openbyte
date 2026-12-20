@@ -11,6 +11,32 @@ import (
 
 type uploadBuffer [uploadReadBufferSize]byte
 
+// uploadTimer closes a stalled body even when the response writer
+// cannot set a read deadline.
+type uploadTimer struct {
+	timer *time.Timer
+	body  io.Closer
+}
+
+func (t *uploadTimer) start(body io.Closer, deadline time.Time) {
+	t.body = body
+	if t.timer == nil {
+		t.timer = time.AfterFunc(time.Until(deadline), func() { _ = t.body.Close() })
+	} else {
+		t.timer.Reset(time.Until(deadline))
+	}
+}
+
+// stop reports whether the timer can be reused. After expiry the callback
+// may still be reading t.body, so leave both fields alone and discard it.
+func (t *uploadTimer) stop() bool {
+	if !t.timer.Stop() {
+		return false
+	}
+	t.body = nil
+	return true
+}
+
 func uploadReadDeadline(start time.Time, maxDurationSec int) time.Time {
 	if maxDurationSec <= 0 {
 		maxDurationSec = 300

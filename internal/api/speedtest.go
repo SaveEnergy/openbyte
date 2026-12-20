@@ -16,6 +16,7 @@ type SpeedTestHandler struct {
 	clientIPResolver   *ClientIPResolver
 	randomData         []byte
 	uploadBufPool      sync.Pool
+	uploadTimerPool    sync.Pool
 	ipMu               sync.Mutex
 	activeByIP         map[string]*speedtestIPCounts
 }
@@ -57,6 +58,7 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 		randomData:         make([]byte, speedtestRandomSize),
 		activeByIP:         make(map[string]*speedtestIPCounts),
 		uploadBufPool:      sync.Pool{New: func() any { return new(uploadBuffer) }},
+		uploadTimerPool:    sync.Pool{New: func() any { return new(uploadTimer) }},
 	}
 	rand.Read(handler.randomData)
 	return handler

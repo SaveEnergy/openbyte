@@ -185,6 +185,10 @@ and returns it to the pool after the response write. At the default limit
 of 200 simultaneous uploads, active buffers total at most 12.5 MiB.
 This excludes idle pooled buffers, socket queues and the HTTP and TLS stacks.
 
+Uploads also pool the timer that closes a stalled request body. Only timers
+stopped before expiry return to the pool, after clearing the body reference.
+An expired timer stays with its callback until it finishes.
+
 ## Profiling
 
 ```bash

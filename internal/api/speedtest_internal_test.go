@@ -36,6 +36,45 @@ func TestUploadReadDeadline(t *testing.T) {
 	}
 }
 
+type uploadCloseFunc func()
+
+func (f uploadCloseFunc) Close() error {
+	f()
+	return nil
+}
+
+func TestUploadTimerReuse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var timer uploadTimer
+		closed := make(chan string, 2)
+		timer.start(uploadCloseFunc(func() { closed <- "first" }), time.Now().Add(time.Second))
+		if !timer.stop() || timer.body != nil {
+			t.Fatal("stopped timer should be reusable without retaining the body")
+		}
+
+		// Hold the next Close open while the handler tries to stop its timer.
+		release := make(chan struct{})
+		defer close(release)
+		timer.start(uploadCloseFunc(func() {
+			closed <- "second"
+			<-release
+		}), time.Now().Add(2*time.Second))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(closed) != 0 {
+			t.Fatal("the first deadline closed an upload")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(closed) != 1 || <-closed != "second" {
+			t.Fatal("the new deadline should close only the second body")
+		}
+		if timer.stop() || timer.body == nil {
+			t.Fatal("an expired timer must stay with its running callback")
+		}
+	})
+}
+
 type observedUploadReader struct {
 	io.Reader
 	chunk, largest int
