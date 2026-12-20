@@ -30,7 +30,7 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 	// safest usable limit instead of widening a truncated value to 300 seconds.
 	maxDur := max(1, int(cfg.MaxTestDuration/time.Second))
 	resolver := NewClientIPResolver(cfg)
-	speedtest := NewSpeedTestHandlerWithPolicy(cfg.MaxConcurrentTransfers, maxDur, cfg.MaxConcurrentPerIP, resolver)
+	speedtest := NewSpeedTestHandler(cfg.MaxConcurrentTransfers, maxDur, cfg.MaxConcurrentPerIP, resolver)
 
 	serverName := strings.TrimSpace(cfg.ServerName)
 	if serverName == "" {
@@ -47,7 +47,7 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 		privacyURL:       cfg.PrivacyURL,
 		speedtest:        speedtest,
 		resultsHandler:   newResultHandler(resultsStore),
-		limiter:          newRateLimiter(cfg, resolver),
+		limiter:          NewRateLimiter(cfg),
 		clientIPResolver: resolver,
 		webFS:            webFS,
 	}
@@ -58,8 +58,8 @@ func (r *Router) SetupRoutes() http.Handler {
 	staticHandler := staticCacheMiddleware(newStaticAllowlistHandler(r.webFS))
 
 	if r.resultsHandler != nil {
-		mux.HandleFunc("POST "+apiV1Prefix+"/results", applyRateLimit(r.limiter, r.resultsHandler.save))
-		mux.HandleFunc("GET "+apiV1Prefix+"/results/{id}", applyRateLimit(r.limiter, r.resultsHandler.get))
+		mux.HandleFunc("POST "+apiV1Prefix+"/results", r.applyRateLimit(r.resultsHandler.save))
+		mux.HandleFunc("GET "+apiV1Prefix+"/results/{id}", r.applyRateLimit(r.resultsHandler.get))
 	}
 	mux.HandleFunc("GET "+apiV1Prefix+"/download", r.speedtest.Download)
 	mux.HandleFunc("POST "+apiV1Prefix+"/upload", r.speedtest.Upload)
@@ -91,10 +91,7 @@ func (r *Router) SetupRoutes() http.Handler {
 			staticReq.URL.RawPath = ""
 			staticHandler.ServeHTTP(w, staticReq)
 		}
-		if r.limiter != nil {
-			resultsPageHandler = applyRateLimit(r.limiter, resultsPageHandler)
-		}
-		mux.HandleFunc("GET /results/{id}", resultsPageHandler)
+		mux.HandleFunc("GET /results/{id}", r.applyRateLimit(resultsPageHandler))
 	}
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// The static allowlist intentionally cleans paths before resolving assets.
@@ -111,12 +108,24 @@ func (r *Router) SetupRoutes() http.Handler {
 	return r.LoggingMiddleware(handler)
 }
 
+type pingResponse struct {
+	ClientIP   string `json:"client_ip"`
+	ServerName string `json:"server_name,omitempty"`
+}
+
 func (r *Router) ping(w http.ResponseWriter, req *http.Request) {
 	serverName := ""
 	if req.URL.RawQuery != "" && req.URL.Query().Get("meta") == "1" {
 		serverName = r.serverName
 	}
-	r.speedtest.ping(w, req, serverName)
+	w.Header().Set(headerCacheControl, valueNoStore)
+	if req.Header.Get("Origin") != "" {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
+	respondJSON(w, pingResponse{
+		ClientIP:   r.resolveClientIP(req),
+		ServerName: serverName,
+	}, http.StatusOK)
 }
 
 func (r *Router) HealthCheck(w http.ResponseWriter, req *http.Request) {

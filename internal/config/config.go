@@ -57,20 +57,13 @@ func DefaultConfig() *Config {
 		BindAddress:            "0.0.0.0",
 		ServerName:             DefaultServerName,
 		MaxTestDuration:        300 * time.Second,
-		PprofEnabled:           false,
 		PprofAddress:           "127.0.0.1:6060",
 		RateLimitPerIP:         100,
 		GlobalRateLimit:        1000,
 		MaxConcurrentTransfers: 200,
 		MaxConcurrentPerIP:     64,
-		TrustProxyHeaders:      false,
-		TrustedProxyCIDRs:      nil,
-		WebRoot:                "",
 		DataDir:                "./data",
 		MaxStoredResults:       10000,
-		TLSCertFile:            "",
-		TLSKeyFile:             "",
-		TLSAutoGen:             false,
 		HTTP2Enabled:           true,
 	}
 }
@@ -79,11 +72,7 @@ func (c *Config) LoadFromEnv() error {
 	if err := c.loadCoreEnv(); err != nil {
 		return err
 	}
-	c.loadRuntimeEnv()
 	if err := c.loadLimitsAndNetworkEnv(); err != nil {
-		return err
-	}
-	if err := c.loadStorageEnv(); err != nil {
 		return err
 	}
 	c.loadTLSEnv()

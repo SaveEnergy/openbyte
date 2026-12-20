@@ -58,7 +58,7 @@ function renderShareButton() {
   );
 }
 
-export function renderResultsContent() {
+function renderResultsContent() {
   if (
     !elements.downloadResult ||
     !elements.uploadResult ||

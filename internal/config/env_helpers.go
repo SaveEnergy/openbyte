@@ -7,14 +7,15 @@ import (
 	"strings"
 )
 
-const (
-	envTrue = "true"
-	envOne  = "1"
-)
+func setStringEnv(name string, target *string) {
+	if value := os.Getenv(name); value != "" {
+		*target = value
+	}
+}
 
 func envBool(name string) bool {
 	val := os.Getenv(name)
-	return val == envTrue || val == envOne
+	return val == "true" || val == "1"
 }
 
 func envCSV(name string) []string {
@@ -33,14 +34,15 @@ func envCSV(name string) []string {
 	return out
 }
 
-func parsePositiveIntEnv(name string) (int, bool, error) {
+func setPositiveIntEnv(name string, target *int) error {
 	raw := os.Getenv(name)
 	if raw == "" {
-		return 0, false, nil
+		return nil
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil || v <= 0 {
-		return 0, true, fmt.Errorf("invalid %s %q: must be a positive integer", name, raw)
+		return fmt.Errorf("invalid %s %q: must be a positive integer", name, raw)
 	}
-	return v, true, nil
+	*target = v
+	return nil
 }

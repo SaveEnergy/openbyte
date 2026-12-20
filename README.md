@@ -20,71 +20,46 @@
   </a>
 </p>
 
-High-performance browser-first network speed test server for multi-gigabit links. HTTP streaming, adaptive multi-stream testing, latency, jitter, and bufferbloat measurement.
+openByte measures download and upload speed, idle and loaded latency, jitter,
+and bufferbloat from a browser. One Go binary serves the UI and HTTP API
+and stores shared results in SQLite.
 
 ## Quick Start
 
-### Build & Run
+Build with Go 1.27.5 or later and run the server from the repository root.
 
 ```bash
 make build
-./bin/openbyte
-
-# Server configuration is environment-only
 SERVER_NAME="Frankfurt 25G" ./bin/openbyte
 ```
 
-### Docker
+Alternatively, use Compose to run the published `edge` image with a persistent
+data volume.
 
 ```bash
-# Published edge image
-cd docker && docker compose up -d
-
-# Build the current checkout locally
-cd docker && docker compose -f docker-compose.yaml -f docker-compose.local.yaml up -d --build
-
-# Published image with Traefik reverse proxy
-cd docker && docker compose -f docker-compose.yaml -f docker-compose.traefik.yaml up -d
+docker compose -f docker/docker-compose.yaml up -d
 ```
 
-The official image serves plain HTTP on container port `8080` and stores its
-SQLite files under `/app/data`. Change the published host port in the Compose
-port mapping for standalone deployments. The Traefik overlay requires Compose
-support for `!reset` to keep 8080 internal. See the [deployment checks](DEPLOYMENT.md#docker).
-The Go binary owns all other runtime
-defaults; bundled Compose forwards only explicitly configured server,
-legal, branding, proxy, transfer-limit, and result-retention overrides.
-
-### Web Interface
-
-Open `http://localhost:8080` — minimal fast.com-inspired UI with adaptive stream ramping, Web Worker transfer loops, and real-time speed visualization.
-
-## Features
-
-- **Protocols**: HTTP streaming for the Web UI and API
-- **Test Types**: Download, Upload
-- **Metrics**: Throughput, idle latency, jitter, loaded latency, bufferbloat
-- **Public IP**: IPv4 and IPv6 discovery shown immediately, before a speed test
-- **Adaptive web test**: Browser UI ramps parallel HTTP streams automatically, then measures with the stream count that saturated the path; transfer loops run in a Web Worker to keep the UI responsive
-- **Automation**: OpenAPI-documented HTTP API
+Open [localhost:8080](http://localhost:8080). The page checks your public
+IP addresses on load. Press **GO** to start a test. For local image
+builds and Traefik, see the [Docker guide](DEPLOYMENT.md#docker).
 
 ## Measurement Methodology
 
-The browser client implements:
-
-- Adaptive Web Worker stream ramping plus dynamic warm-up with throughput stabilization detection
-- Baseline latency measurement before each test
-- Metrics reset after warm-up for accurate results
-- Median latency reporting with IQR outlier filtering
+The browser measures baseline latency and jitter, filtering outliers with
+the interquartile range and reporting the median latency. A Web Worker
+ramps up parallel HTTP streams to find the fastest stream count for each
+direction. It excludes warm-up traffic from the result. The browser also
+samples latency during transfers to measure bufferbloat.
 
 ## Configuration
 
 ### Server Environment Variables
 
-These variables configure the binary. The official container fixes its
-internal listener at plain HTTP `:8080` and its data path at `/app/data`;
-listener, direct-TLS, and pprof changes require a custom container invocation
-or Compose overlay.
+The binary reads its configuration from the environment. The official
+container uses plain HTTP on port `8080` and stores data in `/app/data`.
+See the [container settings](DEPLOYMENT.md#official-container-contract-and-upgrades)
+for listener, TLS and profiling overrides.
 
 | Variable              | Default           | Description                                                        |
 | --------------------- | ----------------- | ------------------------------------------------------------------ |
@@ -115,9 +90,6 @@ or Compose overlay.
 | `TLS_AUTO_GEN`        | false             | Generate an ephemeral self-signed localhost certificate for development |
 | `HTTP2_ENABLED`       | true              | Enable HTTP/2 when the server is serving TLS                        |
 
-Notes:
-
-- If you bind `127.0.0.1` only, open the UI at `http://127.0.0.1:PORT`.
 - The bundled `/privacy` page documents openByte's technical defaults, but
   generic self-hosted software cannot identify the controller or choose an
   operator's legal bases, processors, transfers, log/backup retention, DPO, or
@@ -125,30 +97,12 @@ Notes:
   `PRIVACY_URL` to a reviewed operator-specific Article 13 notice.
 - Privacy notices and Impressum/legal notices are independent operator
   documents; configure `PRIVACY_URL` and `IMPRESSUM_URL` separately.
-- Configure public DNS and reverse-proxy routing outside openByte; saved-result URLs are relative.
-- For reverse proxy deployments, set `TRUST_PROXY_HEADERS=true` and `TRUSTED_PROXY_CIDRS` to the proxy IP ranges.
-- `/api/v1/ping` is the only cross-origin API: it allows any origin so the UI can probe dedicated IPv4/IPv6 hostnames. Other API routes are same-origin.
-- There is no `/api/v1/version` route. A ping returns `client_ip`, and the UI infers its address family from the canonical address; `/api/v1/ping?meta=1` also returns `server_name` during bootstrap.
-- If running behind a reverse proxy, allow more than the browser's adaptive 64 MiB maximum request payload and disable request buffering for `/api/v1/upload` to avoid upload failures or inflated results.
-- Server configuration uses environment variables only; `openbyte --help` lists command-only options.
-- Direct TLS, HTTP/2 policy, and pprof remain available to the binary, but the
-  bundled Compose service deliberately does not expose or forward them.
-- During alpha, the inferred capacity setting was removed. Migrate its old value
-  with `MAX_CONCURRENT_TRANSFERS=max(old*8, 50)`.
-
-Brand colors are optional, but each dark/light pair must be set together.
-Primary colors must meet a 4.5:1 contrast ratio and secondary colors a 3:1
-ratio against the corresponding built-in surfaces; invalid combinations fail
-startup instead of silently producing an unreadable UI. A custom logo replaces
-the header wordmark on both the speed-test and shared-result pages. It is read
-once at startup, must be a bounded PNG or JPEG, and does not replace the
-favicon, page metadata, or upstream attribution. `BRAND_LOGO_PATH` uses the same
-artwork in both themes. Alternatively, leave it unset and configure both
-`BRAND_LOGO_PATH_LIGHT` (positive/dark artwork for light backgrounds) and
-`BRAND_LOGO_PATH_DARK` (negative/light artwork for dark backgrounds). Each image
-has the same format, size, and dimension limits. Incomplete pairs or combining
-the pair with `BRAND_LOGO_PATH` fail startup. Logos follow the user's Light,
-Dark, or System preference on the speed-test, shared-result, and privacy pages.
+- Behind a [reverse proxy](DEPLOYMENT.md#reverse-proxies), configure trusted
+  proxy ranges, allow uploads larger than 64 MiB and disable upload buffering.
+  For [IPv4 and IPv6 discovery](DEPLOYMENT.md#ipv4-and-ipv6-discovery), route
+  the dedicated single-stack hostnames to the same server.
+- See [visual branding](DEPLOYMENT.md#visual-branding) for color contrast
+  requirements, logo limits and a working Compose example.
 
 ### Site themes
 
@@ -166,52 +120,6 @@ both transfer directions and results in light or dark mode. Upload one PNG
 or JPEG header logo or separate light and dark versions. Publishing applies
 the design, four colors and logos to future page loads. Each visitor's System,
 Light or Dark preference still works independently.
-
-### Deployment With Environment Variables
-
-```bash
-# docker run
-docker run --rm -p 8080:8080 \
-  -v openbyte-data:/app/data \
-  -e SERVER_NAME="Frankfurt 25G" \
-  ghcr.io/saveenergy/openbyte:latest
-
-# Branded deployment (the light values are deliberately darker for contrast)
-mkdir -p branding
-cp /path/to/company-logo.png branding/logo.png
-docker run --rm -p 8080:8080 \
-  -v openbyte-data:/app/data \
-  -v "$PWD/branding:/app/branding:ro" \
-  -e BRAND_LOGO_PATH=/app/branding/logo.png \
-  -e BRAND_PRIMARY_COLOR_DARK="#66E3FF" \
-  -e BRAND_PRIMARY_COLOR_LIGHT="#00677A" \
-  -e BRAND_SECONDARY_COLOR_DARK="#FFB45C" \
-  -e BRAND_SECONDARY_COLOR_LIGHT="#9A4D00" \
-  ghcr.io/saveenergy/openbyte:latest
-
-```
-
-Bundled Compose reads supported explicit overrides from `docker/.env` and
-mounts `BRAND_ASSETS_DIR` read-only at `/app/branding`. It does not forward
-listener, data-path, direct-TLS, HTTP/2, or pprof variables; declare those in a
-custom overlay when intentionally departing from the official image contract.
-
-For two logo variants, replace the single-logo variable in the example with
-`BRAND_LOGO_PATH_LIGHT=/app/branding/logo-positive.png` and
-`BRAND_LOGO_PATH_DARK=/app/branding/logo-negative.png`, and place both files in
-the mounted directory. Restart after changing images. Keep operator assets in
-the ignored `branding/` directory and private settings in an ignored `.env`
-file; neither belongs in the image or Git history.
-
-### IPv4/IPv6 Detection
-
-The web UI displays both client IPv4 and IPv6 addresses using dedicated single-stack subdomains. To enable:
-
-1. Add a DNS **A-only** record for `v4.<your-domain>` → server IPv4 (no AAAA).
-2. Add a DNS **AAAA-only** record for `v6.<your-domain>` → server IPv6 (no A).
-3. Include both in your Traefik host rule or reverse proxy config.
-
-See [Deployment Guide](DEPLOYMENT.md#ipv4-and-ipv6-discovery) for details.
 
 ## Development
 
@@ -256,26 +164,6 @@ Leave that port free. The default development server can stay running.
 - [`api/openapi.yaml`](api/openapi.yaml) — canonical API contract
 - [Deployment Guide](DEPLOYMENT.md) — Production deployment
 - [Performance Guide](PERFORMANCE.md) — Profiling, load testing, perf checks
-
-The server does not duplicate the OpenAPI contract as a browser page.
-
-## Project Structure
-
-```
-cmd/
-  openbyte/   # Server entry point and lifecycle
-internal/
-  api/        # REST API + HTTP speed test handlers
-  config/     # Configuration
-  httpbody/   # Bounded request-body draining and aborts
-  results/    # SQLite results store
-  tlsutil/    # Development TLS certificate helper
-docker/       # Docker + Compose configurations
-web/          # Web UI (embedded in binary)
-  fonts/      # Self-hosted font files
-test/         # Go, Bun and Playwright tests
-scripts/      # Development, deployment and performance harnesses
-```
 
 ## License
 

@@ -12,7 +12,7 @@ func respondSpeedtestError(w http.ResponseWriter, msg string, code int) {
 }
 
 func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
-	clientIP := h.resolveClientIP(r)
+	clientIP := h.clientIPResolver.FromRequest(r)
 	if !h.tryAcquireSpeedtestSlot(clientIP, true) {
 		respondSpeedtestError(w, "too many concurrent downloads", http.StatusServiceUnavailable)
 		return
@@ -32,7 +32,7 @@ func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
-	clientIP := h.resolveClientIP(r)
+	clientIP := h.clientIPResolver.FromRequest(r)
 	if !h.tryAcquireSpeedtestSlot(clientIP, false) {
 		httpbody.DrainAndClose(w, r)
 		respondSpeedtestError(w, "too many concurrent uploads", http.StatusServiceUnavailable)
@@ -66,24 +66,4 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeUploadResponse(w, controller, totalBytes, startTime)
-}
-
-func (h *SpeedTestHandler) Ping(w http.ResponseWriter, r *http.Request) {
-	h.ping(w, r, "")
-}
-
-type pingResponse struct {
-	ClientIP   string `json:"client_ip"`
-	ServerName string `json:"server_name,omitempty"`
-}
-
-func (h *SpeedTestHandler) ping(w http.ResponseWriter, r *http.Request, serverName string) {
-	w.Header().Set(headerCacheControl, valueNoStore)
-	if r.Header.Get("Origin") != "" {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-	}
-	respondJSON(w, pingResponse{
-		ClientIP:   h.resolveClientIP(r),
-		ServerName: serverName,
-	}, http.StatusOK)
 }

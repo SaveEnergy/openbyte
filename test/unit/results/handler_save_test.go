@@ -1,117 +1,76 @@
 package results_test
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/saveenergy/openbyte/internal/results"
 )
 
-func TestSaveReturnsInternalErrorWhenStoreFails(t *testing.T) {
-	t.Helper()
-
-	tempDir := t.TempDir()
-	dbPath := filepath.Join(tempDir, resultsDBName)
-
-	store, err := results.New(dbPath, 100)
-	if err != nil {
-		t.Fatalf(newStoreFmt, err)
-	}
-
-	// Force save path to fail by closing DB before handler call.
-	store.Close()
-
-	h := newResultsAPI(store)
-
-	body := sampleResultPayload
-
+func saveRequest(body string) *http.Request {
 	req := httptest.NewRequest(http.MethodPost, resultsPath, strings.NewReader(body))
-	req.Header.Set(contentTypeHeader, applicationJSON)
-	rec := httptest.NewRecorder()
-
-	h.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf(statusCodeWantFmt, rec.Code, http.StatusInternalServerError)
-	}
-
-	var resp map[string]string
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf(decodeResponseFmt, err)
-	}
-	if got := resp["error"]; got != saveErrorMsg {
-		t.Fatalf(errorWantFmt, got, saveErrorMsg)
-	}
-
-	_ = os.Remove(dbPath)
+	req.Header.Set("Content-Type", "application/json")
+	return req
 }
-func TestSaveSucceedsReturns201WithIDAndURL(t *testing.T) {
-	tempDir := t.TempDir()
-	dbPath := filepath.Join(tempDir, resultsDBName)
 
-	store, err := results.New(dbPath, 100)
-	if err != nil {
-		t.Fatalf(newStoreFmt, err)
+func TestHandlerSaveValidation(t *testing.T) {
+	h := newResultsAPI(tempStore(t, 100))
+	for _, tt := range []struct {
+		name   string
+		body   string
+		status int
+	}{
+		{"empty object", `{}`, http.StatusCreated},
+		{"object at body limit", `{}` + strings.Repeat(" ", 4094), http.StatusCreated},
+		{"null", `null`, http.StatusBadRequest},
+		{"null with whitespace", " \nnull\t ", http.StatusBadRequest},
+		{"negative download", `{"download_mbps":-1}`, http.StatusBadRequest},
+		{"out of range", `{"download_mbps":200000}`, http.StatusBadRequest},
+		{"multiple json objects", `{"download_mbps":100}{"upload_mbps":50}`, http.StatusBadRequest},
+		{"trailing null", `{"download_mbps":100}null`, http.StatusBadRequest},
+		{"invalid json", `{bad}`, http.StatusBadRequest},
+		{"empty body", ``, http.StatusBadRequest},
+		{"removed diagnostics", `{"diagnostics":{"download":{"peakMbps":105}}}`, http.StatusBadRequest},
+		{"unknown field", `{"unknown":1}`, http.StatusBadRequest},
+		{"long server name", `{"server_name":"` + strings.Repeat("x", 201) + `"}`, http.StatusBadRequest},
+		{"oversized object", `{"server_name":"` + strings.Repeat("x", 5000) + `"}`, http.StatusRequestEntityTooLarge},
+		{"oversized trailing whitespace", `{}` + strings.Repeat(" ", 4095), http.StatusRequestEntityTooLarge},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, saveRequest(tt.body))
+			if tt.status == http.StatusRequestEntityTooLarge {
+				checkError(t, rec, tt.status, "request body too large")
+			} else {
+				checkResponse(t, rec, tt.status)
+			}
+		})
 	}
-	defer store.Close()
+}
 
-	h := newResultsAPI(store)
-	body := sampleResultPayload
-	req := httptest.NewRequest(http.MethodPost, resultsPath, strings.NewReader(body))
-	req.Header.Set(contentTypeHeader, applicationJSON)
+func TestSaveReturnsInternalErrorWhenStoreFails(t *testing.T) {
+	store := tempStore(t, 100)
+	store.Close()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusCreated {
-		t.Fatalf(statusCodeWantFmt, rec.Code, http.StatusCreated)
-	}
-	var resp map[string]string
-	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-		t.Fatalf(decodeResponseFmt, err)
-	}
-	id := resp["id"]
-	url := resp["url"]
-	if len(id) != 8 {
-		t.Fatalf("id = %q, want 8-char id", id)
-	}
-	if url != "/results/"+id {
-		t.Fatalf("url = %q, want %q", url, "/results/"+id)
-	}
-	if got := rec.Header().Get(cacheControlHeader); got != cacheNoStore {
-		t.Fatalf(cacheControlWantFmt, got, cacheNoStore)
-	}
+	newResultsAPI(store).ServeHTTP(rec, saveRequest(sampleResultPayload))
+	checkError(t, rec, http.StatusInternalServerError, "failed to save result")
 }
 
 func TestHandlerSaveRejectsWrongContentTypeDrainsBody(t *testing.T) {
-	tempDir := t.TempDir()
-	dbPath := filepath.Join(tempDir, resultsDBName)
-	store, err := results.New(dbPath, 100)
-	if err != nil {
-		t.Fatalf(newStoreFmt, err)
-	}
-	defer store.Close()
-
-	h := newResultsAPI(store)
-	for _, contentType := range []string{plainTextType, "application/jsonp"} {
+	h := newResultsAPI(tempStore(t, 100))
+	for _, contentType := range []string{"text/plain", "application/jsonp"} {
 		t.Run(contentType, func(t *testing.T) {
-			tb := &trackingBody{data: []byte(`{"download_mbps":1}`)}
+			tb := &trackingBody{Reader: strings.NewReader(`{"download_mbps":1}`)}
 			req := httptest.NewRequest(http.MethodPost, resultsPath, nil)
 			req.Body = tb
-			req.ContentLength = int64(len(tb.data))
-			req.Header.Set(contentTypeHeader, contentType)
-			rec := newDeadlineRecorder()
+			req.ContentLength = int64(tb.Len())
+			req.Header.Set("Content-Type", contentType)
+			rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 
 			h.ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusUnsupportedMediaType {
-				t.Fatalf(statusCodeWantFmt, rec.Code, http.StatusUnsupportedMediaType)
-			}
-			if tb.reads == 0 {
+			checkError(t, rec.ResponseRecorder, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+			if tb.Len() != 0 {
 				t.Fatal("expected body to be drained")
 			}
 			if !tb.closed {
@@ -125,130 +84,12 @@ func TestHandlerSaveRejectsWrongContentTypeDrainsBody(t *testing.T) {
 }
 
 func TestSaveWithWriteFailureStillSetsCreatedStatus(t *testing.T) {
-	tempDir := t.TempDir()
-	dbPath := filepath.Join(tempDir, resultsDBName)
-	store, err := results.New(dbPath, 100)
-	if err != nil {
-		t.Fatalf(newStoreFmt, err)
-	}
-	defer store.Close()
-
-	h := newResultsAPI(store)
-	req := httptest.NewRequest(http.MethodPost, resultsPath, strings.NewReader(sampleResultPayload))
-	req.Header.Set(contentTypeHeader, applicationJSON)
-	fw := &failingResponseWriter{}
-
-	h.ServeHTTP(fw, req)
-	if fw.status != http.StatusCreated {
-		t.Fatalf(statusCodeWantFmt, fw.status, http.StatusCreated)
+	fw := &failingResponseWriter{ResponseRecorder: httptest.NewRecorder()}
+	newResultsAPI(tempStore(t, 100)).ServeHTTP(fw, saveRequest(sampleResultPayload))
+	if fw.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d", fw.Code, http.StatusCreated)
 	}
 	if fw.writes == 0 {
 		t.Fatal("expected write to be attempted")
-	}
-}
-
-func TestHandlerSaveBodyTooLarge(t *testing.T) {
-	tempDir := t.TempDir()
-	dbPath := filepath.Join(tempDir, resultsDBName)
-	store, err := results.New(dbPath, 100)
-	if err != nil {
-		t.Fatalf(newStoreFmt, err)
-	}
-	defer store.Close()
-
-	h := newResultsAPI(store)
-	for _, tt := range []struct {
-		name string
-		body string
-	}{
-		{"oversized object", `{"server_name":"` + strings.Repeat("x", 5000) + `"}`},
-		{"oversized trailing whitespace", `{}` + strings.Repeat(" ", 4095)},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, resultsPath, strings.NewReader(tt.body))
-			req.Header.Set(contentTypeHeader, applicationJSON)
-			rec := httptest.NewRecorder()
-
-			h.ServeHTTP(rec, req)
-
-			if rec.Code != http.StatusRequestEntityTooLarge {
-				t.Fatalf(statusCodeWantFmt, rec.Code, http.StatusRequestEntityTooLarge)
-			}
-			var resp map[string]string
-			if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-				t.Fatalf(decodeResponseFmt, err)
-			}
-			if got := resp["error"]; got != bodyTooLargeMsg {
-				t.Fatalf(errorWantFmt, got, bodyTooLargeMsg)
-			}
-		})
-	}
-}
-
-func TestSaveRejectsRemovedDiagnostics(t *testing.T) {
-	tempDir := t.TempDir()
-	dbPath := filepath.Join(tempDir, resultsDBName)
-	store, err := results.New(dbPath, 100)
-	if err != nil {
-		t.Fatalf(newStoreFmt, err)
-	}
-	defer store.Close()
-
-	h := newResultsAPI(store)
-	body := `{
-		"download_mbps": 100,
-		"upload_mbps": 50,
-		"latency_ms": 10,
-		"jitter_ms": 1,
-		"loaded_latency_ms": 12,
-		"bufferbloat_grade": "A",
-		"ipv4": "203.0.113.10",
-		"ipv6": "",
-		"server_name": "test",
-		"diagnostics": {"download": {"peakMbps": 105, "sustainedMbps": 98, "volatility": 2.1, "stopReason": "duration"}}
-	}`
-	req := httptest.NewRequest(http.MethodPost, resultsPath, strings.NewReader(body))
-	req.Header.Set(contentTypeHeader, applicationJSON)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf(statusCodeWantFmt, rec.Code, http.StatusBadRequest)
-	}
-}
-
-func TestHandlerSaveRejectsUnknownFields(t *testing.T) {
-	tempDir := t.TempDir()
-	dbPath := filepath.Join(tempDir, resultsDBName)
-	store, err := results.New(dbPath, 100)
-	if err != nil {
-		t.Fatalf(newStoreFmt, err)
-	}
-	defer store.Close()
-
-	h := newResultsAPI(store)
-	body := `{
-		"download_mbps": 100,
-		"upload_mbps": 50,
-		"latency_ms": 10,
-		"jitter_ms": 1,
-		"loaded_latency_ms": 12,
-		"bufferbloat_grade": "A",
-		"ipv4": "203.0.113.10",
-		"ipv6": "",
-		"server_name": "test",
-		"unknown": 1
-	}`
-
-	req := httptest.NewRequest(http.MethodPost, resultsPath, strings.NewReader(body))
-	req.Header.Set(contentTypeHeader, applicationJSON)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf(statusCodeWantFmt, rec.Code, http.StatusBadRequest)
-	}
-	if got := rec.Header().Get(cacheControlHeader); got != cacheNoStore {
-		t.Fatalf(cacheControlWantFmt, got, cacheNoStore)
 	}
 }

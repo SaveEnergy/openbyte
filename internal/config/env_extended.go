@@ -1,66 +1,32 @@
 package config
 
-import (
-	"os"
-)
-
-func (c *Config) loadRuntimeEnv() {
-	c.PprofEnabled = c.PprofEnabled || envBool("PPROF_ENABLED")
-	if addr := os.Getenv("PPROF_ADDR"); addr != "" {
-		c.PprofAddress = addr
-	}
-}
+import "os"
 
 func (c *Config) loadLimitsAndNetworkEnv() error {
-	if limit, ok, err := parsePositiveIntEnv("RATE_LIMIT_PER_IP"); err != nil {
+	if err := setPositiveIntEnv("RATE_LIMIT_PER_IP", &c.RateLimitPerIP); err != nil {
 		return err
-	} else if ok {
-		c.RateLimitPerIP = limit
 	}
-	if limit, ok, err := parsePositiveIntEnv("GLOBAL_RATE_LIMIT"); err != nil {
+	if err := setPositiveIntEnv("GLOBAL_RATE_LIMIT", &c.GlobalRateLimit); err != nil {
 		return err
-	} else if ok {
-		c.GlobalRateLimit = limit
 	}
-	if limit, ok, err := parsePositiveIntEnv("MAX_CONCURRENT_TRANSFERS"); err != nil {
+	if err := setPositiveIntEnv("MAX_CONCURRENT_TRANSFERS", &c.MaxConcurrentTransfers); err != nil {
 		return err
-	} else if ok {
-		c.MaxConcurrentTransfers = limit
 	}
-	if limit, ok, err := parsePositiveIntEnv("MAX_CONCURRENT_PER_IP"); err != nil {
+	if err := setPositiveIntEnv("MAX_CONCURRENT_PER_IP", &c.MaxConcurrentPerIP); err != nil {
 		return err
-	} else if ok {
-		c.MaxConcurrentPerIP = limit
 	}
 	c.TrustProxyHeaders = c.TrustProxyHeaders || envBool("TRUST_PROXY_HEADERS")
 	if cidrs := envCSV("TRUSTED_PROXY_CIDRS"); cidrs != nil {
 		c.TrustedProxyCIDRs = cidrs
 	}
-	if webRoot := os.Getenv("WEB_ROOT"); webRoot != "" {
-		c.WebRoot = webRoot
-	}
-	return nil
-}
-
-func (c *Config) loadStorageEnv() error {
-	if dataDir := os.Getenv("DATA_DIR"); dataDir != "" {
-		c.DataDir = dataDir
-	}
-	if max, ok, err := parsePositiveIntEnv("MAX_STORED_RESULTS"); err != nil {
-		return err
-	} else if ok {
-		c.MaxStoredResults = max
-	}
-	return nil
+	setStringEnv("WEB_ROOT", &c.WebRoot)
+	setStringEnv("DATA_DIR", &c.DataDir)
+	return setPositiveIntEnv("MAX_STORED_RESULTS", &c.MaxStoredResults)
 }
 
 func (c *Config) loadTLSEnv() {
-	if cert := os.Getenv("TLS_CERT_FILE"); cert != "" {
-		c.TLSCertFile = cert
-	}
-	if key := os.Getenv("TLS_KEY_FILE"); key != "" {
-		c.TLSKeyFile = key
-	}
+	setStringEnv("TLS_CERT_FILE", &c.TLSCertFile)
+	setStringEnv("TLS_KEY_FILE", &c.TLSKeyFile)
 	if autoGen := os.Getenv("TLS_AUTO_GEN"); autoGen != "" {
 		c.TLSAutoGen = envBool("TLS_AUTO_GEN")
 	}

@@ -3,7 +3,7 @@
 import {
   state,
   elements,
-  getApiBase,
+  API_BASE,
   initElements,
   TEST_CONFIG,
 } from "./state.js";
@@ -63,7 +63,7 @@ function recordRunInHistory() {
   });
 }
 
-export async function startTest() {
+async function startTest() {
   if (state.isRunning) {
     showError("error.testInProgress");
     return;
@@ -84,7 +84,7 @@ export async function startTest() {
     resetProgress();
     resetPhaseSteps();
     setActivePhaseStep("ping");
-    updateTestType("test.phase.ping", "measuring", { icon: "↔" });
+    updateTestType("test.phase.ping", "measuring", "↔");
     showState("testing");
     const latency = await measureLatency(signal);
 
@@ -124,36 +124,28 @@ export async function startTest() {
     showResults();
   } catch (e) {
     if (!isCurrentRun(signal)) return;
-    if (e.name === "AbortError") {
-      resetToIdle();
-    } else {
+    resetToIdle();
+    if (e.name !== "AbortError") {
       console.error("Test failed:", e);
-      // Reset first: resetToIdle clears toasts, so the error must be shown after.
-      if (state.abortController?.signal === signal) {
-        resetToIdle();
-      }
       showError(testErrorKey(e));
     }
   } finally {
-    if (state.abortController?.signal === signal) {
+    if (isCurrentRun(signal)) {
       state.isRunning = false;
       state.abortController = null;
     }
   }
 }
 
-export function resetToIdle() {
+function resetToIdle() {
   state.abortController?.abort();
   state.isRunning = false;
   state.abortController = null;
 
   state.runGeneration += 1;
   state.phase = "idle";
-  state.currentSpeed = 0;
-  state.progress = 0;
   state.resultId = null;
   state.shareSavePromise = null;
-  state.testType = null;
   clearRunResults();
   if (elements.shareBtn) {
     elements.shareBtn.classList.add("hidden");
@@ -174,7 +166,7 @@ export async function saveAndEnableShare() {
   const bbGrade = computeBufferbloatGrade(state.latencyResult, loadedLat) || "";
 
   const savePromise = (async () => {
-    const res = await fetch(`${getApiBase()}/results`, {
+    const res = await fetch(`${API_BASE}/results`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -232,7 +224,7 @@ function copyShareUrl(resultId = state.resultId) {
 }
 
 /** One tap: save the result (first time) and hand over the link. */
-export async function handleShare() {
+async function handleShare() {
   if (state.phase !== "results") return;
 
   const generation = state.runGeneration;
@@ -271,7 +263,7 @@ export async function handleShare() {
   }
 }
 
-export function promptShareUrl(url) {
+function promptShareUrl(url) {
   if (navigator.share) {
     navigator
       .share({ title: t("share.nativeTitle"), url })
@@ -301,7 +293,7 @@ function init() {
   document.addEventListener(HISTORY_PREFERENCE_EVENT, () => {
     renderHistory(elements.historyList, elements.historySection);
   });
-  renderNetworkState();
+  renderNetworkState("connecting");
   bindEvents();
   detectNetworkInfo();
   setInterval(() => {

@@ -13,10 +13,8 @@ const (
 	speedtestStatusFmt                 = "status = %d, want %d"
 	octetStreamType                    = "application/octet-stream"
 	jsonContentType                    = "application/json"
-	noStoreCacheControl                = "no-store"
 	downloadEndpointBase               = "http://example.com/api/v1/download"
 	uploadEndpoint                     = "http://example.com/api/v1/upload"
-	pingEndpoint                       = "http://example.com/api/v1/ping"
 	statusServiceUnavailable           = http.StatusServiceUnavailable
 	statusBadRequest                   = http.StatusBadRequest
 	statusInternalServerErr            = http.StatusInternalServerError
@@ -28,9 +26,6 @@ const (
 	speedtestQueryChunkBad             = "?chunk=bad"
 	speedtestQueryChunkABC             = "?chunk=abc"
 	speedtestWaitTimeout               = 2 * time.Second
-	pingClientIPKey                    = "client_ip"
-	pingClientIPv4Want                 = "203.0.113.10"
-	pingClientIPv6Want                 = "2001:db8::1"
 	speedtestContentTypeKey            = "Content-Type"
 	speedtestCacheControlKey           = "Cache-Control"
 	speedtestDecodeRespFmt             = "decode response: %v"

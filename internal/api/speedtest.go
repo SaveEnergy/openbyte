@@ -2,7 +2,6 @@ package api
 
 import (
 	"crypto/rand"
-	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,11 +39,7 @@ const (
 	speedtestCloseGrace            = 1 * time.Second
 )
 
-func NewSpeedTestHandler(maxConcurrent, maxDurationSec int) *SpeedTestHandler {
-	return NewSpeedTestHandlerWithPolicy(maxConcurrent, maxDurationSec, 0, nil)
-}
-
-func NewSpeedTestHandlerWithPolicy(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, resolver *ClientIPResolver) *SpeedTestHandler {
+func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, resolver *ClientIPResolver) *SpeedTestHandler {
 	if maxDurationSec <= 0 {
 		maxDurationSec = 300
 	}
@@ -72,10 +67,6 @@ func NewSpeedTestHandlerWithPolicy(maxConcurrent, maxDurationSec, maxConcurrentP
 func newUploadBuffer() *[]byte {
 	buf := make([]byte, uploadReadBufferSize)
 	return &buf
-}
-
-func (h *SpeedTestHandler) resolveClientIP(r *http.Request) string {
-	return h.clientIPResolver.FromRequest(r)
 }
 
 func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP string, isDownload bool) bool {

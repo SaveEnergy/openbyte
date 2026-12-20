@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,21 +38,40 @@ func TestPingBootstrapIncludesServerName(t *testing.T) {
 	}
 }
 
-func TestPlainPingOmitsServerName(t *testing.T) {
+func TestPlainPing(t *testing.T) {
 	handler := api.NewRouter(config.DefaultConfig(), nil).SetupRoutes()
-	req := httptest.NewRequest(http.MethodGet, pingAPIPath, nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	var response map[string]any
-	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
-		t.Fatalf("decode ping: %v", err)
-	}
-	if len(response) != 1 {
-		t.Fatalf("plain ping fields = %v, want only client_ip", response)
-	}
-	if _, exists := response["client_ip"]; !exists {
-		t.Fatalf("plain ping missing client_ip: %s", rec.Body.String())
+	for _, tt := range []struct {
+		remoteAddr string
+		wantIP     string
+	}{
+		{"203.0.113.10:12345", "203.0.113.10"},
+		{"[2001:db8::1]:4242", "2001:db8::1"},
+	} {
+		t.Run(tt.wantIP, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, pingAPIPath, nil)
+			req.RemoteAddr = tt.remoteAddr
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf(statusWantFmt, rec.Code, http.StatusOK)
+			}
+			if got := rec.Header().Get(routerContentTypeKey); got != routerContentTypeJSON {
+				t.Fatalf(routerContentTypeWantFmt, got, routerContentTypeJSON)
+			}
+			if got := rec.Header().Get(cacheControlKey); got != noStoreHeader {
+				t.Fatalf(routerCacheControlFmt, got, noStoreHeader)
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+				t.Fatalf("allow origin = %q, want empty without Origin request header", got)
+			}
+			var response map[string]any
+			if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+				t.Fatalf("decode ping: %v", err)
+			}
+			if len(response) != 1 || response["client_ip"] != tt.wantIP {
+				t.Fatalf("plain ping = %v, want only client_ip %q", response, tt.wantIP)
+			}
+		})
 	}
 }
 
@@ -90,5 +110,25 @@ func TestVersionEndpointIsRemoved(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf(statusWantFmt, rec.Code, http.StatusNotFound)
+	}
+}
+
+func TestPingDoesNotReadUnexpectedBody(t *testing.T) {
+	handler := api.NewRouter(config.DefaultConfig(), nil).SetupRoutes()
+	tb := &trackingUploadBody{data: bytes.Repeat([]byte("x"), 1024)}
+	req := httptest.NewRequest(http.MethodGet, pingAPIPath, nil)
+	req.Body = tb
+	rec := httptest.NewRecorder()
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf(statusWantFmt, rec.Code, http.StatusOK)
+	}
+	if tb.reads != 0 {
+		t.Fatalf("request body reads = %d, want 0", tb.reads)
+	}
+	if tb.closed {
+		t.Fatal("expected the server to own request body cleanup")
 	}
 }

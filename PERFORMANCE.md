@@ -5,14 +5,10 @@ and protocol choice have much larger effects than nanosecond middleware changes.
 
 ## Browser throughput
 
-`make perf-compare` builds the current checkout and runs the adaptive browser
-test against two isolated local TLS servers. It alternates which protocol goes
-first each round. The JSON Lines output includes the samples and the change in
-median Mbps from HTTP/1.1 to HTTP/2 for each direction.
-
-Use the [browser harness](test/perf/README.md) to repeat the comparison against
-two deployments from a separate client. Local runs share CPU and memory
-bandwidth between the server and Chromium.
+Use [`make perf-compare`](test/perf/README.md#end-to-end-browser-measurements)
+to compare HTTP/1.1 and HTTP/2. Local runs share CPU and memory bandwidth
+between Chromium and the server. For real links, run the browser harness
+on a separate machine against two deployments.
 
 Uploads start with a 1 MiB probe. Each subsequent window uses the fastest
 ramp rate divided by the new stream count to target at least six responses
@@ -39,19 +35,13 @@ against the embedded binary to compare first and repeat visits.
 
 ## Curated benchmarks
 
-```bash
-make perf-bench
-```
-
-The suite covers transfer read/write loops, cached gzip assets, JSON handling,
+The [`make perf-bench` suite](test/perf/README.md) covers transfer read/write loops, cached gzip assets, JSON handling,
 ping responses, complete upload-handler lifecycle, and SQLite result save/get.
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
 text assets. The gzip writer pool can reuse scratch space across iterations.
 `BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed
 database, including the wait for the last share ID. A standalone insert
 benchmark cannot show contention between writers.
-It intentionally excludes trivial predicates and has no pretend regression gate
-without a maintained baseline.
 
 `BenchmarkUploadHandler` covers 64 KiB and 8 MiB bodies with concurrency policy,
 deadline setup, and teardown. Its in-memory byte rate is not network throughput.

@@ -10,8 +10,7 @@ import (
 )
 
 func TestStoreSaveRetriesIDCollision(t *testing.T) {
-	store, cleanup := tempStore(t, 100)
-	defer cleanup()
+	store := tempStore(t, 100)
 	useIDEntropy(t, 0, 0, 1)
 
 	ctx := context.Background()
@@ -39,8 +38,7 @@ func TestStoreSaveRetriesIDCollision(t *testing.T) {
 }
 
 func TestStoreSaveRejectsExhaustedIDCollisions(t *testing.T) {
-	store, cleanup := tempStore(t, 100)
-	defer cleanup()
+	store := tempStore(t, 100)
 	entropy := useIDEntropy(t, 0)
 
 	ctx := context.Background()

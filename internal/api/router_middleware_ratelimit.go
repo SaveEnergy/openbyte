@@ -3,10 +3,9 @@ package api
 import "net/http"
 
 // applyRateLimit wraps a handler with rate limit checking.
-func applyRateLimit(limiter *RateLimiter, next http.HandlerFunc) http.HandlerFunc {
+func (router *Router) applyRateLimit(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ip := limiter.ClientIP(r)
-		if !limiter.Allow(ip) {
+		if !router.limiter.Allow(router.resolveClientIP(r)) {
 			w.Header().Set(headerRetryAfter, retryAfterSec)
 			respondJSON(w, map[string]string{"error": errRateLimitExceeded}, http.StatusTooManyRequests)
 			return

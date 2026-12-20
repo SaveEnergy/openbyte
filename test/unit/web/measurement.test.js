@@ -71,14 +71,20 @@ test("only the part of an upload inside the measurement window counts", () => {
 });
 
 test("early stop requires three stable windows after warm-up", () => {
-  let settled = false;
-  const detector = createEarlyStopDetector(() => settled);
-  for (const now of [1, 501, 1001, 1501]) {
-    expect(detector.record(1000, now)).toBe(false);
+  const state = { totalBytes: 0, allBytes: 0, measureStartTime: 0 };
+  const warmUp = createWarmUpDetector(5000);
+  const endTimeRef = { value: 5001 };
+  const context = { endTimeRef, earlyStop: createEarlyStopDetector() };
+  const tick = (bytes, now) =>
+    applyHttpMeasureTick(state, warmUp, bytes, now, () => {}, context);
+
+  for (const start of [1, 2001]) {
+    tick(500, start);
+    tick(500, start + 500);
+    tick(1000, start + 1000);
+    expect(endTimeRef.value).toBe(5001);
+    tick(1000, start + 1500);
   }
-  settled = true;
-  expect(detector.record(500, 2001)).toBe(false);
-  expect(detector.record(500, 2501)).toBe(false);
-  expect(detector.record(1000, 3001)).toBe(false);
-  expect(detector.record(1000, 3501)).toBe(true);
+  expect(state.measureStartTime).toBe(1501);
+  expect(endTimeRef.value).toBe(3501);
 });

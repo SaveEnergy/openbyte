@@ -1,14 +1,10 @@
 /** Shared state, DOM element refs, and config constants. */
 
-export function getApiBase() {
-  return "/api/v1";
-}
+export const API_BASE = "/api/v1";
 
 export const state = {
   phase: "idle",
   isRunning: false,
-  currentSpeed: 0,
-  progress: 0,
   downloadResult: 0,
   uploadResult: 0,
   latencyResult: null,
@@ -26,8 +22,6 @@ export const state = {
   resultId: null,
   shareSavePromise: null,
   serverOnline: false,
-  serverStatus: "connecting",
-  testType: null,
 };
 
 /** Populated by `initElements()` after the document is ready (module load can precede DOM). */
@@ -121,11 +115,4 @@ export const TEST_CONFIG = {
   TOAST_SUCCESS_MS: 2000,
   SERVER_RECHECK_MS: 30000,
   SPARKLINE_MAX_POINTS: 120,
-};
-
-export const toast = {
-  timer: null,
-  key: null,
-  variables: {},
-  isError: true,
 };

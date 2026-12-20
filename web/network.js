@@ -1,6 +1,6 @@
 /** Server health, client IP discovery, and network display. */
 
-import { getApiBase, elements, state, TEST_CONFIG } from "./state.js";
+import { API_BASE, elements, state, TEST_CONFIG } from "./state.js";
 import { t } from "./i18n.js";
 import { fetchWithTimeout, parseJSONOrThrow } from "./utils.js";
 
@@ -61,49 +61,20 @@ function normalizeServerName(name) {
   return value || fallbackServerName;
 }
 
-function setStartAvailability(online) {
+export function renderNetworkState(status) {
+  const online = status === "ready";
   state.serverOnline = online;
-  if (elements.startBtn) {
-    elements.startBtn.disabled = !online;
-  }
+  if (elements.serverText) elements.serverText.textContent = t(`server.${status}`);
+  elements.serverDot?.classList.toggle("connected", online);
+  elements.serverDot?.classList.toggle("error", status === "offline");
+  if (elements.startBtn) elements.startBtn.disabled = !online;
   if (elements.startBtnHint) {
+    const hint = online ? "test.readyHint" : "test.offlineHint";
     elements.startBtnHint.textContent = t(
-      online ? "test.readyHint" : "test.offlineHint",
+      status === "connecting" ? "test.connecting" : hint,
     );
   }
-}
-
-export function renderNetworkState() {
-  if (elements.serverText) {
-    elements.serverText.textContent = t(`server.${state.serverStatus}`);
-  }
-  if (state.serverStatus === "connecting") {
-    if (elements.startBtn) elements.startBtn.disabled = true;
-    if (elements.startBtnHint) {
-      elements.startBtnHint.textContent = t("test.connecting");
-    }
-  } else {
-    setStartAvailability(state.serverStatus === "ready");
-  }
   updateNetworkDisplay();
-}
-
-function setServerOnlineUI() {
-  state.serverStatus = "ready";
-  if (elements.serverDot) {
-    elements.serverDot.classList.remove("error");
-    elements.serverDot.classList.add("connected");
-  }
-  renderNetworkState();
-}
-
-function setServerOfflineUI() {
-  state.serverStatus = "offline";
-  if (elements.serverDot) {
-    elements.serverDot.classList.remove("connected");
-    elements.serverDot.classList.add("error");
-  }
-  renderNetworkState();
 }
 
 function startsWithDigit(value) {
@@ -164,7 +135,7 @@ export function getNextHopProtocol() {
     for (let i = entries.length - 1; i >= 0; i--) {
       const entry = entries[i];
       if (
-        String(entry.name || "").includes(`${getApiBase()}/ping`) &&
+        String(entry.name || "").includes(`${API_BASE}/ping`) &&
         entry.nextHopProtocol
       ) {
         return entry.nextHopProtocol;
@@ -179,12 +150,11 @@ export function getNextHopProtocol() {
 /** Periodic idle re-check: probe the same-origin ping and update readiness. */
 export async function checkServer() {
   const online = await discoverAddress(
-    `${getApiBase()}/ping`,
+    `${API_BASE}/ping`,
     { cache: "no-store" },
     isIdle,
   );
-  if (online) setServerOnlineUI();
-  else setServerOfflineUI();
+  renderNetworkState(online ? "ready" : "offline");
 }
 
 export function detectNetworkInfo() {
@@ -194,14 +164,13 @@ export function detectNetworkInfo() {
     (state.runGeneration === discoveryGeneration ||
       (state.runGeneration === discoveryGeneration + 1 && state.isRunning));
   const sameOriginProbe = discoverAddress(
-    `${getApiBase()}/ping?meta=1`,
+    `${API_BASE}/ping?meta=1`,
     { cache: "no-store" },
     canUpdateStartupAddress,
     true,
   );
   void sameOriginProbe.then((ready) => {
-    if (ready) setServerOnlineUI();
-    else setServerOfflineUI();
+    renderNetworkState(ready ? "ready" : "offline");
   });
   const probes = [sameOriginProbe];
 
@@ -223,7 +192,7 @@ export function detectNetworkInfo() {
       if (shouldSkipProbe(host)) continue;
       subdomainProbes.push(
         discoverAddress(
-          `${proto}//${host}/api/v1/ping`,
+          `${proto}//${host}${API_BASE}/ping`,
           probeOpts,
           canUpdateStartupAddress,
         ).then((reachable) => ({ host, reachable })),

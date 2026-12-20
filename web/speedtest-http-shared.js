@@ -125,16 +125,14 @@ export function applyHttpMeasureIntervalTick(
 const EARLY_STOP_WINDOW_MS = 500;
 const EARLY_STOP_DELTA_THRESHOLD = 0.05;
 const EARLY_STOP_STABLE_WINDOWS = 3;
-const EARLY_STOP_MIN_WINDOWS = 2;
 
-export function createEarlyStopDetector(settledFn) {
+export function createEarlyStopDetector() {
   let windowBytes = 0;
   let windowStart = 0;
   const recentSpeeds = [];
 
   return {
     record(bytes, now) {
-      if (!settledFn()) return false;
       if (windowStart === 0) windowStart = now;
       windowBytes += bytes;
       const elapsed = now - windowStart;
@@ -143,13 +141,8 @@ export function createEarlyStopDetector(settledFn) {
       recentSpeeds.push(speed);
       windowBytes = 0;
       windowStart = now;
+      if (recentSpeeds.length < EARLY_STOP_STABLE_WINDOWS) return false;
       const recent = recentSpeeds.slice(-EARLY_STOP_STABLE_WINDOWS);
-      if (
-        recentSpeeds.length < EARLY_STOP_MIN_WINDOWS ||
-        recent.length < EARLY_STOP_STABLE_WINDOWS
-      ) {
-        return false;
-      }
       const avg = recent.reduce((a, b) => a + b, 0) / recent.length;
       if (avg <= 0) return false;
       const maxDelta = Math.max(...recent.map((s) => Math.abs(s - avg) / avg));

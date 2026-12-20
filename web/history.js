@@ -18,7 +18,7 @@ function isValidEntry(entry) {
   );
 }
 
-export function loadHistory() {
+function loadHistory() {
   if (!isHistoryEnabled()) return [];
   try {
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");

@@ -10,7 +10,7 @@ import (
 )
 
 func TestNewSpeedTestHandlerNormalizesImmutablePolicy(t *testing.T) {
-	handler := NewSpeedTestHandlerWithPolicy(2, 60, -1, nil)
+	handler := NewSpeedTestHandler(2, 60, -1, nil)
 
 	if handler.maxConcurrentPerIP != 0 {
 		t.Fatalf("max concurrent per IP = %d, want 0", handler.maxConcurrentPerIP)

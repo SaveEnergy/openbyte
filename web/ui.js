@@ -1,6 +1,6 @@
 /** DOM updates: progress, speed display, state views, toast. */
 
-import { state, elements, TEST_CONFIG, toast } from "./state.js";
+import { elements, TEST_CONFIG } from "./state.js";
 import { formatNumber, t } from "./i18n.js";
 import { formatSpeed } from "./presentation.js";
 import { enterResults } from "./ui-results.js";
@@ -30,12 +30,7 @@ function focusStateAction(stateName) {
   });
 }
 
-function clearToastTimer() {
-  if (toast.timer) {
-    clearTimeout(toast.timer);
-    toast.timer = null;
-  }
-}
+let toastTimer;
 
 function getToastElements(isError) {
   if (isError) {
@@ -196,7 +191,6 @@ export function updateSpeed(speed, direction) {
   if (typeof speed !== "number" || !Number.isFinite(speed) || speed < 0)
     speed = 0;
   if (!elements.speedNumber || !elements.speedUnit) return;
-  state.currentSpeed = speed;
   setInstrumentActivity(speed, direction);
   recordSparklinePoint(speed, direction);
 
@@ -219,7 +213,6 @@ export function updateSpeed(speed, direction) {
 
 export function updateProgress(progress) {
   const clamped = Math.min(100, Math.max(0, progress));
-  state.progress = clamped;
   elements.testingState?.style.setProperty("--phase-progress", String(clamped / 100));
 
   if (elements.progressMeter) {
@@ -249,12 +242,10 @@ export function resetProgress() {
   elements.speedNumber.textContent = "0";
 }
 
-function renderTestType() {
+export function updateTestType(key, className, icon) {
   if (!elements.testType || !elements.speedNumber) return;
-  const current = state.testType;
-  if (!current) return;
-  const phase = t(current.key);
-  const text = `${current.icon || ""}${phase}`;
+  const phase = t(key);
+  const text = `${icon} ${phase}`;
   elements.testType.textContent = text;
   if (elements.progressMeter) {
     elements.progressMeter.setAttribute(
@@ -263,16 +254,6 @@ function renderTestType() {
     );
     elements.progressMeter.textContent = text;
   }
-}
-
-export function updateTestType(key, className, options = {}) {
-  if (!elements.testType || !elements.speedNumber) return;
-  state.testType = {
-    key,
-    className,
-    icon: options.icon ? `${options.icon} ` : "",
-  };
-  renderTestType();
 
   const phaseChanged = elements.testingState?.dataset.phase !== className;
   if (phaseChanged) {
@@ -328,27 +309,17 @@ export function showResults() {
   enterResults();
 }
 
-function renderToast() {
-  if (!toast.key) return;
-  const { messageEl } = getToastElements(toast.isError);
-  if (messageEl) messageEl.textContent = t(toast.key, toast.variables);
-}
-
-export function showError(key, isError = true, variables = {}) {
+export function showError(key, isError = true) {
   const { toastEl, messageEl, duration } = getToastElements(isError);
   if (!toastEl || !messageEl) return;
-  clearToastTimer();
   hideError();
-  toast.key = key;
-  toast.variables = variables;
-  toast.isError = isError;
-  renderToast();
+  messageEl.textContent = t(key);
   toastEl.classList.remove("hidden");
-  toast.timer = setTimeout(hideError, duration);
+  toastTimer = setTimeout(hideError, duration);
 }
 
 export function hideError() {
-  clearToastTimer();
+  clearTimeout(toastTimer);
   elements.errorToast?.classList.add("hidden");
   elements.successToast?.classList.add("hidden");
 }

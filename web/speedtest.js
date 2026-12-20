@@ -1,6 +1,6 @@
 /** Speed test orchestration: direction phases and run loop. */
 
-import { getApiBase, state, TEST_CONFIG } from "./state.js";
+import { API_BASE, state, TEST_CONFIG } from "./state.js";
 import {
   updateProgress,
   updateSpeed,
@@ -82,7 +82,7 @@ export async function runDirectionPhase(signal, direction) {
   updateTestType(
     `test.phase.${direction}`,
     direction === "download" ? "downloading" : "uploading",
-    { icon: direction === "download" ? "↓" : "↑" },
+    direction === "download" ? "↓" : "↑",
   );
   await nextFrame();
   return runTest(direction, signal);
@@ -324,7 +324,7 @@ function startLoadedLatencyProbe(signal) {
         const start = performance.now();
         try {
           const res = await fetchWithTimeout(
-            `${getApiBase()}/ping`,
+            `${API_BASE}/ping`,
             {
               method: "GET",
               cache: "no-store",
@@ -379,7 +379,7 @@ export async function measureLatency(signal) {
 
     const start = performance.now();
     try {
-      const res = await fetch(`${getApiBase()}/ping`, {
+      const res = await fetch(`${API_BASE}/ping`, {
         method: "GET",
         signal,
       });

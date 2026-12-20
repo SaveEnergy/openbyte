@@ -24,7 +24,7 @@ func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
 		return
 	}
 	// Isolate editor traffic from the public results API's rate budget.
-	limits := newRateLimiter(&config.Config{RateLimitPerIP: 120, GlobalRateLimit: 600}, r.clientIPResolver)
+	limits := NewRateLimiter(&config.Config{RateLimitPerIP: 120, GlobalRateLimit: 600})
 	origin := http.NewCrossOriginProtection()
 	guard := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
@@ -51,7 +51,7 @@ func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
 	}
 	protect := func(next http.HandlerFunc) http.HandlerFunc {
 		return guard(func(w http.ResponseWriter, req *http.Request) {
-			if !limits.Allow(limits.ClientIP(req)) {
+			if !limits.Allow(r.resolveClientIP(req)) {
 				httpbody.Abort(w, req)
 				w.Header().Set(headerRetryAfter, retryAfterSec)
 				themeError(w, errRateLimitExceeded, http.StatusTooManyRequests)

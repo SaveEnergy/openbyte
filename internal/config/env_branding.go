@@ -15,18 +15,12 @@ func (c *Config) loadBrandingEnv() error {
 		}
 		c.ThemeAdminTokenSHA256 = digest
 	}
-	setBrandingEnv("BRAND_PRIMARY_COLOR_DARK", &c.BrandPrimaryColorDark)
-	setBrandingEnv("BRAND_PRIMARY_COLOR_LIGHT", &c.BrandPrimaryColorLight)
-	setBrandingEnv("BRAND_SECONDARY_COLOR_DARK", &c.BrandSecondaryColorDark)
-	setBrandingEnv("BRAND_SECONDARY_COLOR_LIGHT", &c.BrandSecondaryColorLight)
-	setBrandingEnv("BRAND_LOGO_PATH", &c.BrandLogoPath)
-	setBrandingEnv("BRAND_LOGO_PATH_LIGHT", &c.BrandLogoPathLight)
-	setBrandingEnv("BRAND_LOGO_PATH_DARK", &c.BrandLogoPathDark)
+	setStringEnv("BRAND_PRIMARY_COLOR_DARK", &c.BrandPrimaryColorDark)
+	setStringEnv("BRAND_PRIMARY_COLOR_LIGHT", &c.BrandPrimaryColorLight)
+	setStringEnv("BRAND_SECONDARY_COLOR_DARK", &c.BrandSecondaryColorDark)
+	setStringEnv("BRAND_SECONDARY_COLOR_LIGHT", &c.BrandSecondaryColorLight)
+	setStringEnv("BRAND_LOGO_PATH", &c.BrandLogoPath)
+	setStringEnv("BRAND_LOGO_PATH_LIGHT", &c.BrandLogoPathLight)
+	setStringEnv("BRAND_LOGO_PATH_DARK", &c.BrandLogoPathDark)
 	return c.normalizeBrandColors()
-}
-
-func setBrandingEnv(name string, target *string) {
-	if value := os.Getenv(name); value != "" {
-		*target = value
-	}
 }

@@ -10,8 +10,7 @@ import (
 
 // BenchmarkSpeedTestPing is the /api/v1/ping JSON response path (frequent health-style probe).
 func BenchmarkSpeedTestPing(b *testing.B) {
-	cfg := config.DefaultConfig()
-	h := NewSpeedTestHandler(cfg.MaxConcurrentTransfers, 300)
+	router := NewRouter(config.DefaultConfig(), nil)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil)
 	req.RemoteAddr = "192.0.2.10:54321"
 
@@ -19,7 +18,7 @@ func BenchmarkSpeedTestPing(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		w := httptest.NewRecorder()
-		h.Ping(w, req)
+		router.ping(w, req)
 		if w.Code != http.StatusOK {
 			b.Fatalf("status=%d", w.Code)
 		}

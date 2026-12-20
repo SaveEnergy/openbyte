@@ -15,18 +15,14 @@ openbyte (:8080)
   └─ SQLite results store
 ```
 
-There are no separate TCP/UDP test ports and no websocket stream API. Those pre-1.0 paths were cut in favor of the adaptive HTTP/browser strategy.
-
 ## Public API
 
-[`api/openapi.yaml`](api/openapi.yaml) is the canonical API contract; the server
-does not duplicate it as a browser page. There is no `/api/v1/version` route:
-the UI obtains the configured server name from its same-origin
-`/api/v1/ping?meta=1` bootstrap request.
+[`api/openapi.yaml`](api/openapi.yaml) defines the HTTP API. The UI requests
+`/api/v1/ping?meta=1` on startup for the server name and client IP.
+Measurement pings return only the client IP.
 
 ## Frontend
 
-- Static assets are embedded with `//go:embed` and can be overridden with `WEB_ROOT` for development.
 - Speed tests use HTTP `/api/v1/download`, `/api/v1/upload`, and `/api/v1/ping` only.
 - Browser transfers run in a module Web Worker where supported.
 - Adaptive ramping saturates the link, then measures using the selected stream count.

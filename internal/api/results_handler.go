@@ -13,7 +13,7 @@ import (
 
 const maxResultBodyBytes = 4096
 
-var errTrailingJSON = errors.New("request body must contain a single JSON object")
+var errExpectedSingleObject = errors.New("request body must contain a single JSON object")
 
 type resultHandler struct {
 	store *results.Store
@@ -56,15 +56,15 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.As(err, &maxBytesErr):
 			respondResultError(w, "request body too large", http.StatusRequestEntityTooLarge)
-		case errors.Is(err, errTrailingJSON):
-			respondResultError(w, "request body must contain a single JSON object", http.StatusBadRequest)
+		case errors.Is(err, errExpectedSingleObject):
+			respondResultError(w, errExpectedSingleObject.Error(), http.StatusBadRequest)
 		default:
 			respondResultError(w, "invalid request body", http.StatusBadRequest)
 		}
 		return
 	}
 	if req == nil {
-		respondResultError(w, "request body must contain a single JSON object", http.StatusBadRequest)
+		respondResultError(w, errExpectedSingleObject.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -97,8 +97,7 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.Warn("results: save failed", "error", err)
-		msg, code := mapSaveStoreError(err)
-		respondResultError(w, msg, code)
+		respondStoreError(w, err, "failed to save result")
 		return
 	}
 
@@ -114,8 +113,7 @@ func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.store.Get(r.Context(), id)
 	if err != nil {
-		msg, code := mapGetStoreError(err)
-		respondResultError(w, msg, code)
+		respondStoreError(w, err, "internal error")
 		return
 	}
 	if result == nil {
@@ -136,9 +134,7 @@ func respondResultJSON(w http.ResponseWriter, payload any, code int) {
 }
 
 func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
-	if limit > 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
-	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	err := decodeObject(r.Body, dst)
 	if err != nil {
 		httpbody.DrainAndClose(w, r)
@@ -157,7 +153,7 @@ func decodeObject(reader io.Reader, dst any) error {
 		if errors.As(err, &maxBytesErr) {
 			return err
 		}
-		return errTrailingJSON
+		return errExpectedSingleObject
 	}
 	return nil
 }
@@ -179,16 +175,10 @@ func isAlnumByte(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-func mapGetStoreError(err error) (string, int) {
+func respondStoreError(w http.ResponseWriter, err error, fallback string) {
 	if errors.Is(err, results.ErrStoreRetryable) {
-		return "store temporarily unavailable", http.StatusServiceUnavailable
+		respondResultError(w, "store temporarily unavailable", http.StatusServiceUnavailable)
+		return
 	}
-	return "internal error", http.StatusInternalServerError
-}
-
-func mapSaveStoreError(err error) (string, int) {
-	if errors.Is(err, results.ErrStoreRetryable) {
-		return "store temporarily unavailable", http.StatusServiceUnavailable
-	}
-	return "failed to save result", http.StatusInternalServerError
+	respondResultError(w, fallback, http.StatusInternalServerError)
 }

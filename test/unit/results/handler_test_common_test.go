@@ -1,10 +1,12 @@
 package results_test
 
 import (
+	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"testing"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/api"
@@ -12,53 +14,46 @@ import (
 	"github.com/saveenergy/openbyte/internal/results"
 )
 
-type failingResponseWriter struct {
-	header http.Header
-	status int
-	writes int
-}
-
 const (
 	resultsPath         = "/api/v1/results"
-	resultsDBName       = "results.db"
-	newStoreFmt         = "new store: %v"
-	contentTypeHeader   = "Content-Type"
-	applicationJSON     = "application/json"
-	cacheControlHeader  = "Cache-Control"
-	cacheNoStore        = "no-store"
-	statusCodeWantFmt   = "status = %d, want %d"
-	cacheControlWantFmt = "cache-control = %q, want %q"
-	plainTextType       = "text/plain"
-	abcResultID         = "abc12345"
-	invalidResultID     = "bad-id"
-	missingResultID     = "missing1"
-	saveErrorMsg        = "failed to save result"
-	internalErrorMsg    = "internal error"
-	bodyTooLargeMsg     = "request body too large"
-	decodeResponseFmt   = "decode response: %v"
-	errorWantFmt        = "error = %q, want %q"
 	sampleResultPayload = `{
-		"download_mbps": 100,
-		"upload_mbps": 50,
-		"latency_ms": 10,
-		"jitter_ms": 1,
-		"loaded_latency_ms": 12,
-		"bufferbloat_grade": "A",
-		"ipv4": "203.0.113.10",
-		"ipv6": "",
-		"server_name": "test"
+		"download_mbps": 500.5,
+		"upload_mbps": 100.2,
+		"latency_ms": 8.1,
+		"jitter_ms": 0.5,
+		"loaded_latency_ms": 15.3,
+		"bufferbloat_grade": "B",
+		"ipv4": "203.0.113.1",
+		"ipv6": "2001:db8::1",
+		"server_name": "Test"
 	}`
 )
 
-func (fw *failingResponseWriter) Header() http.Header {
-	if fw.header == nil {
-		fw.header = make(http.Header)
+func checkResponse(t *testing.T, rec *httptest.ResponseRecorder, status int) {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, status, rec.Body)
 	}
-	return fw.header
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("cache-control = %q, want no-store", got)
+	}
 }
 
-func (fw *failingResponseWriter) WriteHeader(code int) {
-	fw.status = code
+func checkError(t *testing.T, rec *httptest.ResponseRecorder, status int, message string) {
+	t.Helper()
+	checkResponse(t, rec, status)
+	var resp map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode error: %v", err)
+	}
+	if got := resp["error"]; got != message {
+		t.Fatalf("error = %q, want %q", got, message)
+	}
+}
+
+type failingResponseWriter struct {
+	*httptest.ResponseRecorder
+	writes int
 }
 
 func (fw *failingResponseWriter) Write(_ []byte) (int, error) {
@@ -67,10 +62,13 @@ func (fw *failingResponseWriter) Write(_ []byte) (int, error) {
 }
 
 type trackingBody struct {
-	data   []byte
-	offset int
-	reads  int
+	*strings.Reader
 	closed bool
+}
+
+func (tb *trackingBody) Close() error {
+	tb.closed = true
+	return nil
 }
 
 type deadlineRecorder struct {
@@ -78,27 +76,8 @@ type deadlineRecorder struct {
 	readDeadlines []time.Time
 }
 
-func newDeadlineRecorder() *deadlineRecorder {
-	return &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-}
-
 func (w *deadlineRecorder) SetReadDeadline(deadline time.Time) error {
 	w.readDeadlines = append(w.readDeadlines, deadline)
-	return nil
-}
-
-func (tb *trackingBody) Read(p []byte) (int, error) {
-	tb.reads++
-	if tb.offset >= len(tb.data) {
-		return 0, io.EOF
-	}
-	n := copy(p, tb.data[tb.offset:])
-	tb.offset += n
-	return n, nil
-}
-
-func (tb *trackingBody) Close() error {
-	tb.closed = true
 	return nil
 }
 

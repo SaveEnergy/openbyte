@@ -1,6 +1,6 @@
 /** Adaptive stream ramping for browser HTTP speed tests. */
 
-import { getApiBase, TEST_CONFIG } from "./state.js";
+import { API_BASE, TEST_CONFIG } from "./state.js";
 
 const http1ProtocolNames = new Set(["http/1.0", "http/1.1"]);
 
@@ -31,7 +31,7 @@ function latestResourceProtocol(nameFragment) {
 }
 
 async function detectNextHopProtocol(signal) {
-  const nameFragment = `${getApiBase()}/ping`;
+  const nameFragment = `${API_BASE}/ping`;
   try {
     const res = await fetch(`${nameFragment}?proto=${Date.now()}`, {
       cache: "no-store",

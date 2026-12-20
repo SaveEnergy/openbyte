@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/saveenergy/openbyte/internal/results"
@@ -28,18 +30,16 @@ func TestValidResultID(t *testing.T) {
 
 func TestRetryableStoreErrorsMapToServiceUnavailable(t *testing.T) {
 	err := errors.Join(results.ErrStoreRetryable, errors.New("sqlite busy"))
-	for name, mapError := range map[string]func(error) (string, int){
-		"get":  mapGetStoreError,
-		"save": mapSaveStoreError,
-	} {
-		t.Run(name, func(t *testing.T) {
-			message, status := mapError(err)
-			if message != "store temporarily unavailable" {
-				t.Fatalf("message = %q, want store temporarily unavailable", message)
-			}
-			if status != http.StatusServiceUnavailable {
-				t.Fatalf("status = %d, want %d", status, http.StatusServiceUnavailable)
-			}
-		})
+	rec := httptest.NewRecorder()
+	respondStoreError(rec, err, "internal error")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
+	}
+	var resp map[string]string
+	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+		t.Fatal(err)
+	}
+	if got := resp["error"]; got != "store temporarily unavailable" {
+		t.Fatalf("error = %q, want store temporarily unavailable", got)
 	}
 }

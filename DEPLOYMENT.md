@@ -5,11 +5,11 @@ are embedded in the binary.
 
 ## Docker
 
-Run the published image:
+The [quick start](README.md#quick-start) uses Compose and the `edge` tag.
+To run the latest release directly with Docker, use a persistent volume.
 
 ```bash
-cd docker
-docker compose up -d
+docker run --rm -p 8080:8080 -v openbyte-data:/app/data ghcr.io/saveenergy/openbyte:latest
 ```
 
 Build and run the current checkout:
@@ -105,10 +105,14 @@ Compose resolves the default `../branding` source relative to
 `docker/docker-compose.yaml` and mounts it read-only at `/app/branding`.
 Automated deployment instead reads `$REMOTE_DIR/.env`; it leaves
 `$REMOTE_DIR/branding` in place but does not upload operator-provided logos.
-Color values must be exact `#RRGGBB`; dark and light values are required as a
-pair and are contrast-checked at startup. Logos are read once at startup, so
-restart the service after replacing one. For separate positive/negative logos,
-remove `BRAND_LOGO_PATH` and set both paths instead:
+Supply each color as a dark and light pair in `#RRGGBB` format. At startup,
+openByte checks each color against its background. Primary colors require
+a contrast ratio of at least 4.5:1 and secondary colors require 3:1.
+
+The logo replaces the header wordmark on the speed test, shared results
+and privacy pages. Restart the service after changing a logo file.
+To use different logos on light and dark backgrounds, remove
+`BRAND_LOGO_PATH` and set both paths below.
 
 ```dotenv
 BRAND_LOGO_PATH_LIGHT=/app/branding/logo-positive.png
@@ -123,8 +127,8 @@ fails startup. The browser follows both manual and system theme changes.
 Operator assets in `branding/` and configuration in `.env` files are excluded
 from Git and Docker build contexts; provision them privately on the host.
 
-This is visual branding rather than removal of all openByte identity: the
-favicon, metadata, translated product copy, and GitHub attribution remain.
+Branding leaves the favicon, metadata, translated product copy and GitHub
+attribution in place.
 
 ## Theme studio
 
@@ -358,6 +362,5 @@ sudo journalctl -u openbyte -f   # bare metal
 docker compose ps               # containers
 ```
 
-The metadata ping is the UI bootstrap request and includes the configured
-server name. The removed `/api/v1/version` route is not a readiness check;
-`/health` remains authoritative for deployment health.
+Use `/health` for deployment health checks. The metadata ping verifies the
+server name shown in the UI.

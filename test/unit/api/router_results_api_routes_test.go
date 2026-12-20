@@ -30,7 +30,7 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 	if got := rec.Header().Get(cacheControlKey); got != noStoreHeader {
 		t.Fatalf(routerCacheControlFmt, got, noStoreHeader)
 	}
-	contentType := rec.Header().Get(contentTypeHeader)
+	contentType := rec.Header().Get(routerContentTypeKey)
 	if !strings.Contains(contentType, routerContentTypeHTML) {
 		t.Fatalf(routerContentTypeWantFmt, contentType, routerContentTypeHTML)
 	}
@@ -99,7 +99,7 @@ func TestUnknownAPIRouteReturnsJSONNotFound(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf(statusWantFmt, rec.Code, http.StatusNotFound)
 	}
-	contentType := rec.Header().Get(contentTypeHeader)
+	contentType := rec.Header().Get(routerContentTypeKey)
 	if !strings.Contains(contentType, routerContentTypeJSON) {
 		t.Fatalf(routerContentTypeWantFmt, contentType, routerContentTypeJSON)
 	}
@@ -149,7 +149,7 @@ func TestResultsAPIRoutesRateLimited(t *testing.T) {
 			request := func() *http.Request {
 				req := httptest.NewRequest(test.method, exampleBaseURL+test.path, strings.NewReader(test.body))
 				if test.method == http.MethodPost {
-					req.Header.Set(contentTypeHeader, routerContentTypeJSON)
+					req.Header.Set(routerContentTypeKey, routerContentTypeJSON)
 				}
 				return req
 			}
@@ -195,7 +195,7 @@ func TestResultsPageRouteRateLimited(t *testing.T) {
 	if got := rec.Header().Get("Retry-After"); got != "60" {
 		t.Fatalf("retry-after = %q, want 60", got)
 	}
-	if got := rec.Header().Get(contentTypeHeader); !strings.Contains(got, routerContentTypeJSON) {
+	if got := rec.Header().Get(routerContentTypeKey); !strings.Contains(got, routerContentTypeJSON) {
 		t.Fatalf(routerContentTypeWantFmt, got, routerContentTypeJSON)
 	}
 	if !strings.Contains(rec.Body.String(), `"error":"rate limit exceeded"`) {

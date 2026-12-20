@@ -18,7 +18,7 @@ func BenchmarkUploadHandler(b *testing.B) {
 		bytes int
 	}{{"64KiB", 64 << 10}, {"8MiB", 8 << 20}} {
 		b.Run(size.name, func(b *testing.B) {
-			handler := NewSpeedTestHandlerWithPolicy(200, 300, 64, nil)
+			handler := NewSpeedTestHandler(200, 300, 64, nil)
 			data := make([]byte, size.bytes)
 			b.SetBytes(int64(size.bytes))
 			b.ReportAllocs()

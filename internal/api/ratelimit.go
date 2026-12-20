@@ -1,7 +1,6 @@
 package api
 
 import (
-	"net/http"
 	"sync"
 	"time"
 
@@ -19,7 +18,6 @@ type RateLimiter struct {
 	cleanupInterval  time.Duration
 	ipLimitTTL       time.Duration
 	maxIPEntries     int
-	clientIPResolver *ClientIPResolver
 }
 
 type IPLimit struct {
@@ -28,10 +26,6 @@ type IPLimit struct {
 }
 
 func NewRateLimiter(cfg *config.Config) *RateLimiter {
-	return newRateLimiter(cfg, NewClientIPResolver(cfg))
-}
-
-func newRateLimiter(cfg *config.Config, resolver *ClientIPResolver) *RateLimiter {
 	maxIPEntries := max(cfg.GlobalRateLimit*20, 10000)
 	now := time.Now()
 	return &RateLimiter{
@@ -44,7 +38,6 @@ func newRateLimiter(cfg *config.Config, resolver *ClientIPResolver) *RateLimiter
 		cleanupInterval:  5 * time.Minute,
 		ipLimitTTL:       10 * time.Minute,
 		maxIPEntries:     maxIPEntries,
-		clientIPResolver: resolver,
 	}
 }
 
@@ -109,11 +102,4 @@ func (rl *RateLimiter) cleanupExpiredIPLimits(now time.Time) {
 			delete(rl.ipLimits, key)
 		}
 	}
-}
-
-func (rl *RateLimiter) ClientIP(r *http.Request) string {
-	if rl.clientIPResolver != nil {
-		return rl.clientIPResolver.FromRequest(r)
-	}
-	return ipString(parseRemoteIP(r.RemoteAddr))
 }

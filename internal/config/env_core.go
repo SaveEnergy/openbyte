@@ -9,9 +9,13 @@ import (
 )
 
 func (c *Config) loadCoreEnv() error {
-	if err := c.loadCoreEnvPortsAndBind(); err != nil {
-		return err
+	if port := os.Getenv("PORT"); port != "" {
+		if _, err := strconv.Atoi(port); err != nil {
+			return fmt.Errorf("invalid PORT %q: must be a number", port)
+		}
+		c.Port = port
 	}
+	setStringEnv("BIND_ADDRESS", &c.BindAddress)
 	if name := strings.TrimSpace(os.Getenv("SERVER_NAME")); name != "" {
 		c.ServerName = name
 	}
@@ -28,18 +32,7 @@ func (c *Config) loadCoreEnv() error {
 		}
 		c.MaxTestDuration = d
 	}
-	return nil
-}
-
-func (c *Config) loadCoreEnvPortsAndBind() error {
-	if port := os.Getenv("PORT"); port != "" {
-		if _, err := strconv.Atoi(port); err != nil {
-			return fmt.Errorf("invalid PORT %q: must be a number", port)
-		}
-		c.Port = port
-	}
-	if addr := os.Getenv("BIND_ADDRESS"); addr != "" {
-		c.BindAddress = addr
-	}
+	c.PprofEnabled = c.PprofEnabled || envBool("PPROF_ENABLED")
+	setStringEnv("PPROF_ADDR", &c.PprofAddress)
 	return nil
 }

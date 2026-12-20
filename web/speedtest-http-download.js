@@ -1,6 +1,6 @@
 /** HTTP download test: chunk retries, streams, warm-up, and measurement. */
 
-import { getApiBase, TEST_CONFIG } from "./state.js";
+import { API_BASE, TEST_CONFIG } from "./state.js";
 import {
   runAdaptiveHTTPTest,
   streamDelayForIndex,
@@ -23,19 +23,18 @@ import {
 const downloadChunkAttempts = [HTTP_CHUNK_BYTES, 256 * 1024, 65536];
 
 async function runDownloadStream(downloadChunk, signal, streamState) {
-  const attempts = downloadChunkAttempts;
-  for (let attemptIndex = 0; attemptIndex < attempts.length; attemptIndex++) {
+  for (const [index, chunk] of downloadChunkAttempts.entries()) {
     for (let retry = 0; retry <= TEST_CONFIG.MAX_NETWORK_RETRIES; retry++) {
-      if (signal.aborted) return "aborted";
+      if (signal.aborted) return false;
       try {
-        if (await downloadChunk(attempts[attemptIndex])) return "success";
+        if (await downloadChunk(chunk)) return true;
         break;
       } catch (error) {
-        if (error.name === "AbortError" || signal.aborted) return "aborted";
+        if (error.name === "AbortError" || signal.aborted) return false;
         if (error.status === 503 || error.status === 429) {
           streamState.sawOverload = true;
           await sleep(error.retryAfter || 500);
-          return "overloaded";
+          return false;
         }
         if (isNetworkError(error)) {
           streamState.sawNetworkError = true;
@@ -46,7 +45,7 @@ async function runDownloadStream(downloadChunk, signal, streamState) {
           break;
         }
         console.warn(
-          attemptIndex < attempts.length - 1
+          index < downloadChunkAttempts.length - 1
             ? "Download stream failed, retrying smaller chunk"
             : "Download stream failed after retries",
           error,
@@ -55,7 +54,7 @@ async function runDownloadStream(downloadChunk, signal, streamState) {
       }
     }
   }
-  return "failed";
+  return false;
 }
 
 function acquireDownloadReader(body) {
@@ -66,14 +65,6 @@ function acquireDownloadReader(body) {
   } catch {
     return { reader: body.getReader(), byob: false };
   }
-}
-
-async function readNextDownloadChunk(reader, byob, bufferRef) {
-  if (!byob) return reader.read();
-  const result = await reader.read(new Uint8Array(bufferRef.value));
-  // The buffer is transferred (detached) on each read; keep the returned one.
-  if (result.value) bufferRef.value = result.value.buffer;
-  return result;
 }
 
 async function runDownloadWindow(options) {
@@ -93,13 +84,13 @@ async function runDownloadWindow(options) {
   };
 
   const warmUp = createWarmUpDetector(duration * 1000);
-  const earlyStop = createEarlyStopDetector(() => warmUp.settled());
+  const earlyStop = createEarlyStopDetector();
   const readState = { totalBytes: 0, measureStartTime: 0, allBytes: 0 };
   const measureContext = { endTimeRef, earlyStop };
 
   const downloadStream = async (chunk) => {
     const res = await fetchWithTimeout(
-      `${getApiBase()}/download?duration=${duration}&chunk=${chunk}`,
+      `${API_BASE}/download?duration=${duration}&chunk=${chunk}`,
       {
         method: "GET",
         cache: "no-store",
@@ -121,11 +112,9 @@ async function runDownloadWindow(options) {
     }
 
     const { reader, byob } = acquireDownloadReader(res.body);
-    const bufferRef = {
-      value: byob
-        ? new ArrayBuffer(TEST_CONFIG.DOWNLOAD_READ_BUFFER_BYTES)
-        : null,
-    };
+    let buffer = byob
+      ? new ArrayBuffer(TEST_CONFIG.DOWNLOAD_READ_BUFFER_BYTES)
+      : null;
     try {
       while (true) {
         if (signal.aborted) break;
@@ -134,12 +123,12 @@ async function runDownloadWindow(options) {
           await reader.cancel();
           break;
         }
-        const { done, value } = await readNextDownloadChunk(
-          reader,
-          byob,
-          bufferRef,
-        );
+        const { done, value } = byob
+          ? await reader.read(new Uint8Array(buffer))
+          : await reader.read();
         if (done) break;
+        // A BYOB read transfers the buffer. Reuse the one returned by the reader.
+        if (byob) buffer = value.buffer;
         applyHttpMeasureTick(
           readState,
           warmUp,
@@ -160,12 +149,9 @@ async function runDownloadWindow(options) {
     streamPromises.push(
       (async () => {
         await sleep(streamDelayForIndex(i));
-        const result = await runDownloadStream(
-          downloadStream,
-          signal,
-          streamState,
-        );
-        if (result === "success") streamState.successfulStreams += 1;
+        if (await runDownloadStream(downloadStream, signal, streamState)) {
+          streamState.successfulStreams += 1;
+        }
       })(),
     );
   }

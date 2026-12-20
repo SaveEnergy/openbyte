@@ -1,6 +1,6 @@
 /** HTTP upload test: blob streaming, retries, warm-up, and measurement. */
 
-import { getApiBase, TEST_CONFIG } from "./state.js";
+import { API_BASE, TEST_CONFIG } from "./state.js";
 import {
   runAdaptiveHTTPTest,
   streamDelayForIndex,
@@ -24,9 +24,9 @@ import {
 // browsers compose large POST bodies without allocating a full-size JS array.
 const RANDOM_SOURCE_BYTES = 4 * HTTP_CHUNK_BYTES;
 
-async function sendUploadRequest(blob, duration, signal) {
+function sendUploadRequest(blob, duration, signal) {
   return fetchWithTimeout(
-    `${getApiBase()}/upload`,
+    `${API_BASE}/upload`,
     {
       method: "POST",
       body: blob,
@@ -175,7 +175,7 @@ async function runUploadWindow(options) {
   };
 
   const warmUp = createWarmUpDetector(duration * 1000);
-  const earlyStop = createEarlyStopDetector(() => warmUp.settled());
+  const earlyStop = createEarlyStopDetector();
   const endTimeRef = { value: startTime + duration * 1000 };
   const measureContext = { earlyStop, endTimeRef };
   const streamContext = {

@@ -9,8 +9,7 @@ import (
 )
 
 func TestStoreSaveAndGet(t *testing.T) {
-	store, cleanup := tempStore(t, 100)
-	defer cleanup()
+	store := tempStore(t, 100)
 
 	r := results.Result{
 		DownloadMbps:     123.4,
@@ -54,8 +53,7 @@ func TestStoreSaveAndGet(t *testing.T) {
 }
 
 func TestStoreGetNotFound(t *testing.T) {
-	store, cleanup := tempStore(t, 100)
-	defer cleanup()
+	store := tempStore(t, 100)
 
 	got, err := store.Get(context.Background(), "abcd1234")
 	if err != nil {
@@ -67,16 +65,14 @@ func TestStoreGetNotFound(t *testing.T) {
 }
 
 func TestStoreCloseIdempotent(t *testing.T) {
-	store, cleanup := tempStore(t, 100)
-	defer cleanup()
+	store := tempStore(t, 100)
 
 	store.Close()
 	store.Close()
 }
 
 func TestGenerateIDUsesValidCharset(t *testing.T) {
-	store, cleanup := tempStore(t, 10000)
-	defer cleanup()
+	store := tempStore(t, 10000)
 
 	const samples = 2000
 	const idCharset = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
