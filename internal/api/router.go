@@ -154,7 +154,7 @@ func (r *Router) HealthCheck(w http.ResponseWriter, req *http.Request) {
 
 func (r *Router) resolveClientIP(req *http.Request) string {
 	if r.clientIPResolver == nil {
-		return ipString(parseRemoteIP(req.RemoteAddr))
+		return ipString(parseClientIP(req.RemoteAddr))
 	}
 	return r.clientIPResolver.FromRequest(req)
 }

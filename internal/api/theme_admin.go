@@ -83,7 +83,7 @@ func (r *Router) secureAdminRequest(req *http.Request) bool {
 	if req.TLS != nil {
 		return true
 	}
-	remote := parseRemoteIP(req.RemoteAddr)
+	remote := parseClientIP(req.RemoteAddr)
 	if r.clientIPResolver.trustProxyHeaders && r.clientIPResolver.isTrustedProxy(remote) {
 		proto := req.Header.Values("X-Forwarded-Proto")
 		return len(proto) == 1 && proto[0] == "https"
@@ -92,7 +92,7 @@ func (r *Router) secureAdminRequest(req *http.Request) bool {
 	if err != nil {
 		host = req.Host
 	}
-	return remote.IsLoopback() && (host == "localhost" || parseHeaderIP(host).IsLoopback())
+	return remote.IsLoopback() && (host == "localhost" || parseClientIP(host).IsLoopback())
 }
 
 func themeError(w http.ResponseWriter, message string, status int) {

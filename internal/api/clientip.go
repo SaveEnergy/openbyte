@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/saveenergy/openbyte/internal/config"
@@ -33,13 +34,13 @@ func NewClientIPResolver(cfg *config.Config) *ClientIPResolver {
 }
 
 func (r *ClientIPResolver) FromRequest(req *http.Request) string {
-	remoteIP := parseRemoteIP(req.RemoteAddr)
+	remoteIP := parseClientIP(req.RemoteAddr)
 	if !r.trustProxyHeaders || !r.isTrustedProxy(remoteIP) {
 		return ipString(remoteIP)
 	}
 
 	xff := req.Header.Get("X-Forwarded-For")
-	if clientIP := r.rightmostUntrustedIP(xff); clientIP != nil {
+	if clientIP := r.rightmostUntrustedIP(xff); clientIP.IsValid() {
 		return ipString(clientIP)
 	}
 	// When XFF contains only trusted hops, do not fall back to X-Real-IP:
@@ -48,7 +49,7 @@ func (r *ClientIPResolver) FromRequest(req *http.Request) string {
 	if xff != "" {
 		return ipString(remoteIP)
 	}
-	if clientIP := parseHeaderIP(req.Header.Get("X-Real-IP")); clientIP != nil {
+	if clientIP := parseClientIP(req.Header.Get("X-Real-IP")); clientIP.IsValid() {
 		return ipString(clientIP)
 	}
 
@@ -58,10 +59,7 @@ func (r *ClientIPResolver) FromRequest(req *http.Request) string {
 // rightmostUntrustedIP walks X-Forwarded-For entries from right to left,
 // skipping trusted proxy IPs. The first non-trusted entry is the real client.
 // This prevents spoofing via attacker-prepended XFF values.
-func (r *ClientIPResolver) rightmostUntrustedIP(xff string) net.IP {
-	if xff == "" {
-		return nil
-	}
+func (r *ClientIPResolver) rightmostUntrustedIP(xff string) netip.Addr {
 	// Parse from the right without strings.Split (avoids a slice alloc per request).
 	remainder := xff
 	for remainder != "" {
@@ -74,21 +72,20 @@ func (r *ClientIPResolver) rightmostUntrustedIP(xff string) net.IP {
 			part = remainder[idx+1:]
 			remainder = remainder[:idx]
 		}
-		if ip := parseHeaderIP(part); ip != nil {
-			if !r.isTrustedProxy(ip) {
-				return ip
-			}
+		if ip := parseClientIP(part); ip.IsValid() && !r.isTrustedProxy(ip) {
+			return ip
 		}
 	}
-	return nil
+	return netip.Addr{}
 }
 
-func (r *ClientIPResolver) isTrustedProxy(ip net.IP) bool {
-	if ip == nil || len(r.trustedProxyNets) == 0 {
+func (r *ClientIPResolver) isTrustedProxy(ip netip.Addr) bool {
+	if !ip.IsValid() || len(r.trustedProxyNets) == 0 {
 		return false
 	}
+	addr := ip.AsSlice()
 	for _, network := range r.trustedProxyNets {
-		if network.Contains(ip) {
+		if network.Contains(addr) {
 			return true
 		}
 	}
@@ -116,35 +113,29 @@ func parseTrustedProxyCIDRs(cidrs []string) ([]*net.IPNet, []string) {
 	return networks, invalid
 }
 
-func parseRemoteIP(remoteAddr string) net.IP {
-	if remoteAddr == "" {
-		return nil
+// Accept a socket address or a bare proxy hop. Skip SplitHostPort for
+// bare IPs, including unbracketed IPv6, to avoid allocating a parse error.
+func parseClientIP(value string) netip.Addr {
+	addr := strings.TrimSpace(value)
+	if strings.HasPrefix(addr, "[") && strings.HasSuffix(addr, "]") {
+		addr = addr[1 : len(addr)-1]
+	} else if strings.HasPrefix(addr, "[") || strings.Count(addr, ":") == 1 {
+		host, _, err := net.SplitHostPort(addr)
+		if err != nil {
+			return netip.Addr{}
+		}
+		addr = host
 	}
-	host, _, err := net.SplitHostPort(remoteAddr)
-	if err == nil {
-		return parseHeaderIP(host)
+	ip, err := netip.ParseAddr(addr)
+	if err != nil || ip.Zone() != "" {
+		return netip.Addr{}
 	}
-	return parseHeaderIP(remoteAddr)
+	// Keep IPv4-mapped IPv6 on the same trust checks and per-IP limits as IPv4.
+	return ip.Unmap()
 }
 
-func parseHeaderIP(value string) net.IP {
-	clean := strings.TrimSpace(value)
-	if clean == "" {
-		return nil
-	}
-	// Try SplitHostPort first — handles [::1]:8080 and 1.2.3.4:80
-	if host, _, err := net.SplitHostPort(clean); err == nil {
-		return net.ParseIP(host)
-	}
-	// Strip brackets for bare [::1] (no port)
-	if strings.HasPrefix(clean, "[") && strings.HasSuffix(clean, "]") {
-		clean = clean[1 : len(clean)-1]
-	}
-	return net.ParseIP(clean)
-}
-
-func ipString(ip net.IP) string {
-	if ip == nil {
+func ipString(ip netip.Addr) string {
+	if !ip.IsValid() {
 		return "unknown"
 	}
 	return ip.String()

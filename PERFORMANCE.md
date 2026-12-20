@@ -10,6 +10,13 @@ to compare HTTP/1.1 and HTTP/2. Local runs share CPU and memory bandwidth
 between Chromium and the server. For real links, run the browser harness
 on a separate machine against two deployments.
 
+Use `MODE=ui-cpu` in the [browser harness](test/perf/README.md#single-endpoint-and-experimental-modes)
+to check whether rendering competes with the transfer worker. Nebelwald
+moves both mist layers on the same 50 ms tick. This keeps the original
+88 and 48 second drift periods while limiting how often the browser
+blends the scene. The savings depend on display refresh rate and whether
+the browser uses hardware acceleration.
+
 The first upload starts at 4 KiB so even a 128 kbps uplink can return a
 sample within a one-second ramp. During that single-stream window, each
 acknowledged request can grow the next body by up to 16 times. This lets
@@ -96,6 +103,11 @@ artwork may still be loading when the numbers appear.
 
 The [`make perf-bench` suite](test/perf/README.md) covers transfer read/write loops, cached gzip assets, JSON handling,
 ping responses, complete upload-handler lifecycle, and SQLite result save/get.
+`BenchmarkSpeedTestPing` runs the full router with direct IPv4, IPv6 and
+forwarded requests. It reuses the response buffer to isolate request
+handling costs, including security headers and client IP resolution.
+Measure end-to-end latency separately with a browser.
+
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
 text assets. The pool reuses each gzip writer and its 32 KiB copy buffer.
 Only requests for the same file wait for its compression to finish.

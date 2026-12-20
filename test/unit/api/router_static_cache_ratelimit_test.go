@@ -47,6 +47,7 @@ func TestStaticJSDoesNotForceNoStore(t *testing.T) {
 
 func TestSecurityHeadersMiddlewareSetsHeadersOnHTTP(t *testing.T) {
 	h := api.SecurityHeadersMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("X-Content-Type-Options", "extra")
 		w.WriteHeader(http.StatusOK)
 	}))
 
@@ -56,6 +57,19 @@ func TestSecurityHeadersMiddlewareSetsHeadersOnHTTP(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf(statusWantFmt, rec.Code, http.StatusOK)
+	}
+	if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+		t.Fatalf("appending to a different header changed the frame policy to %q", got)
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Referrer-Policy") != "strict-origin-when-cross-origin" {
+		t.Fatal("missing content type or referrer protection")
+	}
+	// A handler may edit a value in place. Responses must not share storage.
+	rec.Header().Values("X-Frame-Options")[0] = "changed"
+	other := httptest.NewRecorder()
+	h.ServeHTTP(other, req)
+	if other.Header().Get("X-Frame-Options") != "DENY" || rec.Header().Get("X-Frame-Options") != "changed" {
+		t.Fatal("frame policy leaked across responses")
 	}
 	const wantHSTS = "max-age=31536000; includeSubDomains"
 	if got := rec.Header().Get("Strict-Transport-Security"); got != wantHSTS {

@@ -107,3 +107,28 @@ func TestClientIPResolverXFFOnlyTrustedNoXRealIPFallback(t *testing.T) {
 		t.Fatalf("when XFF has only trusted hops, must fall back to remoteAddr, not X-Real-IP: got %s, want %s", ip, clientLoopbackIP)
 	}
 }
+
+func TestClientIPResolverAddressForms(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.TrustProxyHeaders = true
+	cfg.TrustedProxyCIDRs = []string{trustedLoopbackCIDR, trustedPrivateCIDR, "2001:db8:1::/48"}
+	resolver := api.NewClientIPResolver(cfg)
+	for _, tc := range []struct {
+		remote, forwarded, want string
+	}{
+		{"[::ffff:192.0.2.1]:80", forwardedClientIP, "192.0.2.1"},
+		{"[::ffff:127.0.0.1]:80", "203.0.113.10:42, ::ffff:10.0.0.1", forwardedClientIP},
+		{"[2001:db8:1::1]:80", "[2001:db8::A]:443, [2001:db8:1::2]", "2001:db8::a"},
+		{localhostWithPort, "198.51.100.5, 2001:db8::12:34", "2001:db8::12:34"},
+		{localhostWithPort, "fe80::1%eth0", clientLoopbackIP},
+		{"[fe80::1%eth0]:80", forwardedClientIP, "unknown"},
+		{"invalid", forwardedClientIP, "unknown"},
+	} {
+		req := httptest.NewRequest(clientIPMethod, clientIPURL, nil)
+		req.RemoteAddr = tc.remote
+		req.Header.Set(headerForwardedFor, tc.forwarded)
+		if got := resolver.FromRequest(req); got != tc.want {
+			t.Errorf("remote %q, forwarded %q resolved to %q, want %q", tc.remote, tc.forwarded, got, tc.want)
+		}
+	}
+}

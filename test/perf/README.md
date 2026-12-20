@@ -53,6 +53,20 @@ Use even run counts for equal numbers of first positions.
 
 ### Single endpoint and experimental modes
 
+To measure browser CPU use, run the embedded server and use
+
+```bash
+URL=http://127.0.0.1:8080/ MODE=ui-cpu RUNS=6 MAX_STREAMS=1 MEASURE_DURATION=1 scripts/perf/browser_throughput.mjs
+```
+
+After GO becomes available, Chromium waits 600 ms for the entry animation.
+`idleCpuPct` measures the next 1.8 seconds and `testCpuPct` covers the
+complete speed test. Both sum CPU time for Chromium processes present
+at both ends of each interval. One fully occupied core is 100%.
+These values exclude the server and GPU hardware time. Headless software
+rendering can cost much more CPU than hardware-accelerated rendering.
+Keep the browser, viewport, motion preference and theme fixed across runs.
+
 Run the page-load comparison against `make build` with `WEB_ROOT` unset
 to measure the bundled release UI. Each run uses a fresh Chromium context
 and two navigations. A DOM observer records `readyMs` when GO is enabled.

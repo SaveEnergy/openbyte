@@ -50,8 +50,7 @@ async function completeTest(page) {
   if (!(await results.isVisible())) throw new Error(await error.innerText());
 }
 
-async function runUI(page, target, expectedProtocol) {
-  await page.goto(uiURL(target));
+async function runUI(page, expectedProtocol) {
   // Check real worker responses, since a proxy can route ping separately.
   const [protocol, uploadProtocol] = await Promise.all([
     transferProtocol(page, "download"),
@@ -76,6 +75,37 @@ async function runUI(page, target, expectedProtocol) {
     };
   });
   return validateSample({ protocol, ...sample }, expectedProtocol);
+}
+
+// Sum process CPU seconds across the same browser processes at both ends.
+// One fully occupied core is 100%, including software compositing.
+async function cpuSnapshot(session) {
+  const { processInfo } = await session.send("SystemInfo.getProcessInfo");
+  return { time: performance.now(), cpu: new Map(processInfo.map((p) => [p.id, p.cpuTime])) };
+}
+
+function cpuPercent(start, end) {
+  let seconds = 0;
+  for (const [id, time] of end.cpu) {
+    if (start.cpu.has(id)) seconds += time - start.cpu.get(id);
+  }
+  return (100_000 * seconds) / (end.time - start.time);
+}
+
+async function measureBrowserCPU(page, session) {
+  await page.locator("#startBtn:enabled").waitFor();
+  // Let the entry animation finish before sampling the steady idle scene.
+  await page.waitForTimeout(600);
+  const idle = await cpuSnapshot(session);
+  await page.waitForTimeout(1800);
+  const active = await cpuSnapshot(session);
+  const result = await runUI(page);
+  const done = await cpuSnapshot(session);
+  return {
+    ...result,
+    idleCpuPct: cpuPercent(idle, active),
+    testCpuPct: cpuPercent(active, done),
+  };
 }
 
 // A fresh context isolates each cold/warm pair. Count the navigation and
@@ -364,7 +394,8 @@ async function compareTLS(context) {
   const page = await context.newPage();
   const samples = { "http/1.1": [], h2: [] };
   for (const { run, protocol } of comparisonOrder(runs)) {
-    const sample = await runUI(page, targets[protocol], protocol);
+    await page.goto(uiURL(targets[protocol]));
+    const sample = await runUI(page, protocol);
     samples[protocol].push(sample);
     console.log(JSON.stringify({ mode, run, ...sample }));
   }
@@ -388,16 +419,23 @@ try {
     await compareVisits(browser);
   } else if (mode === "upload-start") {
     await measureUploadStart(await context.newPage());
-  } else if (mode === "ui") {
+  } else if (mode === "ui" || mode === "ui-cpu") {
     const page = await context.newPage();
+    const session = mode === "ui-cpu" ? await browser.newBrowserCDPSession() : null;
     const rows = [];
     for (let i = 0; i < runs; i++) {
-      const result = await runUI(page, baseURL);
+      await page.goto(uiURL(baseURL));
+      const result = session ? await measureBrowserCPU(page, session) : await runUI(page);
       const row = { mode, run: i + 1, ...result };
       rows.push(row);
       console.log(JSON.stringify(row));
     }
-    for (const [label, metric] of [["download_mbps", "downloadMbps"], ["upload_mbps", "uploadMbps"]]) {
+    const metrics = [["download_mbps", "downloadMbps"], ["upload_mbps", "uploadMbps"]];
+    if (session) {
+      metrics.push(["idle_cpu_pct", "idleCpuPct"], ["test_cpu_pct", "testCpuPct"]);
+      await session.detach();
+    }
+    for (const [label, metric] of metrics) {
       console.log(JSON.stringify({ summary: { label, ...summarize(rows, metric) } }));
     }
     await page.close();

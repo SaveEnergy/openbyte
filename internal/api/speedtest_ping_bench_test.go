@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -8,19 +9,37 @@ import (
 	"github.com/saveenergy/openbyte/internal/config"
 )
 
-// BenchmarkSpeedTestPing is the /api/v1/ping JSON response path (frequent health-style probe).
+// Reuse the response buffer so httptest recorder allocations don't mask
+// client address parsing, middleware, and JSON encoding on each ping.
 func BenchmarkSpeedTestPing(b *testing.B) {
-	router := NewRouter(config.DefaultConfig(), nil)
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil)
-	req.RemoteAddr = "192.0.2.10:54321"
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		w := httptest.NewRecorder()
-		router.ping(w, req)
-		if w.Code != http.StatusOK {
-			b.Fatalf("status=%d", w.Code)
-		}
+	for _, tc := range []struct {
+		name, remote, forwarded, wantIP string
+	}{
+		{"IPv4", "192.0.2.10:54321", "", "192.0.2.10"},
+		{"IPv6", "[2001:db8::1]:54321", "", "2001:db8::1"},
+		{"Proxied", "10.0.0.1:54321", "203.0.113.1, 2001:db8::1, 10.1.1.1", "2001:db8::1"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			cfg := config.DefaultConfig()
+			cfg.TrustProxyHeaders = tc.forwarded != ""
+			cfg.TrustedProxyCIDRs = []string{"10.0.0.0/8"}
+			handler := NewRouter(cfg, nil).SetupRoutes()
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil)
+			req.RemoteAddr = tc.remote
+			if tc.forwarded != "" {
+				req.Header.Set("X-Forwarded-For", tc.forwarded)
+			}
+			var w benchJSONWriter
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				handler.ServeHTTP(&w, req)
+			}
+			var reply pingResponse
+			if err := json.Unmarshal(w.buf.Bytes(), &reply); err != nil || reply.ClientIP != tc.wantIP {
+				b.Fatalf("unexpected ping reply %q, want client IP %s", w.buf.Bytes(), tc.wantIP)
+			}
+		})
 	}
 }
