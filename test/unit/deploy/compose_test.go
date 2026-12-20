@@ -142,6 +142,7 @@ func TestTraefikComposeKeepsOnlyApplicationRouters(t *testing.T) {
 		"PathPrefix(`/api/v1/upload`)",
 	)
 	requireText(t, compose,
+		"ports: !reset []",
 		"traefik.http.routers.openbyte.rule=",
 		"traefik.http.routers.openbyte.entrypoints=web",
 		"traefik.http.routers.openbyte-secure.rule=",

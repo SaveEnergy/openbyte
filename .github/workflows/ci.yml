@@ -160,8 +160,6 @@ jobs:
       REMOTE_DIR: ${{ vars.REMOTE_DIR }}
       GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
       SERVER_NAME: ${{ vars.SERVER_NAME }}
-      SSH_KEY: ${{ secrets.SSH_KEY }}
-      GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
     if: |
       github.ref == 'refs/heads/main' &&
       vars.SSH_HOST != '' &&
@@ -176,5 +174,7 @@ jobs:
 
       - name: Deploy
         env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           DEPLOY_TAG: ${{ github.sha }}
         run: bash scripts/deploy/deploy.sh

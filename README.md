@@ -49,7 +49,9 @@ cd docker && docker compose -f docker-compose.yaml -f docker-compose.traefik.yam
 
 The official image serves plain HTTP on container port `8080` and stores its
 SQLite files under `/app/data`. Change the published host port in the Compose
-port mapping, not the internal listener. The Go binary owns all other runtime
+port mapping for standalone deployments. The Traefik overlay requires Compose
+support for `!reset` to keep 8080 internal. See the [deployment checks](DEPLOYMENT.md#docker).
+The Go binary owns all other runtime
 defaults; bundled Compose forwards only explicitly configured server,
 legal, branding, proxy, transfer-limit, and result-retention overrides.
 

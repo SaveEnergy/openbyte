@@ -19,10 +19,14 @@ cd docker
 docker compose -f docker-compose.yaml -f docker-compose.local.yaml up -d --build
 ```
 
-Add the Traefik overlay to the published image:
+The Traefik overlay removes the host mapping for port 8080. Use a Compose
+client that supports `!reset`. Before starting, check that the rendered
+`openbyte` service has no `ports` section. Compose 2.17 silently keeps the
+mapping. Upgrade the client if the check shows a published port.
 
 ```bash
 cd docker
+docker compose -f docker-compose.yaml -f docker-compose.traefik.yaml config openbyte
 TRAEFIK_HOST_RULE='Host(`speedtest.example.com`)' \
   docker compose -f docker-compose.yaml -f docker-compose.traefik.yaml up -d
 
@@ -40,7 +44,13 @@ contract: plain HTTP on `8080`, with persistent SQLite data at `/app/data`.
 The binary supplies the remaining defaults, and Compose forwards only
 explicitly configured server, branding, proxy, transfer-limit, and
 result-retention overrides. Change the public port through the host port
-mapping.
+mapping for standalone deployments. With Traefik, only the proxy publishes
+ports 80 and 443.
+
+New data directories created by the server and the image use owner-only
+permissions (0700). Existing directories and mounts retain their permissions.
+Restrict access to the database and its sidecars because shared results can
+contain client addresses.
 
 Default `openbyte-data` volume users need no migration. If an existing custom
 deployment sets `DATA_DIR`, stop openByte before upgrading and retarget the same
@@ -135,10 +145,11 @@ Configure these secrets:
 - `SSH_KEY` — unencrypted deployment key with Docker access
 - `GHCR_TOKEN` — token with `read:packages`
 
-Record the fingerprint through a trusted channel before enabling deployment:
+Read the fingerprint from a trusted console on the deployment host before
+enabling deployment.
 
 ```bash
-ssh-keyscan -t ed25519 server.example.com | ssh-keygen -lf - -E sha256
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
 ```
 
 Create the remote directory and `.env` once:
@@ -157,13 +168,16 @@ For a public deployment subject to the GDPR, point `PRIVACY_URL` at the
 operator's reviewed Article 13 notice. The bundled `/privacy` page is only a
 technical data-handling summary and cannot supply operator-specific details.
 
-Both CI and release call `scripts/deploy/deploy.sh`. It validates the host key,
-streams the compose bundle and its checksum manifest over one SSH connection,
-verifies every remote checksum, pulls the requested commit-SHA or release tag,
-and deploys. Tags are registry references, not immutable image digests.
-Automated deployment requires Docker Compose with `up --wait-timeout` support
-(upstream v2.17 or newer). The host script rejects older clients before login,
-network changes, image pulls, or application replacement.
+Both CI and release call `scripts/deploy/deploy.sh`. Every scanned ED25519
+key must match the configured fingerprint. The deployment sends the single-line
+registry token over SSH standard input ahead of the Compose archive. It verifies
+the archive checksums and passes the token to `docker login --password-stdin`.
+The token stays out of SSH command arguments and the archive.
+
+Automated deployment requires Docker Compose with `up --wait-timeout` and
+`!reset` support. The host script checks the rendered upstream port mapping
+before login, network changes, image pulls or application replacement.
+It pulls the requested commit-SHA or release tag and verifies the image ID.
 The host script inspects the active `traefik` network and overrides
 `TRUST_PROXY_HEADERS` plus `TRUSTED_PROXY_CIDRS` with its exact IPv4/IPv6 IPAM
 subnets. Deployment fails before replacing the application if no subnet exists.

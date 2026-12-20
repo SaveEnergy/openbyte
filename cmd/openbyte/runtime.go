@@ -16,7 +16,8 @@ import (
 )
 
 func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, error) {
-	if err := os.MkdirAll(cfg.DataDir, 0755); err != nil {
+	// Shared results can contain client addresses. Leave existing mounts alone.
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		slog.Error("Failed to create data directory", "error", err)
 		return nil, nil, err
 	}

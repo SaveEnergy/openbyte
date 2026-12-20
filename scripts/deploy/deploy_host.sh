@@ -2,6 +2,8 @@
 # Runs on the deployment host after scripts/deploy/deploy.sh verifies and syncs it.
 set -eu
 
+IFS= read -r registry_token
+[ -n "$registry_token" ] || { echo "Missing registry token" >&2; exit 1; }
 [ -n "${REMOTE_DIR:-}" ] || { echo "REMOTE_DIR not set"; exit 1; }
 test -f "$REMOTE_DIR/.env" || { echo "Missing .env at $REMOTE_DIR/.env"; exit 1; }
 if ! docker compose up --help 2>/dev/null | grep -q -- '--wait-timeout'; then
@@ -35,8 +37,6 @@ cleanup() {
     docker image rm "$rollback_image_ref" >/dev/null 2>&1 || true
   fi
 }
-trap cleanup EXIT
-
 run_compose() {
   image_tag=$1
   shift
@@ -67,8 +67,20 @@ restore_openbyte() {
   echo "previous openbyte image restored"
 }
 
-echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
 cd "$REMOTE_DIR"
+# Older Compose clients silently ignore !reset. Check just the upstream service
+# before login or any change to the running stack. Never log the rendered env.
+upstream=$(run_compose "$DEPLOY_TAG" config --format yaml openbyte)
+if ! printf '%s\n' "$upstream" | grep -Eq '^[[:space:]]+openbyte:' ||
+   printf '%s\n' "$upstream" | grep -Eq '^[[:space:]]+ports:'; then
+  echo "Traefik requires Docker Compose with ports: !reset support. Refusing direct publication of openByte." >&2
+  exit 1
+fi
+unset upstream
+
+printf '%s\n' "$registry_token" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+unset registry_token
+trap cleanup EXIT
 docker network inspect traefik >/dev/null 2>&1 || docker network create traefik >/dev/null 2>&1 || { echo "failed to create traefik network"; exit 1; }
 docker network inspect traefik >/dev/null 2>&1 || { echo "traefik network missing after create"; exit 1; }
 traefik_network_cidrs=$(docker network inspect traefik --format '{{range .IPAM.Config}}{{if .Subnet}}{{printf "%s," .Subnet}}{{end}}{{end}}') || {

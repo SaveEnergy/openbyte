@@ -9,6 +9,15 @@ in Git history and pull requests, not release notes.
 
 - Building openByte from source now requires Go 1.27.5 or later.
 
+### Security
+
+- Traefik deployments keep port 8080 internal and require Compose support for
+  `!reset`. The standalone host mapping is unchanged.
+- Deployments keep registry tokens out of SSH arguments and verify every
+  scanned host key against the configured fingerprint.
+- Newly created result directories use owner-only permissions. Existing
+  volumes retain their permissions.
+
 ## [0.11.0] - 2026-10-23
 
 ### Added

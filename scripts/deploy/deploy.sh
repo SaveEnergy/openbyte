@@ -9,6 +9,14 @@ required=(
 for name in "${required[@]}"; do
   [[ -n "${!name:-}" ]] || { echo "$name not set"; exit 1; }
 done
+export -n GHCR_TOKEN SSH_KEY
+# A single credential line precedes the tar stream on SSH stdin.
+GHCR_TOKEN="${GHCR_TOKEN%$'\n'}"
+GHCR_TOKEN="${GHCR_TOKEN%$'\r'}"
+if [[ -z "$GHCR_TOKEN" || "$GHCR_TOKEN" == *$'\n'* || "$GHCR_TOKEN" == *$'\r'* ]]; then
+  echo "GHCR_TOKEN must be one nonempty line" >&2
+  exit 1
+fi
 
 if [[ "$DEPLOY_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   DEPLOY_TAG="${DEPLOY_TAG#v}"
@@ -31,11 +39,12 @@ known_hosts="$tmp_dir/known_hosts"
 payload="$tmp_dir/payload"
 
 printf '%s\n' "$SSH_KEY" > "$key_file"
+unset SSH_KEY
 chmod 600 "$key_file"
 timeout 15 ssh-keyscan -t ed25519 -p "${SSH_PORT:-22}" -H "$SSH_HOST" > "$known_hosts"
 [[ -s "$known_hosts" ]] || { echo "ssh-keyscan returned no ed25519 host keys"; exit 1; }
 
-scanned_fingerprint="$(ssh-keygen -lf "$known_hosts" -E sha256 | awk 'NR==1 {print $2}')"
+scanned_fingerprint="$(ssh-keygen -lf "$known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
 [[ "$scanned_fingerprint" == "$SSH_HOST_FINGERPRINT" ]] || {
   echo "ssh host fingerprint mismatch"
   echo "expected=$SSH_HOST_FINGERPRINT"
@@ -60,12 +69,12 @@ done
 owner_lc="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
 remote_dir_q="$(printf '%q' "$REMOTE_DIR")"
 ghcr_username_q="$(printf '%q' "$GHCR_USERNAME")"
-ghcr_token_q="$(printf '%q' "$GHCR_TOKEN")"
 owner_lc_q="$(printf '%q' "$owner_lc")"
 deploy_tag_q="$(printf '%q' "$DEPLOY_TAG")"
 server_name_q="$(printf '%q' "${SERVER_NAME:-}")"
 
 remote_command="set -eu
+IFS= read -r registry_token
 mkdir -p $remote_dir_q
 if test -d $remote_dir_q/docker/traefik-openbyte.yaml; then rmdir $remote_dir_q/docker/traefik-openbyte.yaml; fi
 cd $remote_dir_q
@@ -76,11 +85,17 @@ else
   shasum -a 256 -c .openbyte-deploy-checksums
 fi
 rm -f .openbyte-deploy-checksums
-REMOTE_DIR=$remote_dir_q GHCR_USERNAME=$ghcr_username_q GHCR_TOKEN=$ghcr_token_q OWNER_LC=$owner_lc_q DEPLOY_TAG=$deploy_tag_q SERVER_NAME=$server_name_q TRAEFIK_NETWORK_EXTERNAL=true TRAEFIK_NETWORK_DRIVER= sh scripts/deploy/deploy_host.sh"
+printf '%s\n' \"\$registry_token\" | REMOTE_DIR=$remote_dir_q GHCR_USERNAME=$ghcr_username_q OWNER_LC=$owner_lc_q DEPLOY_TAG=$deploy_tag_q SERVER_NAME=$server_name_q TRAEFIK_NETWORK_EXTERNAL=true TRAEFIK_NETWORK_DRIVER= sh scripts/deploy/deploy_host.sh"
 
-tar -C "$payload" -cf - . | ssh \
+{
+  printf '%s\n' "$GHCR_TOKEN"
+  tar -C "$payload" -cf - .
+} | ssh \
   -i "$key_file" \
   -o UserKnownHostsFile="$known_hosts" \
+  -o GlobalKnownHostsFile=/dev/null \
+  -o StrictHostKeyChecking=yes \
+  -o BatchMode=yes \
   -o IdentitiesOnly=yes \
   -p "${SSH_PORT:-22}" \
   "${SSH_USER}@${SSH_HOST}" \

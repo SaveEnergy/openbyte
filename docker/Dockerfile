@@ -37,7 +37,7 @@ COPY --from=builder-openbyte /openbyte /app/openbyte
 
 # Create non-root user and data directory
 RUN adduser -D -H -s /sbin/nologin openbyte && \
-    mkdir -p /app/data && chown openbyte:openbyte /app/data
+    mkdir -m 0700 /app/data && chown openbyte:openbyte /app/data
 USER openbyte
 
 VOLUME /app/data

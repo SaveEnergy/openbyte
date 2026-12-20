@@ -53,8 +53,20 @@ func TestDeployUsesOneVerifiedSSHConnection(t *testing.T) {
 		"DEPLOY_TAG=new",
 		"GITHUB_REPOSITORY_OWNER=SaveEnergy",
 	)
-	if output, err := cmd.CombinedOutput(); err != nil {
+	output, err := cmd.CombinedOutput()
+	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, output)
+	}
+	if strings.Contains(string(output), "test-token") {
+		t.Fatal("deployment logged the registry token")
+	}
+
+	// All keys supplied to SSH must be pinned, including additional scan results.
+	writeExecutable(t, filepath.Join(binDir, "ssh-keygen"), "#!/bin/sh\necho '256 SHA256:test host (ED25519)'\necho '256 SHA256:other host (ED25519)'\n")
+	untrusted := exec.Command(cmd.Path, cmd.Args[1:]...)
+	untrusted.Dir, untrusted.Env = cmd.Dir, cmd.Env
+	if output, err := untrusted.CombinedOutput(); err == nil || !strings.Contains(string(output), "ssh host fingerprint mismatch") {
+		t.Fatalf("expected rejection of additional host key: %v\n%s", err, output)
 	}
 
 	count, err := os.ReadFile(filepath.Join(stateDir, "ssh-count"))
@@ -99,6 +111,7 @@ func TestHostDeployRollback(t *testing.T) {
 		{name: "success", scenario: "success", wantSuccess: true, wantDeployment: "new", wantDeploy: true},
 		{name: "first deployment", scenario: "no_previous", wantSuccess: true, wantDeployment: "new", wantDeploy: true},
 		{name: "unsupported Compose", scenario: "old_compose", wantDeployment: "old"},
+		{name: "ignored port reset", scenario: "old_port_merge", wantDeployment: "old"},
 		{name: "missing Traefik subnet", scenario: "missing_proxy_subnet", wantDeployment: "old"},
 		{name: "image mismatch", scenario: "image_mismatch", wantDeployment: "old", wantRollback: true, wantDeploy: true},
 		{name: "unhealthy openbyte", scenario: "app_unhealthy", wantDeployment: "old", wantRollback: true, wantDeploy: true, wantDiagnostics: true},
@@ -136,13 +149,14 @@ func TestHostDeployRollback(t *testing.T) {
 			}
 
 			cmd := exec.Command("sh", filepath.Join(repositoryRoot(t), "scripts", "deploy", "deploy_host.sh"))
+			cmd.Stdin = strings.NewReader("test-token\n")
 			cmd.Env = append(os.Environ(),
 				"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"FAKE_STATE_DIR="+stateDir,
 				"FAKE_SCENARIO="+tt.scenario,
 				"REMOTE_DIR="+stateDir,
 				"GHCR_USERNAME=test-user",
-				"GHCR_TOKEN=test-token",
+				"GHCR_TOKEN=",
 				"OWNER_LC=saveenergy",
 				"DEPLOY_TAG=new",
 				"SERVER_NAME=",
@@ -180,6 +194,13 @@ func TestHostDeployRollback(t *testing.T) {
 				commands := strings.Split(strings.TrimSpace(logText), "\n")
 				if len(commands) != 1 || !strings.Contains(commands[0], "compose up --help") {
 					t.Fatalf("unsupported Compose mutated deployment state:\n%s", logText)
+				}
+				return
+			}
+			if tt.scenario == "old_port_merge" {
+				if !strings.Contains(string(output), "!reset") || strings.Contains(logText, " login ") ||
+					strings.Contains(logText, " network ") || strings.Contains(logText, " pull ") {
+					t.Fatalf("unsafe port mapping must stop deployment before login: %s\n%s", output, logText)
 				}
 				return
 			}
@@ -260,7 +281,14 @@ printf 'IMAGE_TAG=%s %s TRUST_PROXY_HEADERS=%s TRUSTED_PROXY_CIDRS=%s\n' \
 command=$1
 shift
 case "$command" in
-  login|logout)
+  login)
+    test "$*" = "ghcr.io -u test-user --password-stdin"
+    test -z "${GHCR_TOKEN:-}"
+    IFS= read -r registry_token
+    test "$registry_token" = test-token
+    exit 0
+    ;;
+  logout)
     exit 0
     ;;
   network)
@@ -301,10 +329,19 @@ case "$command" in
     action=
     for argument in "$@"; do
       case "$argument" in
-        pull|up) action=$argument ;;
+        config|pull|up) action=$argument ;;
       esac
     done
     case "$action" in
+      config)
+        echo 'services:'
+        echo '  openbyte:'
+        if [ "$FAKE_SCENARIO" = old_port_merge ]; then
+          echo '    ports:'
+          echo '      - published: "8080"'
+        fi
+        exit 0
+        ;;
       pull)
         exit 0
         ;;
@@ -369,6 +406,10 @@ esac
 
 const fakeSSH = `#!/bin/sh
 set -eu
+test -z "${GHCR_TOKEN:-}" && test -z "${SSH_KEY:-}" || exit 1
+case "$*" in *test-token*) echo 'registry token in SSH arguments' >&2; exit 1 ;; esac
+case "$*" in *StrictHostKeyChecking=yes*) ;; *) exit 1 ;; esac
+case "$*" in *GlobalKnownHostsFile=/dev/null*) ;; *) exit 1 ;; esac
 count_file="$FAKE_STATE_DIR/ssh-count"
 count=0
 test ! -f "$count_file" || count=$(cat "$count_file")
