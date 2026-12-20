@@ -141,21 +141,25 @@ func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
 	return &staticAssetHandler{embedded: assets}
 }
 
-// Exact file patterns avoid ServeMux's second lookup for a trailing slash.
-// Only public, versioned files get routes. WEB_ROOT has no embedded entries.
+// ServeMux prefers the literal URL, avoiding a wildcard capture on current
+// revisions. Only public, versioned files get routes. WEB_ROOT has no entries.
 func (h *staticAssetHandler) registerVersionedAssets(mux *http.ServeMux) {
 	for name, asset := range h.embedded {
 		if asset.revision == "" {
 			continue
 		}
 		file := (&url.URL{Path: name}).EscapedPath()
+		mux.HandleFunc("GET /assets/"+asset.revision+"/"+file, func(w http.ResponseWriter, r *http.Request) {
+			asset.serve(w, r, name, immutableCache)
+		})
+		// Keep older tabs working after a rollout without caching new bytes
+		// under an old URL. Escaped path aliases still need normal cleaning.
 		mux.HandleFunc("GET /assets/{revision}/"+file, func(w http.ResponseWriter, r *http.Request) {
-			if r.PathValue("revision") != asset.revision {
-				// Keep older revisions and escaped aliases on the normal lookup.
+			if !validRevision(r.PathValue("revision")) {
 				h.ServeHTTP(w, r)
 				return
 			}
-			asset.serve(w, r, name, immutableCache)
+			asset.serve(w, r, name, valueNoStore)
 		})
 	}
 }

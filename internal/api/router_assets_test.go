@@ -166,10 +166,17 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 			t.Errorf("%s range differs from original", file)
 		}
 	}
+	// A stale revision can be absent from this release or still valid for a
+	// different file. Both must serve the current bytes without caching them.
 	for _, file := range []string{"speedtest-worker.js", "results.js", "privacy.js", "themes/nebelwald.webp", "fonts/dm-sans-latin.woff2"} {
-		stale := serveStaticRequest(h, "GET", "/assets/"+embeddedRelease.revisions["site.css"]+"/"+file, "", "")
-		if stale.Code != 200 || stale.Header().Get(headerCacheControl) != valueNoStore {
-			t.Fatalf("mismatched revision for %s must stay usable and uncached", file)
+		current := serveStaticRequest(h, "GET", url(file), "gzip", "")
+		for _, revision := range []string{strings.Repeat("0", 24), embeddedRelease.revisions["site.css"]} {
+			stale := serveStaticRequest(h, "GET", "/assets/"+revision+"/"+file, "gzip", "")
+			if stale.Code != http.StatusOK || stale.Header().Get(headerCacheControl) != valueNoStore ||
+				stale.Header().Get("Content-Encoding") != current.Header().Get("Content-Encoding") ||
+				!bytes.Equal(stale.Body.Bytes(), current.Body.Bytes()) {
+				t.Fatalf("stale revision %s for %s must stay usable and uncached", revision, file)
+			}
 		}
 	}
 	for _, invalid := range []string{"short", strings.Repeat("g", 24)} {
