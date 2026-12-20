@@ -65,9 +65,12 @@ direct module imports. The results and privacy pages each request one
 script. A worker loads both transfer directions in one module after GO.
 The second worker can reuse that response from the browser cache.
 
-The generated files and Go overlay live under `bin/web/`. Plain `go build`
-and `make dev` still use the original modules. Compare the same build path
-on both sides when measuring unrelated changes.
+The release build also strips CSS whitespace and comments, including in
+the theme files used to generate `/branding.css` on every deployment.
+It preserves the import list in `site.css` and trims leading indentation
+from the three public HTML pages. The generated files and Go overlay live
+under `bin/web/`. Plain `go build` and `make dev` use the original sources.
+Compare the same build path on both sides when measuring unrelated changes.
 
 The server hashes the results and privacy bundles individually. Updating
 just the results script leaves the home page scripts cached.
@@ -84,8 +87,8 @@ reference it. HTML, branding and ping are still fetched on each visit.
 Keep the flat imports in cascade order and in the same directory. Use
 double-quoted URLs such as `url("fonts/dm-sans-latin.woff2")` and
 `url("/themes/nebelwald.webp")` without query strings. The server matches
-these references to the preloads in embedded builds. `WEB_ROOT` uses the
-original paths directly.
+these references to the preloads even when esbuild removes the quotes.
+`WEB_ROOT` uses the original paths directly.
 
 The server retains one immutable copy of the public assets (about 1 MiB
 in the current build). Each embedded text file gets a lazy gzip cache.

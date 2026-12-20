@@ -94,7 +94,10 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 		case ".woff2", ".webp", ".svg":
 			release.revisions[name] = contentRevision(data)
 			url := `url("` + release.url(name) + `")`
-			cssURLs = append(cssURLs, `url("`+name+`")`, url, `url("/`+name+`")`, url)
+			// esbuild can remove quotes around simple CSS URLs.
+			for _, ref := range []string{name, "/" + name} {
+				cssURLs = append(cssURLs, `url("`+ref+`")`, url, "url("+ref+")", url)
+			}
 		}
 	}
 	release.cssURLs = strings.NewReplacer(cssURLs...)

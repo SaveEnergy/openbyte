@@ -263,7 +263,8 @@ func TestWebRootKeepsThemeArtworkUnversioned(t *testing.T) {
 	cfg.WebRoot = t.TempDir()
 	h := api.NewRouter(cfg, nil).SetupRoutes()
 	css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
-	if !strings.Contains(css, `url("/themes/nebelwald.webp")`) || strings.Contains(css, "/assets/") {
+	local := strings.Contains(css, `url("/themes/nebelwald.webp")`) || strings.Contains(css, "url(/themes/nebelwald.webp)")
+	if !local || strings.Contains(css, "/assets/") {
 		t.Fatal("WEB_ROOT must resolve local artwork without immutable URLs")
 	}
 }

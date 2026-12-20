@@ -78,6 +78,25 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 	}
 }
 
+func TestEmbeddedCSSURLs(t *testing.T) {
+	// esbuild removes quotes when it can. Both spellings must match the
+	// preload, and unknown or query-qualified paths must remain unchanged.
+	for _, file := range []string{"fonts/dm-sans-latin.woff2", "themes/nebelwald.webp"} {
+		want := `url("` + embeddedRelease.url(file) + `")`
+		for _, path := range []string{file, "/" + file} {
+			for _, ref := range []string{`url("` + path + `")`, "url(" + path + ")"} {
+				if got := embeddedRelease.cssURLs.Replace(ref); got != want {
+					t.Errorf("%s became %s, want %s", ref, got, want)
+				}
+			}
+		}
+	}
+	const other = `url(/themes/nebelwald.webp?v=2),url(/themes/unknown.webp)`
+	if got := embeddedRelease.cssURLs.Replace(other); got != other {
+		t.Errorf("unexpected rewritten URLs: %s", got)
+	}
+}
+
 func TestEmbeddedStylesheet(t *testing.T) {
 	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
 	path := embeddedRelease.url("site.css")

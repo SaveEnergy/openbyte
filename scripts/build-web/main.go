@@ -16,7 +16,7 @@ import (
 const out = "bin/web"
 
 func main() {
-	if err := os.MkdirAll(out, 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(out, "themes"), 0755); err != nil {
 		log.Fatal(err)
 	}
 	files := make(map[string]string)
@@ -57,6 +57,32 @@ func main() {
 		write(entry, data)
 	}
 
+	// Compact both public styles and private theme sources. Keep site.css
+	// intact so the server can expand its imports in cascade order.
+	styles := api.Build(api.BuildOptions{
+		EntryPoints:      []string{"web/*.css", "web/themes/*.css"},
+		Outbase:          "web",
+		Outdir:           out,
+		MinifyWhitespace: true,
+		LogLevel:         api.LogLevelWarning,
+	})
+	if len(styles.Errors) != 0 {
+		log.Fatal("could not compact stylesheets")
+	}
+	dir, err := filepath.Abs(out)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, file := range styles.OutputFiles {
+		name, err := filepath.Rel(dir, file.Path)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if name != "site.css" {
+			write(name, file.Contents)
+		}
+	}
+
 	// Downloading the original module graph would defeat bundling. Only
 	// preload the one dependency still imported by the home page.
 	for _, name := range []string{"index.html", "results.html", "privacy.html"} {
@@ -69,7 +95,8 @@ func main() {
 			if bytes.Contains(line, []byte(`rel="modulepreload"`)) && !bytes.Contains(line, []byte(`href="/state.js"`)) {
 				continue
 			}
-			html.Write(line)
+			// Retain line breaks between inline elements.
+			html.Write(bytes.TrimLeft(line, " \t"))
 		}
 		write(name, html.Bytes())
 	}

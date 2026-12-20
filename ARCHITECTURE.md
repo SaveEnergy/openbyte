@@ -30,9 +30,10 @@ Measurement pings return only the client IP.
 - Static serving derives its allowed paths from `web/embed.go`; `WEB_ROOT` can override those files but cannot expose additional paths.
 - `make build`, release archives, Docker and Playwright use
   `scripts/build-web` to bundle the three page entry points and the worker
-  with esbuild. A Go embed overlay replaces their contents and removes
-  redundant module preloads without writing to `web/`. The server binary
-  needs no JavaScript toolchain. Plain `go build` embeds the source graph.
+  with esbuild. The Go embed overlay also compacts public and theme CSS,
+  trims HTML indentation and removes redundant module preloads without
+  writing to `web/`. Theme stylesheet sources stay outside the public
+  allowlist. Plain `go build` embeds the source graph.
 - The release build marks the self-contained results and privacy scripts
   for independent caching. The home page, shared state and worker keep one
   URL prefix so relative imports resolve consistently. Plain Go builds use
