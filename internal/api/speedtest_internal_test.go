@@ -24,6 +24,42 @@ func TestNewSpeedTestHandlerNormalizesImmutablePolicy(t *testing.T) {
 	}
 }
 
+func TestTransferLimitsSurviveClientTurnover(t *testing.T) {
+	h := NewSpeedTestHandler(3, 60, 2, nil)
+	const first, second = "192.0.2.1", "2001:db8::2"
+	upload := func(ip string, want bool) {
+		t.Helper()
+		if got := h.tryAcquireSpeedtestSlot(ip, false); got != want {
+			t.Fatalf("upload admitted for %s = %v, want %v", ip, got, want)
+		}
+	}
+
+	upload(first, true)
+	upload(second, true)
+	upload(second, true)
+	upload(first, false) // All three upload slots are occupied.
+	if !h.tryAcquireSpeedtestSlot(second, true) {
+		t.Fatal("a full upload direction blocked a download")
+	}
+
+	// The second IP must keep its count when the first IP leaves.
+	h.releaseSpeedtestSlot(first, false)
+	upload(second, false)
+	h.releaseSpeedtestSlot(second, false)
+	upload(second, true)
+	upload(first, true)
+
+	h.releaseSpeedtestSlot(second, true)
+	h.releaseSpeedtestSlot(first, false)
+	h.releaseSpeedtestSlot(second, false)
+	h.releaseSpeedtestSlot(second, false)
+	for _, s := range []*transferSlots{&h.uploads, &h.downloads} {
+		if s.active != 0 || s.full.Load() || s.firstIP != "" || s.firstCount != 0 || len(s.others) != 0 {
+			t.Fatal("transfer counts or client addresses retained after final release")
+		}
+	}
+}
+
 func TestUploadReadDeadline(t *testing.T) {
 	start := time.Date(2026, 2, 15, 7, 0, 0, 0, time.UTC)
 

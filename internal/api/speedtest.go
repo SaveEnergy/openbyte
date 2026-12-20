@@ -8,22 +8,30 @@ import (
 )
 
 type SpeedTestHandler struct {
-	activeDownloads    int64
-	activeUploads      int64
-	maxConcurrent      int64
+	// Keep the two hot locks apart so uploads and downloads can progress independently.
+	downloads          transferSlots
+	maxConcurrent      int
 	maxConcurrentPerIP int
 	maxDurationSec     int
 	clientIPResolver   *ClientIPResolver
 	randomData         []byte
 	uploadBufPool      sync.Pool
 	uploadTimerPool    sync.Pool
-	ipMu               sync.Mutex
-	activeByIP         map[string]*speedtestIPCounts
+	uploads            transferSlots
 }
 
-type speedtestIPCounts struct {
-	downloads int
-	uploads   int
+// Each direction admits a transfer against both limits under the same lock.
+type transferSlots struct {
+	mu     sync.Mutex
+	active int
+	full   atomic.Bool
+
+	// Keep the first client's count here until its last transfer ends.
+	// Wait for the map to empty before reusing this slot so an IP can
+	// never have two separate counts.
+	firstIP    string
+	firstCount int
+	others     map[string]int
 }
 
 const (
@@ -51,12 +59,13 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 		resolver = NewClientIPResolver(nil)
 	}
 	handler := &SpeedTestHandler{
-		maxConcurrent:      int64(maxConcurrent),
+		maxConcurrent:      maxConcurrent,
 		maxConcurrentPerIP: maxConcurrentPerIP,
 		maxDurationSec:     maxDurationSec,
 		clientIPResolver:   resolver,
 		randomData:         make([]byte, speedtestRandomSize),
-		activeByIP:         make(map[string]*speedtestIPCounts),
+		uploads:            transferSlots{others: make(map[string]int)},
+		downloads:          transferSlots{others: make(map[string]int)},
 		uploadBufPool:      sync.Pool{New: func() any { return new(uploadBuffer) }},
 		uploadTimerPool:    sync.Pool{New: func() any { return new(uploadTimer) }},
 	}
@@ -64,80 +73,72 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 	return handler
 }
 
-func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP string, isDownload bool) bool {
-	counter := &h.activeUploads
+func (h *SpeedTestHandler) slots(isDownload bool) *transferSlots {
 	if isDownload {
-		counter = &h.activeDownloads
+		return &h.downloads
 	}
-	if atomic.AddInt64(counter, 1) > h.maxConcurrent {
-		atomic.AddInt64(counter, -1)
+	return &h.uploads
+}
+
+func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP string, isDownload bool) bool {
+	s := h.slots(isDownload)
+	// Reject a saturated direction without contending for its lock.
+	// A free slot still has to be confirmed under the lock.
+	if s.full.Load() {
 		return false
 	}
-	if !h.tryAcquirePerIP(clientIP, isDownload) {
-		atomic.AddInt64(counter, -1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active >= h.maxConcurrent {
 		return false
 	}
+	if clientIP != "" && h.maxConcurrentPerIP > 0 && !s.tryAcquireIP(clientIP, h.maxConcurrentPerIP) {
+		return false
+	}
+	s.active++
+	if s.active == h.maxConcurrent {
+		s.full.Store(true)
+	}
+	return true
+}
+
+// Called with s.mu held.
+func (s *transferSlots) tryAcquireIP(clientIP string, limit int) bool {
+	if s.firstIP == clientIP || (s.firstIP == "" && len(s.others) == 0) {
+		if s.firstCount >= limit {
+			return false
+		}
+		s.firstIP = clientIP
+		s.firstCount++
+		return true
+	}
+	current := s.others[clientIP]
+	if current >= limit {
+		return false
+	}
+	s.others[clientIP] = current + 1
 	return true
 }
 
 func (h *SpeedTestHandler) releaseSpeedtestSlot(clientIP string, isDownload bool) {
-	if isDownload {
-		atomic.AddInt64(&h.activeDownloads, -1)
-	} else {
-		atomic.AddInt64(&h.activeUploads, -1)
+	s := h.slots(isDownload)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active == h.maxConcurrent {
+		s.full.Store(false)
 	}
-	h.releasePerIP(clientIP, isDownload)
-}
-
-func (h *SpeedTestHandler) tryAcquirePerIP(clientIP string, isDownload bool) bool {
-	if clientIP == "" {
-		return true
-	}
-	if h.maxConcurrentPerIP <= 0 {
-		return true
-	}
-	h.ipMu.Lock()
-	defer h.ipMu.Unlock()
-	counts := h.activeByIP[clientIP]
-	if counts == nil {
-		counts = &speedtestIPCounts{}
-	}
-	current := counts.uploads
-	if isDownload {
-		current = counts.downloads
-	}
-	if current >= h.maxConcurrentPerIP {
-		return false
-	}
-	if h.activeByIP[clientIP] == nil {
-		h.activeByIP[clientIP] = counts
-	}
-	if isDownload {
-		counts.downloads++
-	} else {
-		counts.uploads++
-	}
-	return true
-}
-
-func (h *SpeedTestHandler) releasePerIP(clientIP string, isDownload bool) {
-	if clientIP == "" {
+	s.active--
+	if clientIP == "" || h.maxConcurrentPerIP == 0 {
 		return
 	}
-	h.ipMu.Lock()
-	defer h.ipMu.Unlock()
-	counts := h.activeByIP[clientIP]
-	if counts == nil {
-		return
-	}
-	if isDownload {
-		if counts.downloads > 0 {
-			counts.downloads--
+	if s.firstIP == clientIP {
+		s.firstCount--
+		if s.firstCount == 0 {
+			s.firstIP = ""
 		}
-	} else if counts.uploads > 0 {
-		counts.uploads--
-	}
-	if counts.downloads == 0 && counts.uploads == 0 {
-		delete(h.activeByIP, clientIP)
+	} else if current := s.others[clientIP]; current > 1 {
+		s.others[clientIP] = current - 1
+	} else {
+		delete(s.others, clientIP)
 	}
 }
