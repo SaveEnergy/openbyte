@@ -15,12 +15,13 @@ export function formatSpeed(speed) {
       unit: "Gbps",
     };
   }
+  const useKbps = safeSpeed > 0 && safeSpeed < 1;
   return {
-    value: formatNumber(safeSpeed, {
+    value: formatNumber(useKbps ? safeSpeed * 1000 : safeSpeed, {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     }),
-    unit: "Mbps",
+    unit: useKbps ? "kbps" : "Mbps",
   };
 }
 

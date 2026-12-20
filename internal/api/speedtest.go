@@ -15,6 +15,7 @@ type SpeedTestHandler struct {
 	maxDurationSec     int
 	clientIPResolver   *ClientIPResolver
 	randomData         []byte
+	smallUploadBufPool sync.Pool
 	uploadBufPool      sync.Pool
 	ipMu               sync.Mutex
 	activeByIP         map[string]*speedtestIPCounts
@@ -26,11 +27,12 @@ type speedtestIPCounts struct {
 }
 
 const (
-	speedtestRandomSize    = 4 * 1024 * 1024
-	uploadReadBufferSize   = 1024 * 1024
-	headerContentType      = "Content-Type"
-	contentTypeJSON        = "application/json"
-	contentTypeOctetStream = "application/octet-stream"
+	speedtestRandomSize     = 4 * 1024 * 1024
+	initialUploadBufferSize = 64 * 1024
+	uploadReadBufferSize    = 1024 * 1024
+	headerContentType       = "Content-Type"
+	contentTypeJSON         = "application/json"
+	contentTypeOctetStream  = "application/octet-stream"
 )
 
 const (
@@ -56,17 +58,11 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 		clientIPResolver:   resolver,
 		randomData:         make([]byte, speedtestRandomSize),
 		activeByIP:         make(map[string]*speedtestIPCounts),
-		uploadBufPool: sync.Pool{
-			New: func() any { return newUploadBuffer() },
-		},
+		smallUploadBufPool: sync.Pool{New: func() any { return new([initialUploadBufferSize]byte) }},
+		uploadBufPool:      sync.Pool{New: func() any { return new([uploadReadBufferSize]byte) }},
 	}
 	rand.Read(handler.randomData)
 	return handler
-}
-
-func newUploadBuffer() *[]byte {
-	buf := make([]byte, uploadReadBufferSize)
-	return &buf
 }
 
 func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP string, isDownload bool) bool {

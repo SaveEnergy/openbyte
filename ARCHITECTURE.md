@@ -53,8 +53,13 @@ Measurement pings return only the client IP.
 - Each store queues local result saves, theme transactions and pruning
   before they take a pooled connection. Readers stay independent. A writer
   releases its slot before backing off on an external database lock.
+- After age-based pruning, SQLite counts and deletes excess rows in one
+  statement. A store within its limit skips ordering the rows. Ties still
+  favor the lexicographically larger share ID.
 - `internal/results/store_retry.go` owns the shared SQLite busy-retry policy for reads, inserts, migrations, and cleanup. A save keeps the same busy deadline across ID collisions; exhausted retries retain the SQLite cause and expose `ErrStoreRetryable`.
-- The speed-test handler owns its fixed-size upload buffer pool. The upload reader borrows and returns one buffer per request; transfer loops do not allocate a buffer per read.
+- Uploads borrow a 64 KiB buffer. A reader that fills it and has more than
+  another buffer left, or an unknown remaining length, can switch once to
+  the 1 MiB pool. Both pools belong to the speed-test handler.
 - Uploads use one deadline timer to unblock stalled bodies, stopped when the request finishes. The earlier of the request deadline and configured duration wins; successful uploads need no waiting goroutine or child context.
 - Config comes from defaults and environment variables.
 - The optional theme API uses a digest configured via the environment, a

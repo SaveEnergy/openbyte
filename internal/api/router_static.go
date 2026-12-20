@@ -16,6 +16,7 @@ import (
 )
 
 type staticGzipAsset struct {
+	mu      sync.Mutex
 	size    int64
 	modTime time.Time
 	data    []byte
@@ -25,11 +26,11 @@ type staticAssetHandler struct {
 	webFS     http.FileSystem
 	release   *assetRelease
 	gzipMu    sync.Mutex
-	gzipCache map[string]staticGzipAsset
+	gzipCache map[string]*staticGzipAsset
 }
 
 func newStaticAllowlistHandler(webFS http.FileSystem) http.Handler {
-	h := &staticAssetHandler{webFS: webFS, gzipCache: make(map[string]staticGzipAsset)}
+	h := &staticAssetHandler{webFS: webFS, gzipCache: make(map[string]*staticGzipAsset)}
 	if webFS == nil {
 		h.webFS = http.FS(web.Assets)
 		h.release = &embeddedRelease
@@ -155,9 +156,19 @@ func (w *staticGzipResponseWriter) WriteHeader(status int) {
 }
 
 func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, modTime time.Time) ([]byte, error) {
+	// Only the allowlisted name lookup is shared. A cold read or compression
+	// must not block other files, even when WEB_ROOT is on slow storage.
 	h.gzipMu.Lock()
-	defer h.gzipMu.Unlock()
-	if cached, ok := h.gzipCache[name]; ok && cached.size == size && cached.modTime.Equal(modTime) {
+	cached := h.gzipCache[name]
+	if cached == nil {
+		cached = new(staticGzipAsset)
+		h.gzipCache[name] = cached
+	}
+	h.gzipMu.Unlock()
+
+	cached.mu.Lock()
+	defer cached.mu.Unlock()
+	if cached.data != nil && cached.size == size && cached.modTime.Equal(modTime) {
 		return cached.data, nil
 	}
 
@@ -165,28 +176,37 @@ func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, mod
 	if err != nil {
 		return nil, err
 	}
-	h.gzipCache[name] = staticGzipAsset{size: size, modTime: modTime, data: compressed}
+	cached.size, cached.modTime, cached.data = size, modTime, compressed
 	return compressed, nil
 }
 
-// Keep the compressor scratch space for the next cache miss. Output buffers
-// belong to the immutable asset snapshots and are never pooled.
-var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
+// Embedded files lack WriteTo. Keep the copy buffer with the compressor
+// instead of allocating 32 KiB on every cache miss. Cached output stays
+// independent of both buffers.
+type gzipCompressor struct {
+	writer  *gzip.Writer
+	scratch [32 * 1024]byte
+}
+
+var gzipWriters = sync.Pool{New: func() any {
+	return &gzipCompressor{writer: gzip.NewWriter(io.Discard)}
+}}
 
 func gzipContent(f io.Reader) ([]byte, error) {
 	var buf bytes.Buffer
-	gz := gzipWriters.Get().(*gzip.Writer)
+	compressor := gzipWriters.Get().(*gzipCompressor)
+	gz := compressor.writer
 	gz.Reset(&buf)
-	_, copyErr := io.Copy(gz, f)
+	_, copyErr := io.CopyBuffer(gz, f, compressor.scratch[:])
 	closeErr := gz.Close()
+	gz.Reset(io.Discard)
+	gzipWriters.Put(compressor)
 	if copyErr != nil {
 		return nil, copyErr
 	}
 	if closeErr != nil {
 		return nil, closeErr
 	}
-	gz.Reset(io.Discard)
-	gzipWriters.Put(gz)
 	return buf.Bytes(), nil
 }
 

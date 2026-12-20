@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,9 +34,47 @@ func TestUploadReadDeadline(t *testing.T) {
 	}
 }
 
-func TestUploadReadBufferSizedForHighThroughput(t *testing.T) {
-	if uploadReadBufferSize != 1024*1024 {
-		t.Fatalf("uploadReadBufferSize = %d, want 1048576", uploadReadBufferSize)
+type observedUploadReader struct {
+	io.Reader
+	chunk, first, largest int
+}
+
+func (r *observedUploadReader) Read(p []byte) (int, error) {
+	if r.first == 0 {
+		r.first = len(p)
+	}
+	r.largest = max(r.largest, len(p))
+	return r.Reader.Read(p[:min(len(p), r.chunk)])
+}
+
+func TestUploadBufferGrowth(t *testing.T) {
+	h := NewSpeedTestHandler(2, 60, 1, nil)
+	const small, large = 64 << 10, 1 << 20
+	for _, tt := range []struct {
+		name                     string
+		size, chunk, wantLargest int
+		unknownLength            bool
+	}{
+		{"probe", small, small, small, false},
+		{"one more read", 2 * small, small, small, false},
+		{"slow stream", 2 * large, 8192, small, true},
+		{"bulk", 2 * large, large, large, false},
+		{"chunked bulk", 2 * large, large, large, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := &observedUploadReader{Reader: bytes.NewReader(make([]byte, tt.size)), chunk: tt.chunk}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", body)
+			if !tt.unknownLength {
+				req.ContentLength = int64(tt.size)
+			}
+			n, failed := h.readUploadBody(req, nil, time.Now().Add(time.Second))
+			if failed || n != int64(tt.size) {
+				t.Fatalf("read %d of %d bytes, failed=%v", n, tt.size, failed)
+			}
+			if body.first != small || body.largest != tt.wantLargest {
+				t.Fatalf("first/largest buffers = %d/%d, want %d/%d", body.first, body.largest, small, tt.wantLargest)
+			}
+		})
 	}
 }
 

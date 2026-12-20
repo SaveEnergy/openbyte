@@ -23,6 +23,7 @@ import {
 // Match the server's 4 MiB random source. Reusing an immutable Blob lets
 // browsers compose large POST bodies without allocating a full-size JS array.
 const RANDOM_SOURCE_BYTES = 4 * HTTP_CHUNK_BYTES;
+const PROBE_BYTES = 4 * 1024;
 
 function sendUploadRequest(blob, duration, signal) {
   return fetchWithTimeout(
@@ -39,8 +40,8 @@ function sendUploadRequest(blob, duration, signal) {
   );
 }
 
-// One source per test. Grow it only when the ramp calls for a larger body.
-// Slow links need just the initial probe, and all streams share one Blob.
+// One source per test. Only the single-stream probe changes size within
+// a window. Parallel streams always share one immutable Blob.
 export function createUploadPayloadBuilder() {
   let source = new Blob();
   return (size) => {
@@ -62,15 +63,8 @@ export function createUploadPayloadBuilder() {
   };
 }
 
-function roundPayloadSize(bytes) {
-  const unit = TEST_CONFIG.UPLOAD_RANDOM_CHUNK_BYTES;
-  return Math.ceil(bytes / unit) * unit;
-}
-
-function resolveUploadPayloadSize({ bestMbps, streams, duration, isRamp }) {
-  if (!Number.isFinite(bestMbps) || bestMbps <= 0) return HTTP_CHUNK_BYTES;
-  // Fetch reports bytes at completion. Aim for at least six responses per
-  // stream so short windows can get samples on both sides of warm-up.
+function payloadForRate(bytesPerMs, duration, isRamp) {
+  // Budget a sixth of the window per body to leave room for warm-up.
   const targetMs = Math.min(
     (duration * 1000) / 6,
     TEST_CONFIG.UPLOAD_TARGET_REQUEST_MS,
@@ -79,8 +73,33 @@ function resolveUploadPayloadSize({ bestMbps, streams, duration, isRamp }) {
     isRamp || duration < TEST_CONFIG.ADAPTIVE_FAST_MEASURE_SECONDS
       ? HTTP_CHUNK_BYTES
       : TEST_CONFIG.UPLOAD_MAX_PAYLOAD_BYTES;
-  const bytesPerMs = (bestMbps * 1_000_000) / 8 / streams / 1000;
-  return roundPayloadSize(Math.min(maxBytes, bytesPerMs * targetMs));
+  const bytes = Math.min(maxBytes, bytesPerMs * targetMs);
+  // A 64 KiB minimum takes more than four seconds on a 128 kbit/s uplink.
+  const unit = bytes < 64 * 1024 ? 1024 : 64 * 1024;
+  return Math.ceil(bytes / unit) * unit;
+}
+
+function resolveUploadPayloadSize({ bestMbps, streams, duration, isRamp, probe }) {
+  if (!Number.isFinite(bestMbps) || bestMbps <= 0) return HTTP_CHUNK_BYTES;
+  // Serial POSTs spend part of each round trip waiting for the response.
+  // Use the first stream's transfer time for sizing alone. Cap the correction
+  // in case the idle latency is higher than the RTT during the ramp.
+  const observed = bestMbps * 125; // Mbps to bytes/ms
+  const estimate = probe.transferMs > 0 ? probe.bytes / probe.transferMs : 0;
+  const rate = Math.max(observed, Math.min(estimate, observed * 8));
+  return payloadForRate(rate / streams, duration, isRamp);
+}
+
+function recordProbe(probe, bytes, elapsedMs, duration) {
+  // An earlier idle ping can be slower than a complete POST on this link.
+  probe.idleLatencyMs = Math.min(probe.idleLatencyMs, elapsedMs);
+  const transferMs = Math.max(1, elapsedMs - probe.idleLatencyMs);
+  probe.bytes += bytes;
+  probe.transferMs += transferMs;
+  const size = payloadForRate(bytes / transferMs, duration, true);
+  // Timer noise dominates tiny requests. Grow from 4 KiB through at
+  // most 64 KiB before attempting a full 1 MiB ramp request.
+  return Math.min(size, bytes * 16);
 }
 
 async function readUploadResponseBytes(res, fallbackBytes) {
@@ -100,7 +119,7 @@ async function readUploadResponseBytes(res, fallbackBytes) {
 
 async function runSingleUploadStream(index, options) {
   const {
-    blob,
+    probe,
     endTimeRef,
     duration,
     signal,
@@ -109,6 +128,7 @@ async function runSingleUploadStream(index, options) {
     onProgress,
     measureContext,
   } = options;
+  let blob = options.blob;
   await sleep(streamDelayForIndex(index));
 
   let consecutiveErrors = 0;
@@ -118,16 +138,25 @@ async function runSingleUploadStream(index, options) {
       const res = await sendUploadRequest(blob, duration, signal);
       if (res.ok) {
         const uploadedBytes = await readUploadResponseBytes(res, blob.size);
+        const requestEnd = performance.now();
         metricsState.successfulStreams += 1;
         applyHttpMeasureIntervalTick(
           metricsState,
           warmUp,
           uploadedBytes,
           requestStart,
-          performance.now(),
+          requestEnd,
           onProgress,
           measureContext,
         );
+        if (probe && uploadedBytes > 0) {
+          const next = recordProbe(
+            probe, uploadedBytes, requestEnd - requestStart, duration,
+          );
+          if (next !== blob.size && requestEnd < endTimeRef.value) {
+            blob = options.buildPayload(next);
+          }
+        }
         consecutiveErrors = 0;
         continue;
       }
@@ -163,7 +192,10 @@ async function runUploadWindow(options) {
     signal,
     isRamp = false,
   } = options;
-  const blob = options.buildPayload(resolveUploadPayloadSize(options));
+  const probing = isRamp && streams === 1;
+  const blob = options.buildPayload(
+    probing ? PROBE_BYTES : resolveUploadPayloadSize(options),
+  );
   const startTime = performance.now();
   const metricsState = {
     totalBytes: 0,
@@ -180,6 +212,8 @@ async function runUploadWindow(options) {
   const measureContext = { earlyStop, endTimeRef };
   const streamContext = {
     blob,
+    buildPayload: options.buildPayload,
+    probe: probing ? options.probe : null,
     endTimeRef,
     duration,
     signal,
@@ -223,6 +257,11 @@ async function runUploadWindow(options) {
 
 export async function runUploadTest(onProgress, signal, options = {}) {
   const buildPayload = createUploadPayloadBuilder();
+  const probe = {
+    idleLatencyMs: options.config?.idleLatencyMs ?? 0,
+    bytes: 0,
+    transferMs: 0,
+  };
   return runAdaptiveHTTPTest({
     signal,
     config: options.config,
@@ -232,6 +271,7 @@ export async function runUploadTest(onProgress, signal, options = {}) {
       runUploadWindow({
         ...windowOptions,
         buildPayload,
+        probe,
         onProgress,
         signal,
       }),

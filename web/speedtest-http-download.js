@@ -9,7 +9,6 @@ import {
   sleep,
   retryAfterMs,
   isNetworkError,
-  fetchWithTimeout,
   createCodedError,
 } from "./utils.js";
 import {
@@ -72,11 +71,16 @@ async function runDownloadWindow(options) {
     duration,
     streams,
     onProgress,
-    signal,
+    signal: parentSignal,
     isRamp = false,
   } = options;
   const startTime = performance.now();
   const endTimeRef = { value: startTime + duration * 1000 };
+  // The deadline must cover pending body reads as well as response headers.
+  // All streams in this window stop together, including on early convergence.
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stop = () => controller.abort();
   const streamState = {
     sawNetworkError: false,
     sawOverload: false,
@@ -89,7 +93,7 @@ async function runDownloadWindow(options) {
   const measureContext = { endTimeRef, earlyStop };
 
   const downloadStream = async (chunk) => {
-    const res = await fetchWithTimeout(
+    const res = await fetch(
       `${API_BASE}/download?duration=${duration}&chunk=${chunk}`,
       {
         method: "GET",
@@ -97,7 +101,6 @@ async function runDownloadWindow(options) {
         credentials: "omit",
         signal,
       },
-      duration * 1000 + TEST_CONFIG.HTTP_TIMEOUT_BUFFER_MS,
     );
 
     if (!res.ok || !res.body) {
@@ -116,17 +119,16 @@ async function runDownloadWindow(options) {
       ? new ArrayBuffer(TEST_CONFIG.DOWNLOAD_READ_BUFFER_BYTES)
       : null;
     try {
-      while (true) {
-        if (signal.aborted) break;
-        const now = performance.now();
-        if (now >= endTimeRef.value) {
-          await reader.cancel();
-          break;
-        }
+      while (!signal.aborted) {
         const { done, value } = byob
           ? await reader.read(new Uint8Array(buffer))
           : await reader.read();
-        if (done) break;
+        if (done || signal.aborted) break;
+        const now = performance.now();
+        if (now >= endTimeRef.value) {
+          stop();
+          break;
+        }
         // A BYOB read transfers the buffer. Reuse the one returned by the reader.
         if (byob) buffer = value.buffer;
         applyHttpMeasureTick(
@@ -137,6 +139,7 @@ async function runDownloadWindow(options) {
           onProgress,
           measureContext,
         );
+        if (now >= endTimeRef.value) stop();
       }
     } finally {
       reader.releaseLock();
@@ -144,19 +147,26 @@ async function runDownloadWindow(options) {
     return true;
   };
 
-  const streamPromises = [];
-  for (let i = 0; i < streams; i++) {
-    streamPromises.push(
-      (async () => {
+  const timer = setTimeout(stop, duration * 1000);
+  if (parentSignal.aborted) stop();
+  else parentSignal.addEventListener("abort", stop, { once: true });
+  try {
+    await Promise.all(
+      Array.from({ length: streams }, async (_, i) => {
         await sleep(streamDelayForIndex(i));
         if (await runDownloadStream(downloadStream, signal, streamState)) {
           streamState.successfulStreams += 1;
         }
-      })(),
+      }),
     );
+  } finally {
+    clearTimeout(timer);
+    parentSignal.removeEventListener("abort", stop);
   }
-
-  await Promise.all(streamPromises);
+  if (parentSignal.aborted) throw new DOMException("Aborted", "AbortError");
+  if (signal.aborted && !readState.allBytes && !streamState.sawOverload) {
+    streamState.sawNetworkError = true;
+  }
 
   const endNow = Math.min(performance.now(), endTimeRef.value);
   const { totalBytes } = readState;
@@ -168,7 +178,7 @@ async function runDownloadWindow(options) {
   );
   const avgSpeed = (totalBytes * 8) / measureTime / 1_000_000;
 
-  throwIfZeroBytes(streamState, totalBytes, "download");
+  throwIfZeroBytes(streamState, isRamp ? readState.allBytes : totalBytes, "download");
   if (isRamp && streamState.sawOverload) {
     throw createCodedError("server.overloaded");
   }

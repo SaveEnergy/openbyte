@@ -211,6 +211,7 @@ test.describe("German UI", () => {
       const { formatLatency, formatLoadedLatencyAdvisory, formatSpeed } =
         await import(new URL("presentation.js", document.scripts[0].src));
       return {
+        kbps: formatSpeed(0.03056),
         mbps: formatSpeed(123.45),
         gbps: formatSpeed(1234.56),
         latency: formatLatency(12.34),
@@ -220,6 +221,7 @@ test.describe("German UI", () => {
         }),
       };
     });
+    expect(formatted.kbps).toEqual({ value: "30,6", unit: "kbps" });
     expect(formatted.mbps).toEqual({ value: "123,5", unit: "Mbps" });
     expect(formatted.gbps).toEqual({ value: "1,23", unit: "Gbps" });
     expect(formatted.latency).toBe("12,3 ms");

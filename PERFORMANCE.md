@@ -10,20 +10,35 @@ to compare HTTP/1.1 and HTTP/2. Local runs share CPU and memory bandwidth
 between Chromium and the server. For real links, run the browser harness
 on a separate machine against two deployments.
 
-Uploads start with a 1 MiB probe. Each subsequent window uses the fastest
-ramp rate divided by the new stream count to target at least six responses
-per window, with a target request duration of at most 500 ms. Requests round
-up to 64 KiB units and are capped at 1 MiB during ramping and short tests,
-or 64 MiB for normal measurement. If the first response outlasts the ramp,
-its full elapsed time guides sizing. Reported speed still uses only the
-portion of completed requests overlapping the post-warm-up measurement.
+The first upload starts at 4 KiB so even a 128 kbps uplink can return a
+sample within a one-second ramp. During that single-stream window, each
+acknowledged request can grow the next body by up to 16 times. This lets
+fast links reach 1 MiB in three requests.
+
+Waiting for a response after each POST can make a fast, high-latency
+connection look slow. For sizing, the worker divides acknowledged bytes
+by the sum of first-window request times less idle latency per request.
+The fastest completed probe bounds the idle latency used for sizing.
+The estimate can raise the sizing rate up to eight times the best observed
+ramp rate. The worker divides that rate across streams, budgeting a sixth
+of a window per body up to 500 ms. Sizes round up in 1 KiB steps below
+64 KiB and 64 KiB steps above it. Ramps and short tests cap each body at
+1 MiB. Normal measurement caps it at 64 MiB.
+
+Stream selection and reported Mbps still include the response wait.
+The result counts only the portion of completed requests overlapping
+the post-warm-up measurement. Downloads count bytes when a read completes.
+A shared deadline stops pending fetches and body reads across all streams
+at the end of each download window or on early convergence.
+The UI shows positive speeds below 1 Mbps in kbps to keep slow transfers
+visible. The API, history data and benchmark results retain Mbps.
 
 Each upload worker grows a random source on demand up to 4 MiB, matching
 the server's download source. Larger bodies concatenate immutable Blob
 references plus a final slice. Streams share the same body for each window.
 The byte pattern repeats beyond 4 MiB, so use an uncompressed path without
-deduplicating intermediaries for representative speed tests. Payload setup
-finishes before the transfer window starts.
+deduplicating intermediaries for representative speed tests. The worker
+finishes preparing the measurement payload before the measurement timer starts.
 
 ## Page delivery
 
@@ -38,10 +53,13 @@ against the embedded binary to compare first and repeat visits.
 The [`make perf-bench` suite](test/perf/README.md) covers transfer read/write loops, cached gzip assets, JSON handling,
 ping responses, complete upload-handler lifecycle, and SQLite result save/get.
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
-text assets. The gzip writer pool can reuse scratch space across iterations.
+text assets. The pool reuses each gzip writer and its 32 KiB copy buffer.
+Only requests for the same file wait for its compression to finish.
 `BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed
 database, including the wait for the last share ID. A standalone insert
 benchmark cannot show contention between writers.
+`BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
+file-backed database containing 10,000 recent results with no excess rows.
 
 `BenchmarkUploadHandler` covers 64 KiB and 8 MiB bodies with concurrency policy,
 deadline setup, and teardown. Its in-memory byte rate is not network throughput.

@@ -2,11 +2,9 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 )
@@ -60,19 +58,16 @@ func BenchmarkWriteChunkFromSource(b *testing.B) {
 func BenchmarkReadUploadBody(b *testing.B) {
 	const bodySize = 4 * 1024 * 1024
 	data := make([]byte, bodySize)
-	handler := &SpeedTestHandler{
-		uploadBufPool: sync.Pool{
-			New: func() any { return newUploadBuffer() },
-		},
-	}
-	ctx := context.Background()
+	handler := NewSpeedTestHandler(200, 300, 64, nil)
+	body := bytes.NewReader(data)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", body)
 	deadline := time.Now().Add(24 * time.Hour)
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		body := bytes.NewReader(data)
-		n, failed := handler.readUploadBody(ctx, body, nil, deadline)
+		body.Reset(data)
+		n, failed := handler.readUploadBody(req, nil, deadline)
 		if failed || n != bodySize {
 			b.Fatalf("readUploadBody: n=%d failed=%v", n, failed)
 		}

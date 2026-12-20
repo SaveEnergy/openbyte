@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -22,19 +21,27 @@ func uploadReadDeadline(start time.Time, maxDurationSec int) time.Time {
 }
 
 func (h *SpeedTestHandler) readUploadBody(
-	readCtx context.Context,
-	body io.Reader,
+	r *http.Request,
 	controller *http.ResponseController,
 	deadline time.Time,
 ) (totalBytes int64, readFailed bool) {
-	// The constructor and this method exclusively own the fixed-size pool.
-	bufPtr := h.uploadBufPool.Get().(*[]byte)
-	defer h.uploadBufPool.Put(bufPtr)
-	buf := *bufPtr
+	// Small probes and slow senders never need a full bulk buffer. Promote
+	// once, only when the reader fills the buffer and has more to send.
+	small := h.smallUploadBufPool.Get().(*[initialUploadBufferSize]byte)
+	buf := small[:]
+	var large *[uploadReadBufferSize]byte
+	defer func() {
+		if large == nil {
+			h.smallUploadBufPool.Put(small)
+		} else {
+			h.uploadBufPool.Put(large)
+		}
+	}()
+	done := r.Context().Done()
 	var nextDeadlineRefresh time.Time
 	for {
 		select {
-		case <-readCtx.Done():
+		case <-done:
 			return totalBytes, false
 		default:
 		}
@@ -46,10 +53,15 @@ func (h *SpeedTestHandler) readUploadBody(
 			_ = refreshReadDeadline(controller, deadline)
 			nextDeadlineRefresh = now.Add(speedtestDeadlineRefreshPeriod)
 		}
-		n, err := body.Read(buf)
+		n, err := r.Body.Read(buf)
 		totalBytes += int64(n)
 		if err != nil {
 			return totalBytes, !errors.Is(err, io.EOF)
+		}
+		if large == nil && n == len(buf) && (r.ContentLength < 0 || r.ContentLength-totalBytes > int64(n)) {
+			h.smallUploadBufPool.Put(small)
+			large = h.uploadBufPool.Get().(*[uploadReadBufferSize]byte)
+			buf = large[:]
 		}
 	}
 }

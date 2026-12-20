@@ -51,6 +51,24 @@ func TestNewConfiguresSQLitePragmasAcrossPool(t *testing.T) {
 	}
 }
 
+func TestCleanupKeepsResultsBelowAndAtCapacity(t *testing.T) {
+	s, err := New(filepath.Join(t.TempDir(), "cleanup.db"), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	for count := 1; count <= s.maxResults; count++ {
+		if _, err := s.Save(t.Context(), Result{}); err != nil {
+			t.Fatal(err)
+		}
+		s.cleanup()
+		var got int
+		if err := s.db.QueryRow("SELECT count(*) FROM results").Scan(&got); err != nil || got != count {
+			t.Fatalf("retained %d of %d results: %v", got, count, err)
+		}
+	}
+}
+
 func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 	store, err := New(filepath.Join(t.TempDir(), "context.db"), 10)
 	if err != nil {

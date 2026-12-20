@@ -172,6 +172,37 @@ func TestStaticAssetHandlerSkipsFontGzip(t *testing.T) {
 	}
 }
 
+func TestGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
+	h := newStaticAllowlistHandler(nil).(*staticAssetHandler)
+	ready := serveStaticRequest(h, http.MethodGet, "/base.css", "gzip", "")
+	reader, writer := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.gzipAsset(reader, "openbyte.js", 1, time.Time{})
+		done <- err
+	}()
+	defer func() {
+		writer.Close()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	// The first byte is consumed, but compression still waits for EOF.
+	if _, err := writer.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	hit := make(chan *httptest.ResponseRecorder, 1)
+	go func() { hit <- serveStaticRequest(h, http.MethodGet, "/base.css", "gzip", "") }()
+	select {
+	case rec := <-hit:
+		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), ready.Body.Bytes()) {
+			t.Fatal("cached CSS changed while another asset was loading")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a cached stylesheet waited for an unrelated script")
+	}
+}
+
 func TestStaticAssetHandlerRefreshesWebRootGzip(t *testing.T) {
 	t.Parallel()
 	webRoot := t.TempDir()
@@ -211,8 +242,6 @@ func TestStaticAssetHandlerRefreshesWebRootGzip(t *testing.T) {
 		t.Fatal("resized WEB_ROOT response was not recompressed")
 	}
 
-	h.gzipMu.Lock()
-	defer h.gzipMu.Unlock()
 	if got := len(h.gzipCache); got != 1 {
 		t.Fatalf("gzip cache entries = %d, want one current version", got)
 	}

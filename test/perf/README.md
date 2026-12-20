@@ -52,11 +52,23 @@ unset. Each run uses a fresh Chromium context and two navigations. It reports
 elapsed time until GO is enabled, same-origin transfer bytes and cache hits.
 Chromium emulates 45 ms latency, 16 Mbps download and 8 Mbps upload by default.
 The upload blob probe uses the production payload builder and reports
-`prepareMs` separately from transfer speed after a 1 MiB probe.
+`prepareMs` separately from transfer speed after building a 1 MiB source.
 
 ```bash
 # Start the embedded server in a separate terminal with make run.
 MODE=page-load RUNS=5 LATENCY_MS=45 scripts/perf/browser_throughput.mjs
+```
+
+To measure upload startup, run the production upload module in a throttled
+Chromium page. Each run reports the first positive progress callback, bytes
+acknowledged, ramp time, selected streams, total time and measured Mbps.
+This isolates the upload logic from worker startup and UI rendering.
+The default is one stream. Increase `MAX_STREAMS` to exercise adaptive
+selection under the same bandwidth and latency limits.
+
+```bash
+MODE=upload-start UPLOAD_KBPS=128 LATENCY_MS=20 RUNS=3 scripts/perf/browser_throughput.mjs
+MODE=upload-start UPLOAD_KBPS=1000000 LATENCY_MS=100 MAX_STREAMS=6 RUNS=3 scripts/perf/browser_throughput.mjs
 ```
 
 ```bash

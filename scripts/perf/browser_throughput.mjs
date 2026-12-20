@@ -114,13 +114,58 @@ async function compareVisits(browser) {
   }
 }
 
+// Run the production upload module in the throttled page target. Chromium
+// applies this CDP bandwidth limit to the page, not a separate worker target.
+async function measureUploadStart(page) {
+  const uploadKbps = positiveInt(process.env.UPLOAD_KBPS, 1000);
+  const latency = positiveInt(process.env.LATENCY_MS, 20);
+  const url = new URL(baseURL);
+  url.searchParams.set("maxStreams", positiveInt(process.env.MAX_STREAMS, 1));
+  await page.goto(url.href);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Network.enable");
+  await session.send("Network.emulateNetworkConditions", {
+    offline: false, latency, downloadThroughput: 2_000_000, uploadThroughput: uploadKbps * 125,
+  });
+  for (let run = 1; run <= runs; run++) {
+    const sample = await page.evaluate(async (idleLatencyMs) => {
+      const base = document.scripts[0].src;
+      const { runUploadTest } = await import(new URL("speedtest-http-upload.js", base));
+      const { resolveAdaptiveConfig } = await import(new URL("speedtest-adaptive.js", base));
+      const config = {
+        ...resolveAdaptiveConfig(), idleLatencyMs,
+        nextHopProtocol: performance.getEntriesByType("navigation")[0].nextHopProtocol,
+      };
+      let firstProgressMs, firstBytes, rampMs, streams;
+      const start = performance.now();
+      const uploadMbps = await runUploadTest((bytes) => {
+        if (firstProgressMs == null && bytes > 0) {
+          firstProgressMs = performance.now() - start;
+          firstBytes = bytes;
+        }
+      }, new AbortController().signal, {
+        config,
+        onMeasureStart: (selected) => {
+          rampMs = performance.now() - start;
+          streams = selected;
+        },
+      });
+      if (!firstBytes || !Number.isFinite(uploadMbps) || uploadMbps <= 0) {
+        throw new Error("No usable upload measurement");
+      }
+      return { firstProgressMs, firstBytes, rampMs, streams, totalMs: performance.now() - start, uploadMbps };
+    }, latency);
+    console.log(JSON.stringify({ mode, run, uploadKbps, latency, ...sample }));
+  }
+}
+
 async function runUploadBlobProbe(page, blobMB, streams) {
   return page.evaluate(
     async ({ blobMB, streams, duration }) => {
       const size = blobMB * 1024 * 1024;
       const { createUploadPayloadBuilder } = await import(new URL("speedtest-http-upload.js", document.scripts[0].src));
       const build = createUploadPayloadBuilder();
-      // The first ramp window has already built a 1 MiB probe in a real test.
+      // Start from the source a fast link builds during its first ramp.
       build(1024 * 1024);
       const prepareStart = performance.now();
       const blob = build(size);
@@ -301,6 +346,8 @@ try {
     await compareTLS(context);
   } else if (mode === "page-load") {
     await compareVisits(browser);
+  } else if (mode === "upload-start") {
+    await measureUploadStart(await context.newPage());
   } else if (mode === "ui") {
     const page = await context.newPage();
     const rows = [];

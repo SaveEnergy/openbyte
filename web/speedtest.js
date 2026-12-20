@@ -112,6 +112,7 @@ function runWorkerSpeedTest(direction, onProgress, signal, callbacks) {
   const config = {
     ...resolveAdaptiveConfig(),
     nextHopProtocol: getNextHopProtocol(),
+    idleLatencyMs: state.latencyResult,
   };
 
   return new Promise((resolve, reject) => {

@@ -2,30 +2,69 @@ import { expect, spyOn, test } from "bun:test";
 import { createUploadPayloadBuilder, runUploadTest } from "../../../web/speedtest-http-upload.js";
 import { resolveAdaptiveConfig } from "../../../web/speedtest-adaptive.js";
 
-// A single serialized link with a fixed 20 ms response delay. Advance the
+// A single serialized link with a fixed response delay. Advance the
 // clock by the size of the real Blob, including any overshoot past a window.
-async function simulateUpload(rampMbps, measureMbps) {
+async function simulateUpload(rampMbps, measureMbps, rttMs = 20, idleLatencyMs = rttMs) {
   let now = 1;
   let measuring = false;
+  let firstProgressMs;
+  const rampSizes = [];
   const sizes = [];
   const clock = spyOn(performance, "now").mockImplementation(() => now);
   const post = spyOn(globalThis, "fetch").mockImplementation(async (_, { body }) => {
     const rate = measuring ? measureMbps : rampMbps;
-    if (measuring) sizes.push(body.size);
-    now += 20 + body.size * 8 / rate / 1000;
+    (measuring ? sizes : rampSizes).push(body.size);
+    now += rttMs + body.size * 8 / rate / 1000;
     return Response.json({ bytes: body.size });
   });
   try {
-    const mbps = await runUploadTest(() => {}, new AbortController().signal, {
-      config: { ...resolveAdaptiveConfig(), nextHopProtocol: "h2", maxStreams: 1 },
+    const progress = (bytes) => {
+      if (bytes > 0) firstProgressMs ??= now - 1;
+    };
+    const mbps = await runUploadTest(progress, new AbortController().signal, {
+      config: { ...resolveAdaptiveConfig(), nextHopProtocol: "h2", maxStreams: 1, idleLatencyMs },
       onMeasureStart: () => { measuring = true; },
     });
-    return { mbps, sizes };
+    return { mbps, sizes, rampSizes, firstProgressMs };
   } finally {
     post.mockRestore();
     clock.mockRestore();
   }
 }
+
+test("the first sample arrives within the ramp even at 128 kbps", async () => {
+  const { firstProgressMs, rampSizes, mbps, sizes } = await simulateUpload(0.128, 0.128);
+  expect(firstProgressMs).toBeLessThan(300);
+  expect(rampSizes[0]).toBe(4 * 1024);
+  expect(sizes.length).toBeGreaterThan(4);
+  expect(mbps).toBeGreaterThan(0.11);
+  expect(mbps).toBeLessThanOrEqual(0.128);
+});
+
+test("a probe that outlasts the ramp still leads to measurable slow uploads", async () => {
+  const { firstProgressMs, mbps, sizes } = await simulateUpload(0.032, 0.032);
+  expect(firstProgressMs).toBeGreaterThan(1000);
+  expect(sizes.length).toBeGreaterThan(4);
+  expect(mbps).toBeGreaterThan(0.028);
+  expect(mbps).toBeLessThanOrEqual(0.032);
+});
+
+test("high latency sizes the body without removing RTT from the result", async () => {
+  const { rampSizes, sizes, mbps } = await simulateUpload(1000, 1000, 150);
+  expect(rampSizes.slice(0, 3)).toEqual([4096, 65536, 1024 * 1024]);
+  expect(Math.max(...rampSizes)).toBe(1024 * 1024);
+  expect(sizes[0]).toBeGreaterThan(16 * 1024 * 1024);
+  const bodyMs = sizes[0] * 8 / 1_000_000;
+  expect(mbps).toBeCloseTo((1000 * bodyMs) / (bodyMs + 150), 5);
+});
+
+test("a stale high latency estimate cannot keep inflating upload bodies", async () => {
+  const { rampSizes, sizes, mbps } = await simulateUpload(1, 1, 20, 1000);
+  expect(Math.max(...rampSizes)).toBeLessThanOrEqual(64 * 1024);
+  expect(sizes.length).toBeGreaterThan(4);
+  expect(mbps).toBeGreaterThan(0.9);
+  expect(mbps).toBeLessThanOrEqual(1);
+});
 
 test("a slow ramp sizes the payload but never supplies the reported upload rate", async () => {
   for (const ramp of [5, 10, 20]) {

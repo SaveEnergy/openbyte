@@ -53,7 +53,7 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	closeTimer := time.AfterFunc(time.Until(deadline), func() { _ = r.Body.Close() })
 	defer closeTimer.Stop()
 
-	totalBytes, readFailed := h.readUploadBody(readCtx, r.Body, controller, deadline)
+	totalBytes, readFailed := h.readUploadBody(r, controller, deadline)
 	if readFailed {
 		httpbody.Abort(w, r)
 		respondSpeedtestError(w, "upload failed", http.StatusInternalServerError)

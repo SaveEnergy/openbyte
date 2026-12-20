@@ -22,15 +22,16 @@ func (s *Store) cleanup() {
 		s.logCleanupCount("results cleanup: removed expired", "count", res)
 	}
 
-	// Trim to max count, keeping newest
+	// Count and trim in the same SQLite snapshot. Walk the oldest rows
+	// only when over capacity, skipping the whole ordering step otherwise.
 	if s.maxResults > 0 {
 		res, err = s.execWrite(
 			ctx, time.Now().Add(busyRetryBudget),
 			`DELETE FROM results
 			WHERE id IN (
 				SELECT id FROM results
-				ORDER BY created_at DESC, id DESC
-				LIMIT -1 OFFSET ?
+				ORDER BY created_at, id
+				LIMIT max(0, (SELECT count(*) FROM results) - ?)
 			)`, s.maxResults)
 		if err != nil {
 			slog.Warn("results cleanup (count) failed", "error", err)

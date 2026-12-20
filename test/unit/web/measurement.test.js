@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { runDownloadTest } from "../../../web/speedtest-http-download.js";
 import {
   resolveAdaptiveConfig,
   runAdaptiveHTTPTest,
@@ -50,6 +51,31 @@ test("cancelling after a valid ramp sample prevents the measurement", async () =
   }, controller.signal);
   await expect(result).rejects.toMatchObject({ name: "AbortError" });
   expect(windows).toEqual([1]);
+});
+
+test("the download deadline aborts a body stalled after headers", async () => {
+  const parent = new AbortController();
+  let reading;
+  const request = spyOn(globalThis, "fetch").mockImplementation(async (_, { signal }) => {
+    const body = new ReadableStream({
+      pull(controller) {
+        reading = signal;
+        signal.addEventListener("abort", () => controller.error(signal.reason));
+      },
+    });
+    return new Response(body);
+  });
+  try {
+    const run = runDownloadTest(() => {}, parent.signal, {
+      config: { ...resolveAdaptiveConfig(), nextHopProtocol: "h2", rampDuration: 0.05 },
+    });
+    await expect(run).rejects.toMatchObject({ code: "download.network" });
+    expect(reading.aborted).toBe(true);
+    expect(parent.signal.aborted).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    request.mockRestore();
+  }
 });
 
 test("the download window excludes warm-up bytes while retaining live progress", () => {
