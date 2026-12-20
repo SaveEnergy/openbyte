@@ -29,8 +29,10 @@ func TestSpeedTestDownloadWritesData(t *testing.T) {
 	if got := rec.Header().Get(speedtestContentTypeKey); got != octetStreamType {
 		t.Fatalf("content-type = %q, want %q", got, octetStreamType)
 	}
-	if rec.Header().Get(speedtestCacheControlKey) == "" {
-		t.Fatal("cache-control header missing")
+	// Appending to one header must leave the neighboring policy intact.
+	rec.Header().Add(speedtestContentTypeKey, "extra")
+	if got := rec.Header().Get(speedtestCacheControlKey); got != noStoreHeader {
+		t.Fatalf("cache-control = %q, want %q", got, noStoreHeader)
 	}
 	if rec.Body.Len() == 0 {
 		t.Fatal("expected non-zero download body")

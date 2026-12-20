@@ -25,8 +25,10 @@ func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set(headerContentType, contentTypeOctetStream)
-	w.Header().Set(headerCacheControl, valueNoStore)
+	values := [...][1]string{{contentTypeOctetStream}, {valueNoStore}}
+	headers := w.Header()
+	headers[headerContentType] = values[0][:]
+	headers[headerCacheControl] = values[1][:]
 
 	streamDownload(w, r, h.randomData, chunkSize, duration)
 }

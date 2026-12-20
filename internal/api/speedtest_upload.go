@@ -93,6 +93,6 @@ func (buf *uploadBuffer) writeUploadResponse(w http.ResponseWriter, controller *
 	payload = append(payload, `,"throughput_mbps":`...)
 	payload = jsontext.AppendFloat(payload, throughputMbps, 64)
 	payload = append(payload, '}')
-	w.Header().Set(headerContentType, contentTypeJSON)
+	setJSONContentType(w.Header())
 	writeJSONBody(w, payload[:len(payload):len(payload)], http.StatusOK)
 }

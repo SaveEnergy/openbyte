@@ -19,8 +19,12 @@ func respondJSON(w http.ResponseWriter, data any, statusCode int) {
 		statusCode = http.StatusInternalServerError
 		payload = []byte(`{"error":"internal error"}`)
 	}
-	w.Header().Set(headerContentType, contentTypeJSON)
+	setJSONContentType(w.Header())
 	writeJSONBody(w, payload, statusCode)
+}
+
+func setJSONContentType(h http.Header) {
+	h[headerContentType] = []string{contentTypeJSON}
 }
 
 func writeJSONBody(w http.ResponseWriter, payload []byte, statusCode int) {

@@ -173,7 +173,7 @@ func (r *Router) pingJSON(req *http.Request) []byte {
 }
 
 func (r *Router) HealthCheck(w http.ResponseWriter, req *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	setJSONContentType(w.Header())
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write([]byte(`{"status":"ok"}`)); err != nil {
 		slog.Warn("health: write response", "error", err)

@@ -11,23 +11,22 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"connect-src 'self' https: http:"
 
 func SecurityHeadersMiddleware(next http.Handler) http.Handler {
-	// Use canonical header names so each request can assign them directly.
-	headers := [...]struct{ name, value string }{
-		{"X-Content-Type-Options", "nosniff"},
-		{"X-Frame-Options", "DENY"},
-		{"Referrer-Policy", "strict-origin-when-cross-origin"},
-		{"Strict-Transport-Security", "max-age=31536000; includeSubDomains"},
-		{"Content-Security-Policy", contentSecurityPolicy},
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// One array per response. Cap each slice at one element so Header.Add
-		// cannot overwrite a neighboring header.
-		h := w.Header()
-		var values [len(headers)]string
-		for i, header := range headers {
-			values[i] = header.value
-			h[header.name] = values[i : i+1 : i+1]
+		// Allocate the values together for this response. Each inner array
+		// limits its slice to one value so Header.Add cannot affect a neighbor.
+		values := [...][1]string{
+			{"nosniff"},
+			{"DENY"},
+			{"strict-origin-when-cross-origin"},
+			{"max-age=31536000; includeSubDomains"},
+			{contentSecurityPolicy},
 		}
+		h := w.Header()
+		h["X-Content-Type-Options"] = values[0][:]
+		h["X-Frame-Options"] = values[1][:]
+		h["Referrer-Policy"] = values[2][:]
+		h["Strict-Transport-Security"] = values[3][:]
+		h["Content-Security-Policy"] = values[4][:]
 		next.ServeHTTP(w, r)
 	})
 }
