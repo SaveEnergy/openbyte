@@ -36,7 +36,7 @@ func BenchmarkStaticCachedGzipSmallAsset(b *testing.B) {
 // BenchmarkEmbeddedAsset measures the warm production path. Reuse the
 // request and response buffer so the harness doesn't allocate the payload.
 func BenchmarkEmbeddedAsset(b *testing.B) {
-	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
+	h := newStaticAllowlistHandler(nil)
 	url := embeddedRelease.url
 	for _, asset := range []struct{ name, path string }{
 		{"home", "/"},
@@ -58,5 +58,32 @@ func BenchmarkEmbeddedAsset(b *testing.B) {
 				h.ServeHTTP(&w, req)
 			}
 		})
+	}
+}
+
+// A repeat visit still fetches the HTML, live theme and metadata ping.
+// Run all three through the full middleware stack with warm server caches.
+func BenchmarkReturningVisit(b *testing.B) {
+	h := NewRouter(nil, nil).SetupRoutes()
+	var requests []*http.Request
+	var w benchJSONWriter
+	for _, path := range []string{"/", brandingCSSPath, "/api/v1/ping?meta=1"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
+		requests = append(requests, req)
+		clear(w.hdr)
+		w.buf.Reset()
+		h.ServeHTTP(&w, req)
+		if w.buf.Len() == 0 || w.hdr.Get(headerCacheControl) != valueNoStore {
+			b.Fatalf("expected a fresh response for %s", path)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, req := range requests {
+			clear(w.hdr)
+			w.buf.Reset()
+			h.ServeHTTP(&w, req)
+		}
 	}
 }

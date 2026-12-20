@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -14,19 +13,15 @@ import (
 )
 
 type themeSnapshot struct {
-	theme      results.Theme
-	logos      *themeLogos
-	css        []byte
-	preload    string
-	compressed func() ([]byte, error)
+	theme   results.Theme
+	logos   *themeLogos
+	css     cachedContent
+	preload string
 }
 
 func newThemeSnapshot(theme results.Theme, logos *themeLogos, css []byte) *themeSnapshot {
 	return &themeSnapshot{
-		theme: theme, logos: logos, css: css,
-		compressed: sync.OnceValues(func() ([]byte, error) {
-			return gzipContent(bytes.NewReader(css))
-		}),
+		theme: theme, logos: logos, css: newCachedContent(css, len(css) > 1024),
 	}
 }
 

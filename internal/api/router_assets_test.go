@@ -98,7 +98,7 @@ func TestEmbeddedCSSURLs(t *testing.T) {
 }
 
 func TestEmbeddedStylesheet(t *testing.T) {
-	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
+	h := newStaticAllowlistHandler(nil)
 	path := embeddedRelease.url("site.css")
 	rec := serveStaticRequest(h, "GET", path, "gzip", "")
 	if !strings.Contains(rec.Header().Get(headerCacheControl), "immutable") {
@@ -132,7 +132,7 @@ func TestEmbeddedStylesheet(t *testing.T) {
 }
 
 func TestEmbeddedAssetRelease(t *testing.T) {
-	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
+	h := newStaticAllowlistHandler(nil)
 	url := embeddedRelease.url
 	for page, script := range map[string]string{
 		"/": "openbyte.js", "/results.html": "results.js", "/privacy": "preferences.js",

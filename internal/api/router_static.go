@@ -20,11 +20,64 @@ type staticGzipAsset struct {
 	data    []byte
 }
 
+// Cache the decimal length with the bytes of each representation. A request
+// must use the length of the selected body, including on HEAD.
+type assetBody struct {
+	data    []byte
+	length  string
+	gzipped bool
+}
+
+func newAssetBody(data []byte) assetBody {
+	return assetBody{data: data, length: strconv.Itoa(len(data))}
+}
+
+// Each full response owns one array. Cap every slice so Header.Add
+// cannot overwrite a neighboring field.
+func (body assetBody) setHeaders(h http.Header, contentType, key, value string) {
+	var fields []string
+	if body.gzipped {
+		fields = []string{contentType, body.length, value, "gzip"}
+		h["Content-Encoding"] = fields[3:4:4]
+	} else {
+		fields = []string{contentType, body.length, value}
+	}
+	h[headerContentType] = fields[0:1:1]
+	h["Content-Length"] = fields[1:2:2]
+	h[key] = fields[2:3:3]
+}
+
+type cachedContent struct {
+	identity   assetBody
+	compressed func() (assetBody, error)
+}
+
+func newCachedContent(data []byte, compressible bool) cachedContent {
+	c := cachedContent{identity: newAssetBody(data)}
+	if compressible {
+		c.compressed = sync.OnceValues(func() (assetBody, error) {
+			z, err := gzipContent(bytes.NewReader(data))
+			body := newAssetBody(z)
+			body.gzipped = true
+			return body, err
+		})
+	}
+	return c
+}
+
+func (c cachedContent) selectBody(w http.ResponseWriter, r *http.Request) assetBody {
+	if c.compressed != nil && wantsGzip(w, r) {
+		if body, err := c.compressed(); err == nil {
+			return body
+		}
+	}
+	return c.identity
+}
+
 type embeddedAsset struct {
-	data        []byte
+	content     cachedContent
 	revision    string
 	contentType string
-	compressed  func() ([]byte, error)
 }
 
 type staticAssetHandler struct {
@@ -42,17 +95,11 @@ func newStaticAllowlistHandler(webFS http.FileSystem) http.Handler {
 	}
 	assets := make(map[string]embeddedAsset, len(embeddedRelease.files))
 	for name, data := range embeddedRelease.files {
-		asset := embeddedAsset{
-			data:        data,
+		assets[name] = embeddedAsset{
+			content:     newCachedContent(data, compressibleAsset(name)),
 			revision:    embeddedRelease.revisions[name],
 			contentType: mime.TypeByExtension(path.Ext(name)),
 		}
-		if compressibleAsset(name) {
-			asset.compressed = sync.OnceValues(func() ([]byte, error) {
-				return gzipContent(bytes.NewReader(data))
-			})
-		}
-		assets[name] = asset
 	}
 	return &staticAssetHandler{embedded: assets}
 }
@@ -62,7 +109,17 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	name := path.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+	name := staticPageName(path.Clean(strings.TrimPrefix(r.URL.Path, "/")))
+	cacheName := name
+	if strings.HasPrefix(name, "..") || strings.HasPrefix(name, "/") {
+		// Rooted and relative cleaning differ for paths that escape the
+		// asset root. Preserve the URL's cache policy even on a 404, but
+		// never use the rooted path to grant access to a file.
+		cacheName = staticPageName(strings.TrimPrefix(path.Clean(r.URL.Path), "/"))
+	}
+	if strings.HasSuffix(cacheName, ".html") {
+		w.Header()[headerCacheControl] = []string{valueNoStore}
+	}
 	if rest, ok := strings.CutPrefix(name, "assets/"); ok {
 		revision, file, found := strings.Cut(rest, "/")
 		// Only public embedded files have a revision. WEB_ROOT has no entries.
@@ -72,11 +129,11 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if revision == asset.revision {
-			w.Header().Set(headerCacheControl, "public, max-age=31536000, immutable")
+			w.Header()[headerCacheControl] = []string{"public, max-age=31536000, immutable"}
 		} else if validRevision(revision) {
 			// A tab opened before a rollout may still need a worker or a
 			// dynamic import. Never cache new bytes under the old revision.
-			w.Header().Set(headerCacheControl, valueNoStore)
+			w.Header()[headerCacheControl] = []string{valueNoStore}
 		} else {
 			http.NotFound(w, r)
 			return
@@ -84,19 +141,13 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		asset.serve(w, r, file)
 		return
 	}
-	if name == "." || name == "/" {
-		name = "index.html"
-	}
-	if staticCleanHTMLPaths[name] {
-		name += ".html"
-	}
 	if strings.Contains(name, "..") || !isAllowedStaticAsset(name) {
 		http.NotFound(w, r)
 		return
 	}
 	if h.embedded != nil {
 		if strings.HasPrefix(name, "themes/") {
-			w.Header().Set(headerCacheControl, "public, max-age=86400")
+			w.Header()[headerCacheControl] = []string{"public, max-age=86400"}
 		}
 		h.embedded[name].serve(w, r, name)
 		return
@@ -131,43 +182,26 @@ func compressibleAsset(name string) bool {
 }
 
 func wantsGzip(w http.ResponseWriter, r *http.Request) bool {
-	w.Header().Add("Vary", "Accept-Encoding")
-	return r.Header.Get("Range") == "" && acceptsGzip(strings.Join(r.Header.Values("Accept-Encoding"), ","))
+	h := w.Header()
+	h["Vary"] = append(h["Vary"], "Accept-Encoding")
+	return r.Header.Get("Range") == "" && acceptsGzip(strings.Join(r.Header["Accept-Encoding"], ","))
 }
 
 func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name string) {
-	data := asset.data
-	gzipped := false
-	if asset.compressed != nil && wantsGzip(w, r) {
-		if compressed, err := asset.compressed(); err == nil {
-			data = compressed
-			gzipped = true
-		}
-	}
+	body := asset.content.selectBody(w, r)
 	// Keep net/http's precondition, range and content sniffing semantics.
 	// Ordinary full responses can skip ServeContent's temporary copy buffer.
 	if asset.contentType == "" || hasRangeOrCondition(r.Header) {
-		if gzipped {
+		if body.gzipped {
 			w = &staticGzipResponseWriter{w}
 		}
-		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body.data))
 		return
 	}
-	// Full responses always return 200. Only ServeContent needs a wrapper
-	// to defer Content-Encoding until the response status is known.
-	h := w.Header()
-	if gzipped {
-		h["Content-Encoding"] = []string{"gzip"}
-	}
-	// Allocate the values together and cap each slice so Header.Add cannot
-	// overwrite a neighboring field.
-	fields := [...]string{asset.contentType, "bytes", strconv.Itoa(len(data))}
-	h[headerContentType] = fields[0:1:1]
-	h["Accept-Ranges"] = fields[1:2:2]
-	h["Content-Length"] = fields[2:3:3]
+	body.setHeaders(w.Header(), asset.contentType, "Accept-Ranges", "bytes")
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
-		_, _ = w.Write(data)
+		_, _ = w.Write(body.data)
 	}
 }
 
@@ -247,6 +281,11 @@ func gzipContent(f io.Reader) ([]byte, error) {
 }
 
 func acceptsGzip(header string) bool {
+	// Browsers typically list gzip first without weights. A later q=0
+	// can override it, so leave all parameterized lists to the parser.
+	if header == "gzip" || (strings.HasPrefix(header, "gzip,") && !strings.Contains(header, ";")) {
+		return true
+	}
 	gzipQuality, gzipFound := encodingQuality(header, "gzip")
 	if gzipFound {
 		return gzipQuality > 0
@@ -281,35 +320,18 @@ func encodingQuality(header, wanted string) (float64, bool) {
 	return quality, found
 }
 
+func staticPageName(name string) string {
+	switch name {
+	case "", ".", "/":
+		return "index.html"
+	case "privacy", "results":
+		return name + ".html"
+	default:
+		return name
+	}
+}
+
 func isAllowedStaticAsset(name string) bool {
 	_, ok := embeddedRelease.files[name]
 	return ok
-}
-
-// Extension-less aliases for embedded HTML pages ("/privacy" -> privacy.html).
-var staticCleanHTMLPaths = map[string]bool{
-	"results": true,
-	"privacy": true,
-}
-
-func staticPathIsRootOrHTML(requestPath string) bool {
-	cleanPath := path.Clean(requestPath)
-	if cleanPath == "/" {
-		return true
-	}
-	if staticCleanHTMLPaths[strings.TrimPrefix(cleanPath, "/")] {
-		return true
-	}
-	return strings.HasSuffix(cleanPath, ".html")
-}
-
-func staticCacheMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			if staticPathIsRootOrHTML(r.URL.Path) {
-				w.Header().Set(headerCacheControl, valueNoStore)
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
 }

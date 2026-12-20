@@ -55,7 +55,7 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 
 func (r *Router) SetupRoutes() http.Handler {
 	mux := http.NewServeMux()
-	staticHandler := staticCacheMiddleware(newStaticAllowlistHandler(r.webFS))
+	staticHandler := newStaticAllowlistHandler(r.webFS)
 
 	if r.resultsHandler != nil {
 		mux.HandleFunc("POST "+apiV1Prefix+"/results", r.applyRateLimit(r.resultsHandler.save))

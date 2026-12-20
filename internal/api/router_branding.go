@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/saveenergy/openbyte/internal/config"
@@ -75,17 +74,7 @@ func writeCSSVariable(css *strings.Builder, indent, name, value string) {
 }
 
 func (r *Router) serveBrandingCSS(w http.ResponseWriter, req *http.Request) {
-	snapshot := r.themes.active.Load()
-	css := snapshot.css
-	if len(css) > 1024 {
-		w.Header().Add("Vary", "Accept-Encoding")
-		if req.Header.Get("Range") == "" && acceptsGzip(strings.Join(req.Header.Values("Accept-Encoding"), ",")) {
-			if data, err := snapshot.compressed(); err == nil {
-				css = data
-				w.Header().Set("Content-Encoding", "gzip")
-			}
-		}
-	}
+	css := r.themes.active.Load().css.selectBody(w, req)
 	writeBrandingAsset(w, req, css, brandingCSSContentType)
 }
 
@@ -100,23 +89,21 @@ func (r *Router) serveBrandLogo(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	writeBrandingAsset(w, req, logo.Data, logo.ContentType)
+	writeBrandingAsset(w, req, newAssetBody(logo.Data), logo.ContentType)
 }
 
 func writeBrandingAsset(
 	w http.ResponseWriter,
 	req *http.Request,
-	data []byte,
+	body assetBody,
 	contentType string,
 ) {
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set(headerCacheControl, valueNoStore)
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	body.setHeaders(w.Header(), contentType, headerCacheControl, valueNoStore)
 	w.WriteHeader(http.StatusOK)
-	if req.Method == http.MethodHead || len(data) == 0 {
+	if req.Method == http.MethodHead || len(body.data) == 0 {
 		return
 	}
-	if _, err := w.Write(data); err != nil {
+	if _, err := w.Write(body.data); err != nil {
 		slog.Warn("branding: write asset", "path", req.URL.Path, "error", err)
 	}
 }

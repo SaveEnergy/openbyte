@@ -25,6 +25,10 @@ func TestAcceptsGzip(t *testing.T) {
 		want   bool
 	}{
 		{header: "gzip", want: true},
+		{header: "gzip, deflate, br, zstd", want: true},
+		{header: "gzip, deflate, gzip;q=0", want: false},
+		{header: "gzip, *;q=0", want: true},
+		{header: "gzip2, br", want: false},
 		{header: "br, GZip", want: true},
 		{header: "gzip; q=0.5", want: true},
 		{header: "br, *;q=0.2", want: true},
@@ -203,6 +207,44 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 					got.Code, got.Header(), got.Body.Len(), want.Code, want.Header(), want.Body.Len())
 			}
 		}
+	}
+}
+
+func TestCachedAssetHeaders(t *testing.T) {
+	h := NewRouter(nil, nil).SetupRoutes()
+	for _, path := range []string{"/", brandingCSSPath} {
+		t.Run(path, func(t *testing.T) {
+			get := serveStaticRequest(h, "GET", path, "gzip, deflate, br, zstd", "")
+			length := strconv.Itoa(get.Body.Len())
+			fields := get.Header()
+			if fields.Get("Content-Encoding") != "gzip" || fields.Get("Content-Length") != length {
+				t.Fatalf("incorrect compressed response: %v", fields)
+			}
+			// A middleware can append to a field or change a value in place.
+			fields.Add(headerContentType, "extra")
+			if fields.Get("Content-Length") != length {
+				t.Fatal("appending to Content-Type corrupted Content-Length")
+			}
+			fields.Values("Content-Length")[0] = "0"
+			head := serveStaticRequest(h, "HEAD", path, "gzip", "")
+			if head.Header().Get("Content-Length") != length || head.Body.Len() != 0 {
+				t.Fatalf("HEAD did not retain the compressed length: %v", head.Header())
+			}
+
+			req := httptest.NewRequest("GET", path, nil)
+			req.Header.Add("Accept-Encoding", "gzip, deflate")
+			req.Header.Add("Accept-Encoding", "gzip;q=0")
+			rec := httptest.NewRecorder()
+			rec.Header().Set("Vary", "Origin")
+			h.ServeHTTP(rec, req)
+			if got := rec.Header().Values("Vary"); !reflect.DeepEqual(got, []string{"Origin", "Accept-Encoding"}) {
+				t.Fatalf("Vary = %v", got)
+			}
+			if rec.Header().Get("Content-Encoding") != "" || rec.Header().Get("Content-Length") != strconv.Itoa(rec.Body.Len()) ||
+				!bytes.Equal(rec.Body.Bytes(), gunzipBody(t, get.Body.Bytes())) {
+				t.Fatal("explicit gzip refusal did not select the identity representation")
+			}
+		})
 	}
 }
 

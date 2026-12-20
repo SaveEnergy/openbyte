@@ -92,7 +92,10 @@ these references to the preloads even when esbuild removes the quotes.
 
 The server retains one immutable copy of the public assets (about 1 MiB
 in the current build). Each embedded text file gets a lazy gzip cache.
-Ordinary full responses write the selected bytes directly. Conditional
+The active theme stylesheet uses the same cache mechanism when it
+exceeds 1 KiB. Each representation keeps its own `Content-Length`.
+Full responses write the selected bytes directly
+and allocate header values together in request-local storage. Conditional
 and range requests still use `http.ServeContent`, as do development files
 that can change while the server is running.
 
@@ -135,6 +138,9 @@ Only requests for the same file wait for its compression to finish.
 `BenchmarkEmbeddedAsset` measures warm embedded responses using a reusable
 request and response buffer. It isolates handler time and allocations
 from network and TLS costs.
+`BenchmarkReturningVisit` runs the three requests that still reach the
+server after a browser caches the site assets. It measures the home page,
+`/branding.css` and the metadata ping together through the full router.
 `BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed
 database, including the wait for the last share ID. A standalone insert
 benchmark cannot show contention between writers.

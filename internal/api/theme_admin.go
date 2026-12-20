@@ -164,7 +164,7 @@ func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
 				themeError(w, errInvalidTheme.Error(), http.StatusBadRequest)
 				return
 			}
-			writeBrandingAsset(w, req, snapshot.css, brandingCSSContentType)
+			writeBrandingAsset(w, req, snapshot.css.identity, brandingCSSContentType)
 			return
 		}
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"path"
+	"strings"
 )
 
 // The Impressum (legal notice) is operator-specific content that openByte
@@ -38,6 +39,10 @@ func (r *Router) servePrivacy(w http.ResponseWriter, req *http.Request, fallback
 }
 
 func isPrivacyPath(requestPath string) bool {
+	// Cleaning can remove segments but cannot introduce a privacy segment.
+	if !strings.Contains(requestPath, privacyPath) {
+		return false
+	}
 	cleanPath := path.Clean(requestPath)
 	return cleanPath == privacyPath || cleanPath == privacyPath+".html"
 }
