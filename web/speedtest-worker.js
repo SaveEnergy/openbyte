@@ -1,6 +1,10 @@
 /** One-shot worker data plane for one browser HTTP speed-test direction. */
 
-import { TEST_CONFIG } from "./state.js";
+// Fetch the shared code and both directions in parallel when GO starts the
+// first worker. The second worker can reuse the versioned HTTP cache.
+import { createProgressReporter } from "./speedtest-http-shared.js";
+import { runDownloadTest } from "./speedtest-http-download.js";
+import { runUploadTest } from "./speedtest-http-upload.js";
 
 function post(type, payload = {}) {
   globalThis.postMessage({ type, ...payload });
@@ -13,36 +17,14 @@ function serializeError(error) {
   };
 }
 
-function createProgressReporter() {
-  let lastPost = 0;
-  let lastSeenBytes = 0;
-
-  return (bytes) => {
-    const now = performance.now();
-    const reset = bytes < lastSeenBytes;
-    lastSeenBytes = bytes;
-    if (reset || now - lastPost >= TEST_CONFIG.PROGRESS_TICK_MS) {
-      lastPost = now;
-      post("progress", { bytes });
-    }
-  };
-}
-
-async function loadDirection(direction) {
-  if (direction === "download") {
-    return (await import("./speedtest-http-download.js")).runDownloadTest;
-  }
-  if (direction === "upload") {
-    return (await import("./speedtest-http-upload.js")).runUploadTest;
-  }
-  throw new Error(`Unknown speed test direction: ${direction}`);
-}
-
 async function runSpeedTest({ direction, config }) {
   try {
-    const run = await loadDirection(direction);
+    if (direction !== "download" && direction !== "upload") {
+      throw new Error("Unknown speed test direction");
+    }
+    const run = direction === "download" ? runDownloadTest : runUploadTest;
     const mbps = await run(
-      createProgressReporter(),
+      createProgressReporter((bytes) => post("progress", { bytes })),
       new AbortController().signal,
       {
         config,

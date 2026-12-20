@@ -16,7 +16,7 @@ import (
 // Worker URLs and font URLs inherit the same prefix without a bundler.
 type assetRelease struct {
 	revision string
-	pages    map[string][]byte
+	files    map[string][]byte
 }
 
 var embeddedRelease = buildAssetRelease(web.Assets, slices.Sorted(maps.Keys(embeddedStaticAssets)))
@@ -50,33 +50,39 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 		return data
 	}
 	hash := sha256.New()
+	var imports []string
 	for _, name := range names {
 		if versionedAsset(name) {
-			digest := sha256.Sum256(read(name))
+			data := read(name)
+			digest := sha256.Sum256(data)
 			hash.Write([]byte(name))
 			hash.Write([]byte{0})
 			hash.Write(digest[:])
+			if path.Ext(name) == ".css" && name != "site.css" {
+				imports = append(imports, `@import "`+name+`";`, string(data))
+			}
 		}
 	}
-	release := assetRelease{revision: hex.EncodeToString(hash.Sum(nil)[:12]), pages: make(map[string][]byte)}
+	release := assetRelease{revision: hex.EncodeToString(hash.Sum(nil)[:12]), files: make(map[string][]byte)}
 	var links []string
 	for _, name := range names {
 		if !versionedAsset(name) {
 			continue
 		}
-		attr := `href="`
-		if path.Ext(name) == ".js" {
-			attr = `src="`
+		// Module preloads and script tags must resolve to the same URL.
+		url := "/assets/" + release.revision + "/" + name + `"`
+		for _, attr := range []string{`href="`, `src="`} {
+			links = append(links, attr+"/"+name+`"`, attr+url, attr+name+`"`, attr+url)
 		}
-		url := attr + "/assets/" + release.revision + "/" + name + `"`
-		links = append(links, attr+"/"+name+`"`, url, attr+name+`"`, url)
 	}
-	// Only the embedded HTML entry points are transformed. Dynamic branding,
-	// legal links, APIs, and WEB_ROOT content keep their original URLs.
+	// Only expand the flat, same-directory imports in the embedded stylesheet.
+	// Dynamic branding and WEB_ROOT files keep their normal request paths.
 	replace := strings.NewReplacer(links...)
 	for _, name := range names {
-		if path.Ext(name) == ".html" {
-			release.pages[name] = []byte(replace.Replace(string(read(name))))
+		if name == "site.css" {
+			release.files[name] = []byte(strings.NewReplacer(imports...).Replace(string(read(name))))
+		} else if path.Ext(name) == ".html" {
+			release.files[name] = []byte(replace.Replace(string(read(name))))
 		}
 	}
 	return release

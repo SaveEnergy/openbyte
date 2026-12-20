@@ -5,8 +5,10 @@ import {
   runAdaptiveHTTPTest,
 } from "../../../web/speedtest-adaptive.js";
 import {
+  applyHttpMeasureIntervalTick,
   applyHttpMeasureTick,
   createEarlyStopDetector,
+  createProgressReporter,
   createWarmUpDetector,
   measuredIntervalBytes,
 } from "../../../web/speedtest-http-shared.js";
@@ -83,10 +85,23 @@ test("the download window excludes warm-up bytes while retaining live progress",
   const detector = createWarmUpDetector(1000);
   const progress = [];
   for (const now of [1, 501, 601]) {
-    applyHttpMeasureTick(state, detector, 100, now, (n) => progress.push(n));
+    applyHttpMeasureTick(state, detector, 100, now, (n, time) => progress.push([n, time]));
   }
   expect(state).toEqual({ allBytes: 300, totalBytes: 100, measureStartTime: 501 });
-  expect(progress).toEqual([100, 200, 100]);
+  expect(progress).toEqual([[100, 1], [200, 501], [100, 601]]);
+});
+
+test("worker progress uses completion times and reports byte resets immediately", () => {
+  const progress = [];
+  const report = createProgressReporter((n) => progress.push(n));
+  const state = { totalBytes: 0, allBytes: 0, measureStartTime: 0 };
+  const detector = createWarmUpDetector(1000);
+  applyHttpMeasureIntervalTick(state, detector, 100, 0, 100, report);
+  applyHttpMeasureIntervalTick(state, detector, 100, 100, 150, report);
+  report(50, 151);
+  report(100, 250);
+  report(150, 251);
+  expect(progress).toEqual([100, 50, 150]);
 });
 
 test("only the part of an upload inside the measurement window counts", () => {

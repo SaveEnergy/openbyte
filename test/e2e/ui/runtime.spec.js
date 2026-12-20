@@ -33,6 +33,31 @@ test.describe("browser speed-test runtime", () => {
     expect(pingRequests).toBeGreaterThan(0);
   });
 
+  test("fast latency samples still contribute between display ticks", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    const sample = await page.evaluate(async () => {
+      const base = document.scripts[0].src;
+      const { state } = await import(new URL("state.js", base));
+      const { measureLatency } = await import(new URL("speedtest.js", base));
+      state.abortController = new AbortController();
+      let now = 0;
+      let pings = 0;
+      performance.now = () => now;
+      window.fetch = async () => {
+        now += ++pings % 2 ? 1 : 2;
+        return Response.json({ client_ip: "192.0.2.1" });
+      };
+      let renders = 0;
+      const observer = new MutationObserver((changes) => { renders += changes.length; });
+      observer.observe(document.getElementById("speedNumber"), { childList: true });
+      const result = await measureLatency(state.abortController.signal);
+      observer.disconnect();
+      return { pings, renders, ...result };
+    });
+    expect(sample).toEqual({ pings: 24, renders: 1, value: 2, jitter: 1 });
+  });
+
   test("adaptive ramp respects the HTTP/1 stream cap", async ({ page }) => {
     await page.goto("/");
 

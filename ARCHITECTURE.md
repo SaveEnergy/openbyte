@@ -32,8 +32,9 @@ Measurement pings return only the client IP.
   content revision. Relative imports, worker modules and fonts follow that
   revision. Only a matching revision receives a year of immutable caching.
   Earlier tabs can still fetch modules after a rollout with `no-store`.
-  HTML, branding and admin routes stay fresh. Development overrides use
-  unversioned paths.
+  At startup the server expands the flat imports in `web/site.css` into one
+  stylesheet. HTML, branding and admin routes stay fresh. Development
+  overrides use unversioned paths and native CSS imports.
 - The unlinked theme editor uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
   copy of the page. Visitors never load the editor. Published designs take

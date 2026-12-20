@@ -44,7 +44,19 @@ finishes preparing the measurement payload before the measurement timer starts.
 
 The embedded UI versions the JavaScript, CSS and font graph together so
 returning visitors can reuse these files without network revalidation.
-The HTML entry points, branding and ping are still fetched on each visit.
+The server expands the local imports in `web/site.css` once at startup.
+Keep imports in cascade order and in the same directory so relative font
+URLs resolve in both the embedded and `WEB_ROOT` builds. The HTML entry
+points, branding and ping are still fetched on each visit.
+
+The home page preloads the metadata ping and the modules needed for startup.
+For Nebelwald and Feldberg, the embedded page response also advertises
+the current background image in a `Link` header.
+The normal readiness check consumes that ping and controls GO. Transfer
+modules load together in the first worker only after the user starts a test.
+Latency sampling keeps all 24 probes and limits live display updates to
+one per 100 ms. Worker progress uses the chunk or POST completion timestamp.
+
 Use the [page-load harness](test/perf/README.md#single-endpoint-and-experimental-modes)
 against the embedded binary to compare first and repeat visits.
 

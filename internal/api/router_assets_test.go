@@ -12,7 +12,7 @@ import (
 
 func TestAssetReleaseTracksDependencies(t *testing.T) {
 	files := fstest.MapFS{
-		"index.html": {Data: []byte(`<script src="main.js"></script><link href="/site.css"><link href="/branding.css">`)},
+		"index.html": {Data: []byte(`<script src="main.js"></script><link rel="modulepreload" href="/dep.js"><link href="/site.css"><link href="/branding.css">`)},
 		"main.js":    {Data: []byte(`import "./dep.js"`)},
 		"dep.js":     {Data: []byte("first")},
 		"site.css":   {Data: []byte("body {}")},
@@ -26,12 +26,37 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 	}
 	for _, release := range []assetRelease{first, second} {
 		prefix := "/assets/" + release.revision + "/"
-		page := string(release.pages["index.html"])
-		for _, url := range []string{prefix + "main.js", prefix + "site.css", `href="/branding.css"`} {
+		page := string(release.files["index.html"])
+		for _, url := range []string{prefix + "main.js", prefix + "dep.js", prefix + "site.css", `href="/branding.css"`} {
 			if !strings.Contains(page, url) {
 				t.Fatalf("missing %q in %s", url, page)
 			}
 		}
+	}
+}
+
+func TestEmbeddedStylesheet(t *testing.T) {
+	h := newStaticAllowlistHandler(nil)
+	path := "/assets/" + embeddedRelease.revision + "/site.css"
+	rec := serveStaticRequest(h, "GET", path, "gzip", "")
+	css := gunzipBody(t, rec.Body.Bytes())
+	if bytes.Contains(css, []byte("@import")) {
+		t.Fatal("embedded styles still require a second round of requests")
+	}
+	for _, file := range []string{"base.css", "preferences.css", "speed.css", "speed-results.css", "results.css", "toast.css", "legal.css", "motion.css"} {
+		source, err := web.Assets.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		_, css, found = bytes.Cut(css, source)
+		if !found {
+			t.Fatalf("%s missing or out of cascade order", file)
+		}
+	}
+	dev := newStaticAllowlistHandler(http.FS(web.Assets))
+	if !strings.Contains(serveStaticRequest(dev, "GET", "/site.css", "", "").Body.String(), `@import "base.css";`) {
+		t.Fatal("development should serve the editable stylesheet imports")
 	}
 }
 
@@ -42,7 +67,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 		rec := serveStaticRequest(h, "GET", page, "gzip", "")
 		html := string(gunzipBody(t, rec.Body.Bytes()))
 		if rec.Header().Get(headerCacheControl) != valueNoStore || !strings.Contains(html, prefix+"branding.js") ||
-			!strings.Contains(html, prefix+"base.css") || !strings.Contains(html, prefix+"fonts/dm-sans-latin.woff2") ||
+			!strings.Contains(html, prefix+"site.css") || !strings.Contains(html, prefix+"fonts/dm-sans-latin.woff2") ||
 			!strings.Contains(html, `href="/branding.css"`) {
 			t.Fatalf("incorrect asset links or caching on %s", page)
 		}
@@ -79,7 +104,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 	}
 	dev := newStaticAllowlistHandler(http.FS(web.Assets))
 	rec := serveStaticRequest(dev, "GET", "/", "", "")
-	if strings.Contains(rec.Body.String(), prefix) || serveStaticRequest(dev, "GET", prefix+"base.css", "", "").Code != 404 {
+	if strings.Contains(rec.Body.String(), prefix) || serveStaticRequest(dev, "GET", prefix+"site.css", "", "").Code != 404 {
 		t.Fatal("WEB_ROOT must not use immutable links")
 	}
 }

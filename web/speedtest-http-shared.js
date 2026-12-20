@@ -5,6 +5,21 @@ import { createCodedError } from "./utils.js";
 
 export const HTTP_CHUNK_BYTES = 1024 * 1024;
 
+// The transfer loop already timestamps every read or acknowledged POST.
+// Report resets immediately, even when they fall between display ticks.
+export function createProgressReporter(report) {
+  let lastPost = 0;
+  let lastSeenBytes = 0;
+  return (bytes, now) => {
+    const reset = bytes < lastSeenBytes;
+    lastSeenBytes = bytes;
+    if (reset || now - lastPost >= TEST_CONFIG.PROGRESS_TICK_MS) {
+      lastPost = now;
+      report(bytes);
+    }
+  };
+}
+
 export function throwIfZeroBytes(streamState, totalBytes, direction) {
   if (totalBytes > 0) return;
   if (direction !== "download" && direction !== "upload") return;
@@ -48,7 +63,7 @@ export function applyHttpMeasureTick(
   const displayBytes = measuring
     ? metricsState.totalBytes
     : metricsState.allBytes;
-  onProgress(displayBytes);
+  onProgress(displayBytes, now);
 }
 
 export function measuredIntervalBytes(
@@ -119,7 +134,7 @@ export function applyHttpMeasureIntervalTick(
   const displayBytes = wasMeasuring
     ? metricsState.totalBytes
     : metricsState.allBytes;
-  onProgress(displayBytes);
+  onProgress(displayBytes, intervalEnd);
 }
 
 const EARLY_STOP_WINDOW_MS = 500;

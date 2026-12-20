@@ -19,29 +19,23 @@
     <meta property="og:image" content="/favicon.svg" />
     <meta name="theme-color" content="#0a0a0f" />
     <title>openByte</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link
-      rel="preload"
-      href="/fonts/dm-sans-latin.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
-    <link
-      rel="preload"
-      href="/fonts/jetbrains-mono-latin.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
-    <link rel="stylesheet" href="base.css" />
-    <link rel="stylesheet" href="preferences.css" />
-    <link rel="stylesheet" href="speed.css" />
-    <link rel="stylesheet" href="speed-results.css" />
-    <link rel="stylesheet" href="results.css" />
-    <link rel="stylesheet" href="toast.css" />
-    <link rel="stylesheet" href="motion.css" />
+    <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/branding.css" />
+    <link rel="preload" href="/api/v1/ping?meta=1" as="fetch" crossorigin />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="modulepreload" href="/theme.js" />
+    <link rel="modulepreload" href="/i18n.js" />
+    <link rel="modulepreload" href="/locale-en.js" />
+    <link rel="modulepreload" href="/locale-de.js" />
+    <link rel="modulepreload" href="/utils.js" />
+    <link rel="modulepreload" href="/presentation.js" />
+    <link rel="modulepreload" href="/state.js" />
+    <link rel="modulepreload" href="/network.js" />
+    <link rel="modulepreload" href="/speedtest.js" />
+    <link rel="modulepreload" href="/speedtest-adaptive.js" />
+    <link rel="modulepreload" href="/ui.js" />
+    <link rel="modulepreload" href="/ui-results.js" />
+    <link rel="modulepreload" href="/history.js" />
   </head>
   <body>
     <a class="skip-link" href="#mainContent" data-i18n="common.skipToMain"
@@ -493,5 +487,19 @@
     <script type="module" src="preferences.js"></script>
     <script type="module" src="stats-help.js"></script>
     <script type="module" src="openbyte.js"></script>
+    <link
+      rel="preload"
+      href="/fonts/dm-sans-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/jetbrains-mono-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
   </body>
 </html>

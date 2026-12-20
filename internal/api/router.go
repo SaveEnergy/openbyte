@@ -100,6 +100,16 @@ func (r *Router) SetupRoutes() http.Handler {
 			r.servePrivacy(w, req, staticHandler)
 			return
 		}
+		// Start the active scene alongside the page modules, before the
+		// browser discovers its background URL in the branding stylesheet.
+		if r.webFS == nil && req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/index.html") {
+			switch r.themes.active.Load().theme.Name {
+			case "nebelwald":
+				w.Header().Add("Link", "</themes/nebelwald.webp?dusk>; rel=preload; as=image")
+			case "feldberg":
+				w.Header().Add("Link", "</themes/feldberg.webp>; rel=preload; as=image")
+			}
+		}
 		staticHandler.ServeHTTP(w, req)
 	}))
 

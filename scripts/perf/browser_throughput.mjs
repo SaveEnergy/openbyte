@@ -82,31 +82,54 @@ async function runUI(page, target, expectedProtocol) {
 // same-origin resources up to GO readiness, excluding optional probe hosts.
 async function compareVisits(browser) {
   const latency = positiveInt(process.env.LATENCY_MS, 45);
+  const downloadKbps = positiveInt(process.env.DOWNLOAD_KBPS, 16000);
   for (let run = 1; run <= runs; run++) {
     const ctx = await browser.newContext({ ignoreHTTPSErrors });
     try {
       const page = await ctx.newPage();
+      // Artwork can finish after GO becomes available. Capture the change
+      // in the document so navigation and Playwright polling add no delay.
+      await page.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+          if (document.getElementById("startBtn")?.disabled === false) {
+            performance.mark("go-ready");
+            observer.disconnect();
+          }
+        });
+        observer.observe(document, { subtree: true, attributeFilter: ["disabled"] });
+      });
       const session = await ctx.newCDPSession(page);
       await session.send("Network.enable");
       await session.send("Network.emulateNetworkConditions", {
-        offline: false, latency, downloadThroughput: 2_000_000, uploadThroughput: 1_000_000,
+        offline: false, latency, downloadThroughput: downloadKbps * 125, uploadThroughput: 1_000_000,
       });
       for (const visit of ["cold", "warm"]) {
         const url = new URL(baseURL);
         if (visit === "warm") url.searchParams.set("second", "1");
         await page.goto(url.href);
-        await page.waitForFunction(() => document.getElementById("startBtn")?.disabled === false);
+        await page.waitForFunction(() =>
+          performance.getEntriesByName("go-ready").length > 0 &&
+          performance.getEntriesByName("first-contentful-paint").length > 0,
+        );
         const metrics = await page.evaluate(() => {
           const [nav] = performance.getEntriesByType("navigation");
+          const readyMs = performance.getEntriesByName("go-ready")[0].startTime;
           const resources = performance.getEntriesByType("resource")
             .filter((entry) => new URL(entry.name).origin === location.origin);
+          const early = resources.filter((entry) => entry.responseEnd <= readyMs);
+          const bytes = (entries) =>
+            entries.reduce((sum, entry) => sum + entry.transferSize, nav.transferSize);
           return {
-            readyMs: performance.now(),
-            transferBytes: resources.reduce((sum, entry) => sum + entry.transferSize, nav.transferSize),
-            cached: resources.filter((entry) => entry.transferSize === 0).length,
+            readyMs,
+            fcpMs: performance.getEntriesByName("first-contentful-paint")[0].startTime,
+            loadMs: nav.loadEventEnd,
+            transferBytes: bytes(early),
+            cached: early.filter((entry) => entry.transferSize === 0).length,
+            totalBytes: bytes(resources),
+            networkResources: resources.filter((entry) => entry.transferSize > 0).length,
           };
         });
-        console.log(JSON.stringify({ mode, run, visit, latency, ...metrics }));
+        console.log(JSON.stringify({ mode, run, visit, latency, downloadKbps, ...metrics }));
       }
     } finally {
       await ctx.close();

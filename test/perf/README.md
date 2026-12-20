@@ -48,15 +48,22 @@ Use even run counts for equal numbers of first positions.
 ### Single endpoint and experimental modes
 
 Run the page-load comparison against an embedded build with `WEB_ROOT`
-unset. Each run uses a fresh Chromium context and two navigations. It reports
-elapsed time until GO is enabled, same-origin transfer bytes and cache hits.
-Chromium emulates 45 ms latency, 16 Mbps download and 8 Mbps upload by default.
+unset. Each run uses a fresh Chromium context and two navigations. A DOM
+observer records `readyMs` when GO is enabled. `transferBytes` counts the
+navigation and same-origin resources completed by then. `cached` counts
+those resources with zero transfer size. `fcpMs` records first contentful
+paint. The separate `loadMs` event can include background artwork that
+finishes after GO. `totalBytes` includes the navigation and all same-origin
+resources observed at collection time. `networkResources` counts those
+resources with positive transfer size, excluding the navigation.
+The default profile uses 45 ms latency, 16 Mbps download and 8 Mbps upload.
 The upload blob probe uses the production payload builder and reports
 `prepareMs` separately from transfer speed after building a 1 MiB source.
 
 ```bash
 # Start the embedded server in a separate terminal with make run.
 MODE=page-load RUNS=5 LATENCY_MS=45 scripts/perf/browser_throughput.mjs
+MODE=page-load RUNS=5 LATENCY_MS=100 DOWNLOAD_KBPS=4000 scripts/perf/browser_throughput.mjs
 ```
 
 To measure upload startup, run the production upload module in a throttled

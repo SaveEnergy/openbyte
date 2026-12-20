@@ -92,8 +92,8 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.release != nil {
-		if page, ok := h.release.pages[name]; ok {
-			h.serveFile(w, r, name, bytes.NewReader(page), int64(len(page)), time.Time{})
+		if data, ok := h.release.files[name]; ok {
+			h.serveFile(w, r, name, bytes.NewReader(data), int64(len(data)), time.Time{})
 			return
 		}
 	}

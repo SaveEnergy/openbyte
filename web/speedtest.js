@@ -374,6 +374,7 @@ export async function measureLatency(signal) {
   const numSamples = TEST_CONFIG.LATENCY_SAMPLE_COUNT;
   const warmUpPings = TEST_CONFIG.LATENCY_WARMUP_PINGS;
   const capturedRef = { captured: false };
+  let nextDisplay = 0;
 
   for (let i = 0; i < numSamples; i++) {
     if (signal.aborted) break;
@@ -384,14 +385,20 @@ export async function measureLatency(signal) {
         method: "GET",
         signal,
       });
-      const rtt = performance.now() - start;
+      const received = performance.now();
+      const rtt = received - start;
 
       await captureClientIPIfNeeded(res, capturedRef, signal);
       if (signal.aborted || state.abortController?.signal !== signal) break;
 
       rawSamples.push(rtt);
-      updateProgress((i / numSamples) * 100);
-      updateSpeed(rtt, "latency");
+      // Keep every sample for latency and jitter. On a LAN several pings
+      // can finish in a single frame, so pace only the live display.
+      if (received >= nextDisplay) {
+        updateProgress(((i + 1) / numSamples) * 100);
+        updateSpeed(rtt, "latency");
+        nextDisplay = received + TEST_CONFIG.PROGRESS_TICK_MS;
+      }
     } catch (e) {
       if (e.name === "AbortError") break;
     }

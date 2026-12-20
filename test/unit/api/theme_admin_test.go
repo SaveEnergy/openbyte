@@ -173,8 +173,16 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 		if res.Code != 200 || css() != preview.Body.String() || !strings.Contains(css(), ".footer-impressum") {
 			t.Fatalf("publish %s failed", preset.Name)
 		}
-		if preset.Name != "classic" && !strings.Contains(css(), "/themes/"+preset.Name+".webp") {
-			t.Fatal("missing artwork")
+		link := themeRequest(h, "GET", "/", "", "").Header().Get("Link")
+		if preset.Name == "classic" {
+			if link != "" {
+				t.Fatal("Classic must not preload scene artwork")
+			}
+		} else {
+			image, _, ok := strings.Cut(strings.TrimPrefix(link, "<"), ">; rel=preload; as=image")
+			if !ok || !strings.HasPrefix(image, "/themes/"+preset.Name+".webp") || !strings.Contains(css(), `url("`+image+`")`) {
+				t.Fatalf("preload %q does not match the published %s artwork", link, preset.Name)
+			}
 		}
 	}
 	saved := css()
