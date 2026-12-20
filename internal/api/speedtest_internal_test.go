@@ -2,10 +2,12 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/config"
@@ -63,15 +65,63 @@ func TestUploadBufferBound(t *testing.T) {
 			if !tt.unknownLength {
 				req.ContentLength = int64(tt.size)
 			}
-			n, failed := h.readUploadBody(req, nil, time.Now().Add(time.Second))
-			if failed || n != int64(tt.size) {
-				t.Fatalf("read %d of %d bytes, failed=%v", n, tt.size, failed)
+			rec := httptest.NewRecorder()
+			h.Upload(rec, req)
+			var ack struct{ Bytes int }
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &ack) != nil || ack.Bytes != tt.size {
+				t.Fatalf("upload of %d bytes: status %d, response %s", tt.size, rec.Code, rec.Body.Bytes())
 			}
 			if body.largest > limit {
 				t.Fatalf("largest upload buffer = %d, limit %d", body.largest, limit)
 			}
 		})
 	}
+}
+
+type uploadResponseRecorder struct {
+	*httptest.ResponseRecorder
+	extraCapacity int
+}
+
+func (w *uploadResponseRecorder) Write(p []byte) (int, error) {
+	w.extraCapacity = cap(p) - len(p)
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestUploadResponseEncoding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		buf := new(uploadBuffer)
+		// The same buffer may contain a previous upload or a longer reply.
+		copy(buf[:], bytes.Repeat([]byte{0xff}, 256))
+		for _, tc := range []struct {
+			bytes   int64
+			elapsed time.Duration
+		}{
+			{64 << 20, 123456789 * time.Nanosecond},
+			{4096, 43 * time.Microsecond},
+			{1, 100 * time.Second}, // exponential notation
+			{0, 0},
+		} {
+			w := &uploadResponseRecorder{ResponseRecorder: httptest.NewRecorder()}
+			buf.writeUploadResponse(w, nil, tc.bytes, time.Now().Add(-tc.elapsed))
+			elapsed := tc.elapsed
+			if elapsed == 0 {
+				elapsed = time.Millisecond
+			}
+			want, err := json.Marshal(struct {
+				Bytes          int64   `json:"bytes"`
+				DurationMS     int64   `json:"duration_ms"`
+				ThroughputMbps float64 `json:"throughput_mbps"`
+			}{tc.bytes, elapsed.Milliseconds(), float64(tc.bytes*8) / elapsed.Seconds() / 1_000_000})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != http.StatusOK || w.Header().Get(headerContentType) != contentTypeJSON ||
+				w.extraCapacity != 0 || !bytes.Equal(w.Body.Bytes(), want) {
+				t.Fatalf("status %d, spare capacity %d, got %q, want %q", w.Code, w.extraCapacity, w.Body.Bytes(), want)
+			}
+		}
+	})
 }
 
 func TestParseDownloadParamsBoundsDefaultByConfiguredMaximum(t *testing.T) {

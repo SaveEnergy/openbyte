@@ -1,17 +1,15 @@
 package api
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 )
 
-type uploadResponse struct {
-	Bytes          int64   `json:"bytes"`
-	DurationMS     int64   `json:"duration_ms"`
-	ThroughputMbps float64 `json:"throughput_mbps"`
-}
+type uploadBuffer [uploadReadBufferSize]byte
 
 func uploadReadDeadline(start time.Time, maxDurationSec int) time.Time {
 	if maxDurationSec <= 0 {
@@ -20,15 +18,11 @@ func uploadReadDeadline(start time.Time, maxDurationSec int) time.Time {
 	return start.Add(time.Duration(maxDurationSec) * time.Second)
 }
 
-func (h *SpeedTestHandler) readUploadBody(
+func (buf *uploadBuffer) readUploadBody(
 	r *http.Request,
 	controller *http.ResponseController,
 	deadline time.Time,
 ) (totalBytes int64, readFailed bool) {
-	// The body is discarded. Reuse the same small region for every read,
-	// even when a fast sender fills it repeatedly.
-	buf := h.uploadBufPool.Get().(*[uploadReadBufferSize]byte)
-	defer h.uploadBufPool.Put(buf)
 	done := r.Context().Done()
 	var nextDeadlineRefresh time.Time
 	for {
@@ -53,20 +47,26 @@ func (h *SpeedTestHandler) readUploadBody(
 	}
 }
 
-func writeUploadResponse(w http.ResponseWriter, controller *http.ResponseController, totalBytes int64, startTime time.Time) {
+func (buf *uploadBuffer) writeUploadResponse(w http.ResponseWriter, controller *http.ResponseController, totalBytes int64, startTime time.Time) {
 	elapsed := time.Since(startTime)
 	if elapsed <= 0 {
 		elapsed = time.Millisecond
 	}
-	durationMs := elapsed.Milliseconds()
+	durationMS := elapsed.Milliseconds()
 	throughputMbps := float64(totalBytes*8) / elapsed.Seconds() / 1_000_000
 
 	if controller != nil {
 		_ = controller.SetWriteDeadline(time.Now().Add(2 * time.Second))
 	}
-	respondJSON(w, uploadResponse{
-		Bytes:          totalBytes,
-		DurationMS:     durationMs,
-		ThroughputMbps: throughputMbps,
-	}, http.StatusOK)
+	// Start at length zero and expose only the JSON bytes to the writer.
+	// AppendFloat preserves encoding/json's full float64 precision.
+	payload := append(buf[:0], `{"bytes":`...)
+	payload = strconv.AppendInt(payload, totalBytes, 10)
+	payload = append(payload, `,"duration_ms":`...)
+	payload = strconv.AppendInt(payload, durationMS, 10)
+	payload = append(payload, `,"throughput_mbps":`...)
+	payload = jsontext.AppendFloat(payload, throughputMbps, 64)
+	payload = append(payload, '}')
+	w.Header().Set(headerContentType, contentTypeJSON)
+	writeJSONBody(w, payload[:len(payload):len(payload)], http.StatusOK)
 }

@@ -166,8 +166,9 @@ the router and access log.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
 
-`BenchmarkUploadHandler` covers 64 KiB and 8 MiB bodies with concurrency policy,
-deadline setup, and teardown. Its in-memory byte rate is not network throughput.
+`BenchmarkUploadHandler` covers 4 KiB probes, 64 KiB bodies and 8 MiB uploads.
+It includes concurrency checks, deadline setup and teardown. Its in-memory
+byte rate measures handler performance. Use loopback tests for network I/O.
 Compare allocation counts separately from elapsed time, and use `-cpu=1,4` to
 check both serial and concurrent request overhead.
 
@@ -179,9 +180,10 @@ incoming frame cap limits how much data the HTTP/2 stack must assemble
 at once. Clients that already send smaller frames may see little change.
 Check browser uploads separately with `MODE=upload-blobs`.
 
-At the default limit of 200 simultaneous uploads the active handler read
-buffers total at most 12.5 MiB. This excludes idle pooled buffers, socket
-queues and the HTTP and TLS stacks.
+An upload reuses its 64 KiB read buffer to encode the JSON acknowledgement
+and returns it to the pool after the response write. At the default limit
+of 200 simultaneous uploads, active buffers total at most 12.5 MiB.
+This excludes idle pooled buffers, socket queues and the HTTP and TLS stacks.
 
 ## Profiling
 

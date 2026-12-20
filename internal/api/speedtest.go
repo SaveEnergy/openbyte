@@ -56,7 +56,7 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 		clientIPResolver:   resolver,
 		randomData:         make([]byte, speedtestRandomSize),
 		activeByIP:         make(map[string]*speedtestIPCounts),
-		uploadBufPool:      sync.Pool{New: func() any { return new([uploadReadBufferSize]byte) }},
+		uploadBufPool:      sync.Pool{New: func() any { return new(uploadBuffer) }},
 	}
 	rand.Read(handler.randomData)
 	return handler
