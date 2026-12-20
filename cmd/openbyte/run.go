@@ -99,9 +99,11 @@ func speedtestHTTP2Config(cfg *config.Config) *http.HTTP2Config {
 		maxStreams = max(maxStreams, cfg.MaxConcurrentTransfers)
 	}
 	const receiveWindow = 4*1024*1024 - 1
+	// Keep the full flow-control window while bounding the work to receive
+	// one DATA frame before net/http can hand its bytes to the handler.
 	return &http.HTTP2Config{
 		MaxConcurrentStreams:          maxStreams,
-		MaxReadFrameSize:              1024 * 1024,
+		MaxReadFrameSize:              128 << 10,
 		MaxReceiveBufferPerConnection: receiveWindow,
 		MaxReceiveBufferPerStream:     receiveWindow,
 	}

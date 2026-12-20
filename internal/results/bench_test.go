@@ -2,6 +2,7 @@ package results
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
@@ -66,4 +67,35 @@ func BenchmarkStoreGetByID(b *testing.B) {
 			b.Fatalf("get: err=%v got=%v", err, got)
 		}
 	}
+}
+
+// Exercise the file-backed connection pool with different share IDs and
+// cancellable request contexts, in addition to the single-row memory case.
+func BenchmarkStoreGetParallel(b *testing.B) {
+	s, err := New(filepath.Join(b.TempDir(), "results.db"), 10_000)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(s.Close)
+	ctx := b.Context()
+	var ids [256]string
+	for i := range ids {
+		ids[i], err = s.Save(ctx, Result{DownloadMbps: float64(i), ServerName: "bench"})
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			row, err := s.Get(ctx, ids[i])
+			if err != nil || row == nil || row.DownloadMbps != float64(i) {
+				b.Errorf("unexpected result for %q: %+v, %v", ids[i], row, err)
+				return
+			}
+			i = (i + 1) % len(ids)
+		}
+	})
 }

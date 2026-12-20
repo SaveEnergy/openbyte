@@ -31,8 +31,8 @@ func TestSpeedtestHTTP2ConfigUsesThroughputWindows(t *testing.T) {
 	cfg := config.DefaultConfig()
 
 	h2 := speedtestHTTP2Config(cfg)
-	if h2.MaxReadFrameSize != 1024*1024 {
-		t.Fatalf("MaxReadFrameSize = %d, want 1048576", h2.MaxReadFrameSize)
+	if h2.MaxReadFrameSize != 128<<10 {
+		t.Fatalf("MaxReadFrameSize = %d, want 128 KiB", h2.MaxReadFrameSize)
 	}
 	const receiveWindow = 4*1024*1024 - 1
 	if h2.MaxReceiveBufferPerConnection != receiveWindow {

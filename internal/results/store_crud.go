@@ -12,6 +12,14 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
+const insertResultSQL = `INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms,
+	loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+const lookupResultSQL = `SELECT download_mbps, upload_mbps, latency_ms, jitter_ms,
+	loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at
+	FROM results WHERE id = ?`
+
 func (s *Store) Save(ctx context.Context, r Result) (string, error) {
 	now := time.Now().UTC()
 	busyDeadline := time.Now().Add(busyRetryBudget)
@@ -44,15 +52,12 @@ func (s *Store) insertResultWithRetry(
 	now time.Time,
 	busyDeadline time.Time,
 ) error {
-	_, err := s.execWrite(
-		ctx, busyDeadline,
-		`INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms,
-				loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, r.DownloadMbps, r.UploadMbps, r.LatencyMs, r.JitterMs,
-		r.LoadedLatencyMs, r.BufferbloatGrade, r.IPv4, r.IPv6, r.ServerName,
-		now,
-	)
+	err := s.retryWrite(ctx, busyDeadline, func() error {
+		_, err := s.insert.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
+			r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, r.BufferbloatGrade,
+			r.IPv4, r.IPv6, r.ServerName, now)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("insert result: %w", err)
 	}
@@ -79,14 +84,10 @@ func isBusyError(err error) bool {
 }
 
 func (s *Store) Get(ctx context.Context, id string) (*Result, error) {
-	var r Result
+	r := Result{ID: id}
 	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
-		return s.db.QueryRowContext(
-			ctx,
-			`SELECT id, download_mbps, upload_mbps, latency_ms, jitter_ms,
-				loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at
-			FROM results WHERE id = ?`, id,
-		).Scan(&r.ID, &r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
+		return s.lookup.QueryRowContext(ctx, id).Scan(
+			&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
 			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName,
 			&r.CreatedAt)
 	})

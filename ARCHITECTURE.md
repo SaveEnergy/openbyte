@@ -40,6 +40,10 @@ Measurement pings return only the client IP.
   At startup the server expands the flat imports in `web/site.css` into one
   stylesheet. HTML, branding and admin routes stay fresh. Development
   overrides use unversioned paths and native CSS imports.
+- Embedded shared-result pages advertise the validated result's same-origin
+  API URL in a fetch preload. HTML stays independent of the result. The
+  browser fetch still uses the rate-limited, uncached API and renders the
+  measurements only after they arrive.
 - The unlinked theme editor uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
   copy of the page. Visitors never load the editor. Published designs take
@@ -54,8 +58,14 @@ Measurement pings return only the client IP.
 ## Backend
 
 - Routing uses stdlib `net/http.ServeMux` method patterns.
+- Direct HTTP/2 advertises a 128 KiB maximum incoming frame size while
+  retaining the existing flow-control windows of 4 MiB minus one byte
+  per stream and per connection. Proxy-facing HTTP/1.1 is unaffected.
 - Download/upload handlers enforce bounded concurrency, per-IP limits, configured maximum duration, body deadlines, and body draining on error paths; download chunk requests are also range-checked. Upload bodies are read until EOF or the configured deadline and do not have a byte limit.
 - Results use pure-Go SQLite (`modernc.org/sqlite`) with WAL mode, 90-day retention, max-count cleanup, and cancellation-aware lock retries.
+- The store prepares one insert and one lookup after migration and closes
+  both on shutdown. The database pool manages their per-connection handles.
+  Each lookup reads the current row, so pruning takes effect immediately.
 - Each store queues local result saves, theme transactions and pruning
   before they take a pooled connection. Readers stay independent. A writer
   releases its slot before backing off on an external database lock.

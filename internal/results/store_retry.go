@@ -60,6 +60,16 @@ func (s *Store) execWrite(ctx context.Context, deadline time.Time, query string,
 	return result, err
 }
 
+func prepareWithBusyRetry(db *sql.DB, query string) (*sql.Stmt, error) {
+	var stmt *sql.Stmt
+	err := retryBusy(context.Background(), time.Now().Add(busyRetryBudget), func() error {
+		var err error
+		stmt, err = db.Prepare(query)
+		return err
+	})
+	return stmt, err
+}
+
 func execWithBusyRetry(ctx context.Context, execer execContexter, query string, args ...any) (sql.Result, error) {
 	var res sql.Result
 	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {

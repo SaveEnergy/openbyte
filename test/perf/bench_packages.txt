@@ -1,3 +1,4 @@
 # Production data-path and persistence benchmarks run by make perf-bench.
+./cmd/openbyte
 ./internal/api
 ./internal/results

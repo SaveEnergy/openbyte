@@ -85,6 +85,13 @@ one per 100 ms. Worker progress uses the chunk or POST completion timestamp.
 Use the [page-load harness](test/perf/README.md#single-endpoint-and-experimental-modes)
 against the embedded binary to compare first and repeat visits.
 
+On `/results/{id}` the embedded server sends a fetch preload for the
+validated ID. Browsers can start the result request in parallel with CSS
+and JavaScript. The normal fetch consumes that response within the
+document. Font preloads follow the script as on the home page.
+Check both first contentful paint and result readiness. Background
+artwork may still be loading when the numbers appear.
+
 ## Curated benchmarks
 
 The [`make perf-bench` suite](test/perf/README.md) covers transfer read/write loops, cached gzip assets, JSON handling,
@@ -98,6 +105,9 @@ from network and TLS costs.
 `BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed
 database, including the wait for the last share ID. A standalone insert
 benchmark cannot show contention between writers.
+`BenchmarkStoreGetParallel` reads 256 different IDs from a file-backed
+database using the shared prepared statement. `BenchmarkStoreGetByID`
+isolates lookups of one ID in memory.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
 
@@ -106,9 +116,14 @@ deadline setup, and teardown. Its in-memory byte rate is not network throughput.
 Compare allocation counts separately from elapsed time, and use `-cpu=1,4` to
 check both serial and concurrent request overhead.
 
-`BenchmarkLoopbackUpload` posts 8 MiB through the full router over plain
-HTTP/1.1 and TLS HTTP/2. It validates the protocol and acknowledged byte
-count. Use it alongside the in-memory benchmark when changing read sizes.
+`BenchmarkLoopbackUpload` in `cmd/openbyte` posts 8 MiB through the full
+router over plain HTTP/1.1 and TLS HTTP/2. It uses the binary's HTTP/2
+settings and validates the protocol and acknowledged byte count. Use it
+alongside the in-memory benchmark when changing read sizes. A 128 KiB
+incoming frame cap limits how much data the HTTP/2 stack must assemble
+at once. Clients that already send smaller frames may see little change.
+Check browser uploads separately with `MODE=upload-blobs`.
+
 At the default limit of 200 simultaneous uploads the active handler read
 buffers total at most 12.5 MiB. This excludes idle pooled buffers, socket
 queues and the HTTP and TLS stacks.

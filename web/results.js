@@ -171,6 +171,8 @@ function renderResult(d) {
       ul.value +
       " " +
       ul.unit;
+    loadingView.classList.add("hidden");
+    resultView.classList.remove("hidden");
   } catch (err) {
     console.error("results page: render failed", err);
     showError("error.resultRender");
@@ -186,13 +188,8 @@ if (!loadingView || !resultView || !errorView) {
   if (!id || !RESULT_ID_REGEX.test(id)) {
     showError("error.resultInvalidId");
   } else {
-    loadingView.classList.remove("hidden");
-    resultView.classList.add("hidden");
     try {
-      const data = await loadResult(id);
-      loadingView.classList.add("hidden");
-      resultView.classList.remove("hidden");
-      renderResult(data);
+      renderResult(await loadResult(id));
     } catch (err) {
       console.error("Results fetch failed:", err);
       if (err?.name === "AbortError") {

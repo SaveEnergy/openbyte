@@ -20,20 +20,6 @@
     <meta name="theme-color" content="#0a0a0f" />
     <title data-i18n="meta.shared.title">openByte — Shared Result</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link
-      rel="preload"
-      href="/fonts/dm-sans-latin.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
-    <link
-      rel="preload"
-      href="/fonts/jetbrains-mono-latin.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
     <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/branding.css" />
     <link rel="modulepreload" href="/theme.js" />
@@ -209,7 +195,7 @@
         <h1 class="visually-hidden" data-i18n="result.sharedHeading">
           Test result
         </h1>
-        <section class="speed-section" id="resultView">
+        <section class="speed-section hidden" id="resultView">
           <div class="results-main" id="resultsMain">
             <div class="result-card result-primary">
               <div class="result-icon">↓</div>
@@ -324,7 +310,7 @@
         </section>
 
         <output
-          class="speed-section hidden loading loading-text"
+          class="speed-section loading loading-text"
           id="loadingView"
         >
           <span data-i18n="result.loading">Loading result…</span>
@@ -368,5 +354,19 @@
     </div>
 
     <script type="module" src="/results.js"></script>
+    <link
+      rel="preload"
+      href="/fonts/dm-sans-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/jetbrains-mono-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
   </body>
 </html>

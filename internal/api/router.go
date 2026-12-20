@@ -82,9 +82,15 @@ func (r *Router) SetupRoutes() http.Handler {
 
 	if r.resultsHandler != nil {
 		resultsPageHandler := func(w http.ResponseWriter, req *http.Request) {
-			if !validResultID(req.PathValue("id")) {
+			id := req.PathValue("id")
+			if !validResultID(id) {
 				http.NotFound(w, req)
 				return
+			}
+			// Start the existing same-origin fetch alongside the scripts. The
+			// page stays identical for every ID and the API remains no-store.
+			if r.webFS == nil && req.Method == http.MethodGet && req.Header.Get("Range") == "" {
+				w.Header().Add("Link", "<"+apiV1Prefix+"/results/"+id+">; rel=preload; as=fetch; crossorigin")
 			}
 			staticReq := req.Clone(req.Context())
 			staticReq.URL.Path = "/" + resultsHTML

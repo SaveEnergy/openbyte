@@ -30,6 +30,9 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 	if got := rec.Header().Get(cacheControlKey); got != noStoreHeader {
 		t.Fatalf(routerCacheControlFmt, got, noStoreHeader)
 	}
+	if got, want := rec.Header().Get("Link"), "</api/v1"+resultsPagePath+">; rel=preload; as=fetch; crossorigin"; got != want {
+		t.Fatalf("shared result preload = %q, want %q", got, want)
+	}
 	contentType := rec.Header().Get(routerContentTypeKey)
 	if !strings.Contains(contentType, routerContentTypeHTML) {
 		t.Fatalf(routerContentTypeWantFmt, contentType, routerContentTypeHTML)
@@ -55,6 +58,9 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 	if !strings.Contains(string(decompressed), "<!doctype html>") {
 		t.Fatal("gzip response did not contain results HTML")
 	}
+	if strings.Contains(string(decompressed), "abc12345") {
+		t.Fatal("result ID leaked into the reusable HTML body")
+	}
 
 	headReq := httptest.NewRequest(http.MethodHead, exampleBaseURL+resultsPagePath, nil)
 	headReq.Header.Set("Accept-Encoding", "gzip")
@@ -65,6 +71,9 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 	}
 	if headRec.Body.Len() != 0 {
 		t.Fatalf("HEAD body length = %d, want 0", headRec.Body.Len())
+	}
+	if headRec.Header().Get("Link") != "" {
+		t.Fatal("HEAD must not trigger a result fetch")
 	}
 	if got, want := headRec.Header().Get("Content-Length"), strconv.Itoa(compressedLen); got != want {
 		t.Fatalf("HEAD content-length = %q, want %q", got, want)
@@ -85,6 +94,9 @@ func TestResultsPageRouteRejectsInvalidID(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf(statusWantFmt, rec.Code, http.StatusNotFound)
+	}
+	if rec.Header().Get("Link") != "" {
+		t.Fatal("invalid result ID must not trigger a result fetch")
 	}
 }
 

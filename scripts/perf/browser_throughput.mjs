@@ -79,25 +79,28 @@ async function runUI(page, target, expectedProtocol) {
 }
 
 // A fresh context isolates each cold/warm pair. Count the navigation and
-// same-origin resources up to GO readiness, excluding optional probe hosts.
+// same-origin resources up to GO readiness or a rendered shared result.
 async function compareVisits(browser) {
   const latency = positiveInt(process.env.LATENCY_MS, 45);
   const downloadKbps = positiveInt(process.env.DOWNLOAD_KBPS, 16000);
+  const shared = new URL(baseURL).pathname.startsWith("/results/");
   for (let run = 1; run <= runs; run++) {
     const ctx = await browser.newContext({ ignoreHTTPSErrors });
     try {
       const page = await ctx.newPage();
-      // Artwork can finish after GO becomes available. Capture the change
+      // Artwork can finish after the page is usable. Capture the change
       // in the document so navigation and Playwright polling add no delay.
-      await page.addInitScript(() => {
+      await page.addInitScript((shared) => {
+        const selector = shared ? "#resultView:not(.hidden) #downloadResult" : "#startBtn:enabled";
         const observer = new MutationObserver(() => {
-          if (document.getElementById("startBtn")?.disabled === false) {
-            performance.mark("go-ready");
+          const element = document.querySelector(selector);
+          if (element && (!shared || element.textContent !== "-")) {
+            performance.mark("page-ready");
             observer.disconnect();
           }
         });
-        observer.observe(document, { subtree: true, attributeFilter: ["disabled"] });
-      });
+        observer.observe(document, { subtree: true, attributeFilter: [shared ? "class" : "disabled"] });
+      }, shared);
       const session = await ctx.newCDPSession(page);
       await session.send("Network.enable");
       await session.send("Network.emulateNetworkConditions", {
@@ -108,12 +111,12 @@ async function compareVisits(browser) {
         if (visit === "warm") url.searchParams.set("second", "1");
         await page.goto(url.href);
         await page.waitForFunction(() =>
-          performance.getEntriesByName("go-ready").length > 0 &&
+          performance.getEntriesByName("page-ready").length > 0 &&
           performance.getEntriesByName("first-contentful-paint").length > 0,
         );
-        const metrics = await page.evaluate(() => {
+        const metrics = await page.evaluate((shared) => {
           const [nav] = performance.getEntriesByType("navigation");
-          const readyMs = performance.getEntriesByName("go-ready")[0].startTime;
+          const readyMs = performance.getEntriesByName("page-ready")[0].startTime;
           const resources = performance.getEntriesByType("resource")
             .filter((entry) => new URL(entry.name).origin === location.origin);
           const early = resources.filter((entry) => entry.responseEnd <= readyMs);
@@ -121,6 +124,11 @@ async function compareVisits(browser) {
             entries.reduce((sum, entry) => sum + entry.transferSize, nav.transferSize);
           return {
             readyMs,
+            ...(shared && {
+              resultRequests: resources.filter((entry) =>
+                new URL(entry.name).pathname.startsWith("/api/v1/results/"),
+              ).length,
+            }),
             fcpMs: performance.getEntriesByName("first-contentful-paint")[0].startTime,
             loadMs: nav.loadEventEnd,
             transferBytes: bytes(early),
@@ -128,7 +136,7 @@ async function compareVisits(browser) {
             totalBytes: bytes(resources),
             networkResources: resources.filter((entry) => entry.transferSize > 0).length,
           };
-        });
+        }, shared);
         console.log(JSON.stringify({ mode, run, visit, latency, downloadKbps, ...metrics }));
       }
     } finally {

@@ -13,7 +13,7 @@ outputs with `benchstat` manually when an experiment has an explicit baseline.
 To compare upload buffers with and without the network stack, run
 
 ```bash
-go test ./internal/api -run '^$' -bench 'LoopbackUpload|UploadHandler' -cpu=1,4 -benchmem -count=5
+go test ./cmd/openbyte ./internal/api -run '^$' -bench 'LoopbackUpload|UploadHandler' -cpu=1,4 -benchmem -count=5
 ```
 
 ## End-to-end browser measurements
@@ -66,6 +66,11 @@ resources with positive transfer size, excluding the navigation.
 The default profile uses 45 ms latency, 16 Mbps download and 8 Mbps upload.
 The upload blob probe uses the production payload builder and reports
 `prepareMs` separately from transfer speed after building a 1 MiB source.
+
+For the shared page, set `URL` to an existing `/results/{id}` link.
+`readyMs` then measures when the page reveals the populated result and
+`resultRequests` counts same-origin API requests for the result. Expect one
+on each visit, including a repeat visit. The harness does not create data.
 
 ```bash
 # Start the embedded server in a separate terminal with make run.

@@ -64,6 +64,30 @@ func TestStoreGetNotFound(t *testing.T) {
 	}
 }
 
+func TestStoreConcurrentResultBindings(t *testing.T) {
+	store := tempStore(t, 100)
+	for i := 1; i <= 8; i++ {
+		t.Run("reader", func(t *testing.T) {
+			t.Parallel()
+			want := results.Result{DownloadMbps: float64(i), ServerName: t.Name()}
+			id, err := store.Save(t.Context(), want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A miss must release its bindings before another ID uses the statement.
+			for range 8 {
+				if got, err := store.Get(t.Context(), "missing"); err != nil || got != nil {
+					t.Fatalf("unexpected result for missing ID: %+v, %v", got, err)
+				}
+				got, err := store.Get(t.Context(), id)
+				if err != nil || got == nil || got.ID != id || got.ServerName != want.ServerName || got.DownloadMbps != want.DownloadMbps {
+					t.Fatalf("result for %s: %+v, %v", id, got, err)
+				}
+			}
+		})
+	}
+}
+
 func TestStoreCloseIdempotent(t *testing.T) {
 	store := tempStore(t, 100)
 

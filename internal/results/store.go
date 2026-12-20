@@ -29,6 +29,8 @@ type Result struct {
 
 type Store struct {
 	db         *sql.DB
+	insert     *sql.Stmt
+	lookup     *sql.Stmt
 	writeSlot  chan struct{}
 	maxResults int
 	stopCh     chan struct{}
@@ -60,8 +62,24 @@ func New(dbPath string, maxResults int) (*Store, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 
+	// Database-level statements can run concurrently. database/sql prepares
+	// each one on additional pooled connections as needed.
+	insert, err := prepareWithBusyRetry(db, insertResultSQL)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("prepare result insert: %w", err)
+	}
+	lookup, err := prepareWithBusyRetry(db, lookupResultSQL)
+	if err != nil {
+		insert.Close()
+		db.Close()
+		return nil, fmt.Errorf("prepare result lookup: %w", err)
+	}
+
 	s := &Store{
 		db:         db,
+		insert:     insert,
+		lookup:     lookup,
 		writeSlot:  make(chan struct{}, 1),
 		maxResults: maxResults,
 		stopCh:     make(chan struct{}),
@@ -79,6 +97,8 @@ func (s *Store) Close() {
 	s.closeOnce.Do(func() {
 		close(s.stopCh)
 		s.wg.Wait()
+		s.insert.Close()
+		s.lookup.Close()
 		if err := s.db.Close(); err != nil {
 			slog.Warn("results store: close failed", "error", err)
 		}

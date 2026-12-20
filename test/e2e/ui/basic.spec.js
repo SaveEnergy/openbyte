@@ -370,9 +370,16 @@ test.describe("openByte UI", () => {
     const payload = await create.json();
     expect(payload.id).toMatch(/^[0-9a-zA-Z]{8}$/);
 
+    const fetches = [];
+    page.on("request", (req) => {
+      if (new URL(req.url()).pathname === "/api/v1/results/" + payload.id) {
+        fetches.push(req);
+      }
+    });
     await page.goto("/results/" + payload.id);
 
     await expect(page.locator("#resultView")).toBeVisible();
+    expect(fetches).toHaveLength(1);
     await expect(page.locator("#downloadResult")).toContainText("123.5");
     await expect(page.locator("#uploadResult")).toContainText("67.9");
     await expect(page.locator("#loadedLatencyResult")).toHaveText("80.4 ms");
@@ -473,8 +480,10 @@ test.describe("openByte UI", () => {
       await new Promise(() => {});
     });
 
-    await page.goto("/results/ABCDEF12", { waitUntil: "commit" });
+    await page.goto("/results/ABCDEF12", { waitUntil: "domcontentloaded" });
     await requestStarted;
+    await expect(page.locator("#loadingView")).toBeVisible();
+    await expect(page.locator("#resultView")).toBeHidden();
     await page.clock.fastForward(20_000);
 
     await expect(page.locator("#errorView")).toBeVisible();
