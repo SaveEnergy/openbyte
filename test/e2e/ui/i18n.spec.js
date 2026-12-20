@@ -50,13 +50,22 @@ test.describe("English and German localization", () => {
           JSON.stringify(placeholders(de[key])),
       );
       const htmlKeys = new Set();
+      const missingBundleKeys = [];
+      const unexpectedBundleKeys = [];
       for (const path of ["/index.html", "/results.html", "/privacy.html"]) {
         const html = await (await fetch(path)).text();
         const document = new DOMParser().parseFromString(html, "text/html");
+        const src = document.querySelector("script[type=module]").getAttribute("src");
+        const bundle = await (await fetch(src)).text();
+        const excluded = path === "/privacy.html" ? "test.startShort" : "privacy.scope.body";
+        if (bundle.includes(excluded)) unexpectedBundleKeys.push([path, excluded]);
         for (const element of document.querySelectorAll("*")) {
           for (const attribute of element.attributes) {
             if (attribute.name.startsWith("data-i18n")) {
               htmlKeys.add(attribute.value);
+              if (!bundle.includes(attribute.value)) {
+                missingBundleKeys.push([path, attribute.value]);
+              }
             }
           }
         }
@@ -66,6 +75,8 @@ test.describe("English and German localization", () => {
         blankEnglish: enKeys.filter((key) => !en[key].trim()),
         blankGerman: deKeys.filter((key) => !de[key].trim()),
         placeholderMismatches,
+        missingBundleKeys,
+        unexpectedBundleKeys,
         missingHTMLKeys: [...htmlKeys].filter((key) => !(key in en)),
         missingSemanticErrorKeys: semanticErrorKeys.filter(
           (key) => !(key in en),
@@ -78,6 +89,8 @@ test.describe("English and German localization", () => {
       blankEnglish: [],
       blankGerman: [],
       placeholderMismatches: [],
+      missingBundleKeys: [],
+      unexpectedBundleKeys: [],
       missingHTMLKeys: [],
       missingSemanticErrorKeys: [],
     });
@@ -287,6 +300,8 @@ test.describe("German UI", () => {
       const { showError } = await import(new URL("ui.js", document.scripts[0].src));
       showError("server.overloaded");
     });
+    // Importing shared preferences through ui.js must preserve the page catalog.
+    await expect(page.locator(".start-btn-text")).toHaveText("GO");
     await expect(page.locator("#errorToast")).toBeVisible();
     await page.locator(".preferences-trigger").click();
 

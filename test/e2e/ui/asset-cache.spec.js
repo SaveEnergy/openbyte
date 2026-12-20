@@ -13,7 +13,7 @@ async function resourceTimings() {
 }
 
 test("results and privacy each load one independently cached script", async ({ page }) => {
-  for (const [path, file] of [["/results/00000000", "results.js"], ["/privacy", "preferences.js"]]) {
+  for (const [path, file] of [["/results/00000000", "results.js"], ["/privacy", "privacy.js"]]) {
     const script = page.waitForResponse((response) => response.url().endsWith("/" + file));
     await page.goto(path);
     const response = await script;

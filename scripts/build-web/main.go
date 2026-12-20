@@ -30,7 +30,7 @@ func main() {
 
 	// Minify state separately so direct imports and the page share one instance.
 	// The worker runs in a separate realm and needs no external imports.
-	for _, entry := range []string{"openbyte.js", "state.js", "results.js", "preferences.js", "speedtest-worker.js"} {
+	for _, entry := range []string{"openbyte.js", "state.js", "results.js", "privacy.js", "speedtest-worker.js"} {
 		options := api.BuildOptions{
 			EntryPoints:       []string{filepath.Join("web", entry)},
 			Bundle:            true,
@@ -44,6 +44,14 @@ func main() {
 		if entry == "openbyte.js" {
 			options.External = []string{"./state.js"}
 		}
+		// Exclude the other page's translations at build time. Direct imports
+		// have no catalog selection and keep every key for development.
+		switch entry {
+		case "openbyte.js", "results.js":
+			options.Define = map[string]string{"import.meta.catalog": `"measurements"`}
+		case "privacy.js":
+			options.Define = map[string]string{"import.meta.catalog": `"privacy"`}
+		}
 		result := api.Build(options)
 		if len(result.Errors) != 0 || len(result.OutputFiles) != 1 {
 			log.Fatalf("could not bundle %s", entry)
@@ -51,7 +59,7 @@ func main() {
 		data := result.OutputFiles[0].Contents
 		// These pages need only their own bundle. The home page, state and
 		// the worker must still resolve under the same revision.
-		if entry == "results.js" || entry == "preferences.js" {
+		if entry == "results.js" || entry == "privacy.js" {
 			data = append([]byte(web.StandaloneBundlePrefix), data...)
 		}
 		write(entry, data)

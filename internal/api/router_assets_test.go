@@ -19,7 +19,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		"dep.js":           {Data: []byte("first")},
 		"worker.js":        {Data: []byte("self.onmessage = run")},
 		"results.js":       {Data: []byte(web.StandaloneBundlePrefix + "showResult()")},
-		"preferences.js":   {Data: []byte(web.StandaloneBundlePrefix + "initPreferences()")},
+		"privacy.js":       {Data: []byte(web.StandaloneBundlePrefix + "initPreferences()")},
 		"site.css":         {Data: []byte(`@import "base.css";`)},
 		"base.css":         {Data: []byte(`@font-face {src: url("fonts/a.woff2")}`)},
 		"fonts/a.woff2":    {Data: []byte("font")},
@@ -39,7 +39,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		{"main.js", shared},
 		{"worker.js", shared},
 		{"results.js", []string{"results.js"}},
-		{"preferences.js", []string{"preferences.js"}},
+		{"privacy.js", []string{"privacy.js"}},
 		{"base.css", []string{"base.css", "site.css"}},
 		{"fonts/a.woff2", []string{"fonts/a.woff2", "base.css", "site.css"}},
 		{"themes/mist.webp", []string{"themes/mist.webp"}},
@@ -135,7 +135,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 	h := NewRouter(nil, nil).SetupRoutes()
 	url := embeddedRelease.url
 	for page, script := range map[string]string{
-		"/": "openbyte.js", "/results.html": "results.js", "/privacy": "preferences.js",
+		"/": "openbyte.js", "/results.html": "results.js", "/privacy": "privacy.js",
 	} {
 		rec := serveStaticRequest(h, "GET", page, "gzip", "")
 		html := string(gunzipBody(t, rec.Body.Bytes()))
@@ -166,7 +166,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 			t.Errorf("%s range differs from original", file)
 		}
 	}
-	for _, file := range []string{"speedtest-worker.js", "results.js", "preferences.js", "themes/nebelwald.webp", "fonts/dm-sans-latin.woff2"} {
+	for _, file := range []string{"speedtest-worker.js", "results.js", "privacy.js", "themes/nebelwald.webp", "fonts/dm-sans-latin.woff2"} {
 		stale := serveStaticRequest(h, "GET", "/assets/"+embeddedRelease.revisions["site.css"]+"/"+file, "", "")
 		if stale.Code != 200 || stale.Header().Get(headerCacheControl) != valueNoStore {
 			t.Fatalf("mismatched revision for %s must stay usable and uncached", file)

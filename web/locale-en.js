@@ -1,8 +1,6 @@
 /** English source catalog. Keys are stable UI concepts, not source sentences. */
 
-export const en = Object.freeze({
-  "meta.shared.title": "openByte — Shared Result",
-
+const common = {
   "common.skipToMain": "Skip to main content",
   "common.error": "Error",
   "common.success": "Success",
@@ -14,6 +12,18 @@ export const en = Object.freeze({
   "theme.system": "System",
   "theme.light": "Light",
   "theme.dark": "Dark",
+
+  "history.remember": "Save recent results on this device",
+  "history.rememberHint":
+    "Stores up to 10 results in this browser. Turning this off deletes them.",
+
+  "nav.speedTest": "Speed Test",
+  "nav.privacy": "Privacy",
+  "nav.impressum": "Legal Notice",
+};
+
+const measurements = {
+  "meta.shared.title": "openByte — Shared Result",
 
   "server.connecting": "Connecting…",
   "server.ready": "Ready",
@@ -61,9 +71,6 @@ export const en = Object.freeze({
   "network.publicIpAtTest": "Public IP addresses for this test",
   "history.heading": "Recent tests",
   "history.justNow": "just now",
-  "history.remember": "Save recent results on this device",
-  "history.rememberHint":
-    "Stores up to 10 results in this browser. Turning this off deletes them.",
 
   "action.testAgain": "Test again",
   "action.share": "Share",
@@ -75,10 +82,34 @@ export const en = Object.freeze({
   "share.unavailable": "Unable to create share link right now",
   "share.nativeTitle": "openByte Speed Test Result",
   "share.copyPrompt": "Copy this link:",
-  "nav.speedTest": "Speed Test",
-  "nav.privacy": "Privacy",
-  "nav.impressum": "Legal Notice",
 
+  "announcement.complete":
+    "Speed test complete. Download {download}. Upload {upload}. Latency {latency}.",
+  "announcement.completeWithGrade":
+    "Speed test complete. Download {download}. Upload {upload}. Latency {latency}. Bufferbloat grade {grade}.",
+  "error.testInProgress": "Test already in progress",
+  "error.serverNotReady": "Server is not ready yet",
+  "error.testFailed": "Speed test failed. Please try again.",
+  "worker.unsupported": "This browser cannot run the speed test.",
+  "worker.failed": "The speed test stopped. Please try again.",
+  "worker.unreadable": "The speed test returned an invalid response.",
+  "download.network":
+    "Network error during download. Please try again.",
+  "upload.network": "Network error during upload. Please try again.",
+  "server.overloaded":
+    "Server overloaded. Please try again in a moment.",
+  "download.noStreams": "Download test failed. Please try again.",
+  "upload.noStreams": "Upload test failed. Please try again.",
+  "error.resultNotFound": "Result not found or has expired.",
+  "error.resultServer": "Server error while loading result.",
+  "error.resultUnavailable": "Unable to load result.",
+  "error.resultInvalidPayload": "Invalid result payload.",
+  "error.resultRender": "Failed to render result.",
+  "error.resultInvalidId": "This result link is invalid.",
+  "error.resultTimeout": "Loading the result timed out. Please try again.",
+};
+
+const privacy = {
   "privacy.meta.title": "openByte — Privacy",
   "privacy.heading": "Privacy and data handling",
   "privacy.intro":
@@ -114,29 +145,10 @@ export const en = Object.freeze({
   "privacy.required.heading": "Required data and automated decisions",
   "privacy.required.body":
     "An IP address is technically required for the server to answer; without a network request the page and speed test cannot be provided. Running a measurement and sharing it are optional, and openByte creates no statutory or contractual duty to provide data. It performs no profiling and makes no decision covered by Article 22 GDPR.",
+};
 
-  "announcement.complete":
-    "Speed test complete. Download {download}. Upload {upload}. Latency {latency}.",
-  "announcement.completeWithGrade":
-    "Speed test complete. Download {download}. Upload {upload}. Latency {latency}. Bufferbloat grade {grade}.",
-  "error.testInProgress": "Test already in progress",
-  "error.serverNotReady": "Server is not ready yet",
-  "error.testFailed": "Speed test failed. Please try again.",
-  "worker.unsupported": "This browser cannot run the speed test.",
-  "worker.failed": "The speed test stopped. Please try again.",
-  "worker.unreadable": "The speed test returned an invalid response.",
-  "download.network":
-    "Network error during download. Please try again.",
-  "upload.network": "Network error during upload. Please try again.",
-  "server.overloaded":
-    "Server overloaded. Please try again in a moment.",
-  "download.noStreams": "Download test failed. Please try again.",
-  "upload.noStreams": "Upload test failed. Please try again.",
-  "error.resultNotFound": "Result not found or has expired.",
-  "error.resultServer": "Server error while loading result.",
-  "error.resultUnavailable": "Unable to load result.",
-  "error.resultInvalidPayload": "Invalid result payload.",
-  "error.resultRender": "Failed to render result.",
-  "error.resultInvalidId": "This result link is invalid.",
-  "error.resultTimeout": "Loading the result timed out. Please try again.",
+export const en = Object.freeze({
+  ...common,
+  ...(import.meta.catalog === "privacy" ? {} : measurements),
+  ...(import.meta.catalog === "measurements" ? {} : privacy),
 });

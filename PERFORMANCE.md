@@ -74,6 +74,13 @@ Compare the same build path on both sides when measuring unrelated changes.
 
 The server hashes the results and privacy bundles individually. Updating
 just the results script leaves the home page scripts cached.
+The release build selects the translation groups with `import.meta.catalog`.
+Home and shared results include the measurement messages. Only `privacy.js`
+includes the privacy notice. Both languages and the common controls remain
+in each bundle. Keep shared preferences in `preferences.js` so direct module
+imports still use the full catalogs. Plain Go builds and development use
+the complete translations on every page.
+
 Only mark a bundle as standalone in `scripts/build-web` if it resolves no
 relative imports or worker URLs. The home page shares its revision with
 the state module and worker. Unbundled builds keep a single script revision.

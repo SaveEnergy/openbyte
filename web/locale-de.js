@@ -1,8 +1,6 @@
 /** German catalog. Technical units, protocol names, and product names stay invariant. */
 
-export const de = Object.freeze({
-  "meta.shared.title": "openByte — Geteiltes Testergebnis",
-
+const common = {
   "common.skipToMain": "Zum Hauptinhalt springen",
   "common.error": "Fehler",
   "common.success": "Erfolgreich",
@@ -14,6 +12,18 @@ export const de = Object.freeze({
   "theme.system": "System",
   "theme.light": "Hell",
   "theme.dark": "Dunkel",
+
+  "history.remember": "Letzte Ergebnisse auf diesem Gerät speichern",
+  "history.rememberHint":
+    "Speichert bis zu 10 Ergebnisse in diesem Browser. Beim Ausschalten werden sie gelöscht.",
+
+  "nav.speedTest": "Speedtest",
+  "nav.privacy": "Datenschutz",
+  "nav.impressum": "Impressum",
+};
+
+const measurements = {
+  "meta.shared.title": "openByte — Geteiltes Testergebnis",
 
   "server.connecting": "Verbindung wird hergestellt…",
   "server.ready": "Bereit",
@@ -61,9 +71,6 @@ export const de = Object.freeze({
   "network.publicIpAtTest": "Öffentliche IP-Adressen beim Test",
   "history.heading": "Letzte Tests",
   "history.justNow": "gerade eben",
-  "history.remember": "Letzte Ergebnisse auf diesem Gerät speichern",
-  "history.rememberHint":
-    "Speichert bis zu 10 Ergebnisse in diesem Browser. Beim Ausschalten werden sie gelöscht.",
 
   "action.testAgain": "Nochmal testen",
   "action.share": "Teilen",
@@ -76,10 +83,37 @@ export const de = Object.freeze({
     "Der Link zum Teilen kann gerade nicht erstellt werden",
   "share.nativeTitle": "openByte-Speedtest-Ergebnis",
   "share.copyPrompt": "Diesen Link kopieren:",
-  "nav.speedTest": "Speedtest",
-  "nav.privacy": "Datenschutz",
-  "nav.impressum": "Impressum",
 
+  "announcement.complete":
+    "Speedtest abgeschlossen. Download {download}. Upload {upload}. Latenz {latency}.",
+  "announcement.completeWithGrade":
+    "Speedtest abgeschlossen. Download {download}. Upload {upload}. Latenz {latency}. Bufferbloat-Bewertung {grade}.",
+  "error.testInProgress": "Ein Test läuft bereits.",
+  "error.serverNotReady": "Der Server ist noch nicht bereit.",
+  "error.testFailed": "Speedtest fehlgeschlagen. Bitte erneut versuchen.",
+  "worker.unsupported": "Dieser Browser kann den Speedtest nicht ausführen.",
+  "worker.failed": "Der Speedtest wurde gestoppt. Bitte erneut versuchen.",
+  "worker.unreadable": "Der Speedtest hat ungültige Daten geliefert.",
+  "download.network":
+    "Netzwerkfehler während des Downloads. Bitte erneut versuchen.",
+  "upload.network":
+    "Netzwerkfehler während des Uploads. Bitte erneut versuchen.",
+  "server.overloaded":
+    "Der Server ist überlastet. Bitte in Kürze erneut versuchen.",
+  "download.noStreams": "Download-Test fehlgeschlagen. Bitte erneut versuchen.",
+  "upload.noStreams": "Upload-Test fehlgeschlagen. Bitte erneut versuchen.",
+  "error.resultNotFound":
+    "Ergebnis nicht gefunden oder nicht mehr verfügbar.",
+  "error.resultServer": "Serverfehler beim Laden des Ergebnisses.",
+  "error.resultUnavailable": "Ergebnis kann nicht geladen werden.",
+  "error.resultInvalidPayload": "Ungültige Ergebnisdaten.",
+  "error.resultRender": "Ergebnis kann nicht angezeigt werden.",
+  "error.resultInvalidId": "Dieser Ergebnislink ist ungültig.",
+  "error.resultTimeout":
+    "Das Laden des Ergebnisses dauert zu lange. Bitte erneut versuchen.",
+};
+
+const privacy = {
   "privacy.meta.title": "openByte — Datenschutz",
   "privacy.heading": "Datenschutz und Datenverarbeitung",
   "privacy.intro":
@@ -115,32 +149,10 @@ export const de = Object.freeze({
   "privacy.required.heading": "Erforderliche Daten und automatisierte Entscheidungen",
   "privacy.required.body":
     "Eine IP-Adresse ist technisch erforderlich, damit der Server antworten kann; ohne Netzwerkanfrage können Seite und Speedtest nicht bereitgestellt werden. Eine Messung durchzuführen und sie zu teilen ist freiwillig, und openByte begründet keine gesetzliche oder vertragliche Pflicht zur Datenbereitstellung. Es erstellt keine Profile und trifft keine Entscheidung im Sinne des Art. 22 DSGVO.",
+};
 
-  "announcement.complete":
-    "Speedtest abgeschlossen. Download {download}. Upload {upload}. Latenz {latency}.",
-  "announcement.completeWithGrade":
-    "Speedtest abgeschlossen. Download {download}. Upload {upload}. Latenz {latency}. Bufferbloat-Bewertung {grade}.",
-  "error.testInProgress": "Ein Test läuft bereits.",
-  "error.serverNotReady": "Der Server ist noch nicht bereit.",
-  "error.testFailed": "Speedtest fehlgeschlagen. Bitte erneut versuchen.",
-  "worker.unsupported": "Dieser Browser kann den Speedtest nicht ausführen.",
-  "worker.failed": "Der Speedtest wurde gestoppt. Bitte erneut versuchen.",
-  "worker.unreadable": "Der Speedtest hat ungültige Daten geliefert.",
-  "download.network":
-    "Netzwerkfehler während des Downloads. Bitte erneut versuchen.",
-  "upload.network":
-    "Netzwerkfehler während des Uploads. Bitte erneut versuchen.",
-  "server.overloaded":
-    "Der Server ist überlastet. Bitte in Kürze erneut versuchen.",
-  "download.noStreams": "Download-Test fehlgeschlagen. Bitte erneut versuchen.",
-  "upload.noStreams": "Upload-Test fehlgeschlagen. Bitte erneut versuchen.",
-  "error.resultNotFound":
-    "Ergebnis nicht gefunden oder nicht mehr verfügbar.",
-  "error.resultServer": "Serverfehler beim Laden des Ergebnisses.",
-  "error.resultUnavailable": "Ergebnis kann nicht geladen werden.",
-  "error.resultInvalidPayload": "Ungültige Ergebnisdaten.",
-  "error.resultRender": "Ergebnis kann nicht angezeigt werden.",
-  "error.resultInvalidId": "Dieser Ergebnislink ist ungültig.",
-  "error.resultTimeout":
-    "Das Laden des Ergebnisses dauert zu lange. Bitte erneut versuchen.",
+export const de = Object.freeze({
+  ...common,
+  ...(import.meta.catalog === "privacy" ? {} : measurements),
+  ...(import.meta.catalog === "measurements" ? {} : privacy),
 });
