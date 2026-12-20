@@ -338,18 +338,18 @@ test.describe("visual branding", () => {
         updateSpeed(20, "download");
 
         const canvas = document.getElementById("speedSparkline");
-        const box = canvas.getBoundingClientRect();
         return {
-          box: { width: box.width, height: box.height },
+          box: { width: canvas.clientWidth, height: canvas.clientHeight },
           backing: { width: canvas.width, height: canvas.height },
           inline: { width: canvas.style.width, height: canvas.style.height },
           ratio: devicePixelRatio,
         };
       });
 
-      expect(dimensions).toEqual({
-        box: { width: 240, height: 40 },
-        backing: { width: 480, height: 80 },
+      expect(dimensions.box.width).toBe(288);
+      expect(dimensions.box.height).toBeGreaterThan(0);
+      expect(dimensions).toMatchObject({
+        backing: { width: 576, height: dimensions.box.height * 2 },
         inline: { width: "", height: "" },
         ratio: 2,
       });

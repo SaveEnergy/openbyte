@@ -1,5 +1,9 @@
 /* Result advisory, metric help, and local history. */
 
+.share-notice {
+  display: none;
+}
+
 .results-advisory {
   max-width: 520px;
   margin-bottom: var(--space-lg);

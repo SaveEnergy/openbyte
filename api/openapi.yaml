@@ -256,7 +256,7 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
     delete:
       operationId: resetTheme
-      summary: Restore Classic and the deployment's original branding
+      summary: Restore the deployment's default theme and branding
       tags: [Theme]
       security:
         - ThemeAdmin: []

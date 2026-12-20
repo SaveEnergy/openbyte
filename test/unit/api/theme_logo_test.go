@@ -71,6 +71,9 @@ func TestThemeLogoPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := api.NewRouter(cfg, store).SetupRoutes()
+	if css := themeRequest(h, "GET", "/branding.css", "", "").Body.String(); strings.Contains(css, "/themes/") {
+		t.Fatal("deployment logos should retain the Classic presentation")
+	}
 	check := func(theme, contentType string, data []byte) {
 		t.Helper()
 		rec := themeRequest(h, "GET", "/branding/logo?theme="+theme, "", "")
@@ -116,6 +119,7 @@ func TestThemeLogoPublication(t *testing.T) {
 func TestInvalidLogoNeverPublishesPartialChanges(t *testing.T) {
 	store := newTestResultsStore(t)
 	h := api.NewRouter(adminConfig(), store).SetupRoutes()
+	original := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
 	encode := func(width int) []byte {
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, width, 3))); err != nil {
@@ -151,7 +155,7 @@ func TestInvalidLogoNeverPublishesPartialChanges(t *testing.T) {
 			if got := submitLogo(t, h, testToken, tc.edit, tc.parts...); got != tc.status {
 				t.Fatalf("got %d want %d", got, tc.status)
 			}
-			if css := themeRequest(h, "GET", "/branding.css", "", "").Body.String(); css != "" {
+			if css := themeRequest(h, "GET", "/branding.css", "", "").Body.String(); css != original {
 				t.Fatal("theme changed on rejected logo")
 			}
 			if saved, err := store.LoadTheme(t.Context()); saved != nil || err != nil {

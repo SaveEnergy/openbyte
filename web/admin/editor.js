@@ -304,7 +304,7 @@ $("editor").onsubmit = (e) => {
   if (!$("save").disabled) void publish(false);
 };
 $("reset").onclick = () => {
-  if (confirm(de ? "Für alle auf Classic, Serverfarben und Serverlogo zurücksetzen?" : "Restore Classic and the deployment colors and logo for everyone?")) {
+  if (confirm(de ? "Für alle das Standarddesign, die Serverfarben und das Serverlogo wiederherstellen?" : "Restore the deployment's default theme, colors and logo for everyone?")) {
     void publish(true);
   }
 };

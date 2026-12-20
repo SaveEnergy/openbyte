@@ -48,6 +48,7 @@
       >Skip to main content</a
     >
     <div class="app">
+      <div class="valley-mist" aria-hidden="true"></div>
       <!-- Minimal Header -->
       <header class="header">
         <div class="brand">
@@ -70,6 +71,12 @@
             <span class="server-dot"></span>
             <span class="server-text">Connecting...</span>
           </div>
+          <button type="button" class="mist-toggle" aria-pressed="true">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 9h10a3 3 0 1 0-3-3M2 12h17a2.5 2.5 0 1 0-2.5-2.5M4 15h10a3 3 0 1 1-3 3"/>
+            </svg>
+            <span data-i18n="preferences.motion">Motion</span>
+          </button>
           <details class="preferences-menu" id="preferencesMenu">
             <summary class="preferences-trigger">
               <svg
@@ -327,7 +334,7 @@
 
         <!-- Results State -->
         <section class="speed-section hidden" id="resultsState">
-          <h2 class="visually-hidden" data-i18n="result.heading">Result</h2>
+          <h2 class="visually-hidden" data-i18n="result.heading">Test complete</h2>
           <p
             class="visually-hidden"
             id="resultsAnnouncement"
@@ -374,6 +381,9 @@
             </div>
           </div>
           <p class="results-advisory hidden" id="resultsAdvisory"></p>
+          <p id="shareNotice" class="share-notice" data-i18n="share.notice">
+            Anyone with the link can see your results and public IP addresses.
+          </p>
           <div class="results-actions">
             <button
               class="restart-btn"
@@ -382,7 +392,7 @@
             >
               Test again
             </button>
-            <button class="share-btn hidden" id="shareBtn">Share</button>
+            <button class="share-btn hidden" id="shareBtn" aria-describedby="shareNotice">Share</button>
           </div>
           <details class="stats-help">
             <summary data-i18n="metric.helpSummary">

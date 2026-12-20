@@ -50,6 +50,8 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(page.locator("#studio")).toBeVisible();
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(token);
     const preview = page.frameLocator("#preview");
+    await expect(page.locator("#published")).toContainText("Nebelwald");
+    await expect(preview.locator(".valley-mist")).toHaveCSS("position", "fixed");
     await page.click('[data-theme-id="nebelwald"]');
     await page.fill("#primaryDark", "#111111");
     await expect(page.locator("#status")).toContainText("contrast");
@@ -59,6 +61,9 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(preview.locator("#speedNumber")).toHaveCSS("color", "rgb(252, 226, 155)");
     await page.click('[data-mode="light"]');
     await expect(preview.locator("#speedNumber")).toHaveCSS("color", "rgb(128, 83, 16)");
+    await page.click('[data-step="results"]');
+    await expect(preview.locator("#downloadResult")).toHaveCSS("color", "rgb(17, 24, 39)");
+    await expect(preview.locator(".result-primary .result-unit")).toHaveCSS("color", "rgb(51, 65, 85)");
     expect(await css()).toBe(original);
     await page.click("#save");
     await expect(page.locator("#published")).toContainText("Nebelwald");
@@ -82,9 +87,17 @@ test("previews, publishes and resets site themes without affecting other visitor
     await page.click('[data-step="results"]');
     await expect(preview.locator("#downloadResult")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await page.click('[data-theme-id="classic"]');
+    await page.click("#save");
+    await expect(page.locator("#published")).toContainText("Classic");
+    await visitor.goto(url);
+    await expect(visitor.locator(".mist-toggle")).toBeHidden();
+    expect(await visitor.evaluate(() =>
+      performance.getEntriesByType("resource").filter((r) => r.name.includes("/themes/")).length,
+    )).toBe(0);
     page.once("dialog", (dialog) => dialog.accept());
     await page.click("#reset");
-    await expect(page.locator("#published")).toContainText("Classic");
+    await expect(page.locator("#published")).toContainText("Nebelwald");
     expect(await css()).toBe(original);
     await page.click("#lock");
     await expect(page.locator("#login")).toBeVisible();

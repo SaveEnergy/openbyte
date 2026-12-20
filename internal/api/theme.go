@@ -43,6 +43,12 @@ type siteThemes struct {
 	adminDigest    []byte
 }
 
+const (
+	classicPreset = iota
+	nebelwaldPreset
+	feldbergPreset
+)
+
 func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 	palette, configured := cfg.BrandPalette()
 	classic := results.Theme{Name: "classic", PrimaryDark: "#00d4aa", PrimaryLight: "#00796b", SecondaryDark: "#667eea", SecondaryLight: "#667eea"}
@@ -55,9 +61,9 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 	s := &siteThemes{
 		store: store, impressum: cfg.ImpressumURL != "", adminDigest: cfg.ThemeAdminTokenSHA256,
 		presets: []results.Theme{
-			classic,
-			{Name: "nebelwald", PrimaryDark: "#ffda95", PrimaryLight: "#805310", SecondaryDark: "#a4f1d8", SecondaryLight: "#146454"},
-			{Name: "feldberg", PrimaryDark: "#ffcd7a", PrimaryLight: "#9c381e", SecondaryDark: "#a4eadb", SecondaryLight: "#165654"},
+			classicPreset:   classic,
+			nebelwaldPreset: {Name: "nebelwald", PrimaryDark: "#ffda95", PrimaryLight: "#805310", SecondaryDark: "#a4f1d8", SecondaryLight: "#146454"},
+			feldbergPreset:  {Name: "feldberg", PrimaryDark: "#ffcd7a", PrimaryLight: "#9c381e", SecondaryDark: "#a4eadb", SecondaryLight: "#165654"},
 		},
 	}
 	logos := &themeLogos{light: cfg.BrandLogo()}
@@ -66,6 +72,14 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 	}
 	s.defaultPalette = palette
 	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(palette, configured, logos.visible(), s.impressum))
+	// Keep the existing presentation for operator-supplied colors and logos.
+	if !configured && !logos.visible() {
+		if dusk, err := s.render(s.presets[nebelwaldPreset], logos); err == nil {
+			s.defaults = dusk
+		} else {
+			slog.Warn("theme: could not load Nebelwald, using Classic", "error", err)
+		}
+	}
 	s.active.Store(s.defaults)
 	if store != nil {
 		saved, err := store.LoadTheme(context.Background())
@@ -98,19 +112,25 @@ func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot,
 	}
 	t.PrimaryDark, t.PrimaryLight = palette.Dark.Primary, palette.Light.Primary
 	t.SecondaryDark, t.SecondaryLight = palette.Dark.Secondary, palette.Light.Secondary
-	if t == s.defaults.theme {
-		if logos == s.defaults.logos {
-			return s.defaults, nil
-		}
-		palette = s.defaultPalette
-		css := renderBrandingCSS(palette, palette.HasPrimary || palette.HasSecondary, logos.visible(), s.impressum)
-		return newThemeSnapshot(t, logos, css), nil
+	if t == s.defaults.theme && logos == s.defaults.logos {
+		return s.defaults, nil
 	}
-	css := renderBrandingCSS(palette, true, logos.visible(), s.impressum)
+	if t == s.presets[classicPreset] {
+		palette = s.defaultPalette
+	} else if t == s.presets[nebelwaldPreset] {
+		// The stock scene uses local foregrounds and retains the built-in
+		// brand and accessible light-mode tokens for preferences.
+		palette = config.BrandPalette{}
+	}
+	css := renderBrandingCSS(palette, palette.HasPrimary || palette.HasSecondary, logos.visible(), s.impressum)
 	switch t.Name {
 	case "classic":
 	case "nebelwald", "feldberg":
-		for _, path := range []string{"themes/scenic.css", "themes/" + t.Name + ".css"} {
+		paths := []string{"themes/scenic.css", "themes/" + t.Name + ".css"}
+		if t.Name == "nebelwald" && t != s.presets[nebelwaldPreset] {
+			paths = append(paths, "themes/nebelwald-custom.css")
+		}
+		for _, path := range paths {
 			style, err := web.ThemeFiles.ReadFile(path)
 			if err != nil {
 				return nil, err

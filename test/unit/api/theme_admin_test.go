@@ -100,6 +100,7 @@ func TestThemeEditorRequiresSecureTransport(t *testing.T) {
 
 func TestThemeEditorRejectsInvalidChanges(t *testing.T) {
 	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
+	original := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
 	for _, method := range []string{"GET", "PUT", "DELETE", "POST"} {
 		path := adminPath
 		if method == "POST" {
@@ -141,8 +142,8 @@ func TestThemeEditorRejectsInvalidChanges(t *testing.T) {
 	if rec.Code != 415 {
 		t.Errorf("missing content type: %d", rec.Code)
 	}
-	if css := themeRequest(h, "GET", "/branding.css", "", "").Body.String(); css != "" {
-		t.Fatalf("unexpected publication: %s", css)
+	if css := themeRequest(h, "GET", "/branding.css", "", "").Body.String(); css != original {
+		t.Fatal("unexpected publication")
 	}
 }
 
@@ -154,6 +155,9 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	h := api.NewRouter(cfg, store).SetupRoutes()
 	css := func() string { return themeRequest(h, "GET", "/branding.css", "", "").Body.String() }
 	original := css()
+	if strings.Contains(original, "/themes/") || !strings.Contains(original, "--brand-primary: #ffcc00") {
+		t.Fatal("environment colors should retain the Classic presentation")
+	}
 	var data struct{ Presets []results.Theme }
 	if err := json.Unmarshal(themeRequest(h, "GET", adminPath, testToken, "").Body.Bytes(), &data); err != nil || len(data.Presets) != 3 {
 		t.Fatalf("get presets: %+v %v", data, err)
@@ -191,6 +195,28 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	store.Close()
 	if rec := themeRequest(h, "PUT", adminPath, testToken, `{"name":"classic","primaryDark":"#abcdef","primaryLight":"#006633","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`); rec.Code != 503 || css() != original {
 		t.Fatal("database failure must leave current theme unchanged")
+	}
+}
+
+func TestPublishedClassicSurvivesUnbrandedRestart(t *testing.T) {
+	cfg, store := adminConfig(), newTestResultsStore(t)
+	h := api.NewRouter(cfg, store).SetupRoutes()
+	current := func() string { return themeRequest(h, "GET", "/branding.css", "", "").Body.String() }
+	dusk := current()
+	if !strings.Contains(dusk, "nebelwald.webp") {
+		t.Fatal("expected Nebelwald on an unbranded deployment")
+	}
+	const classic = `{"name":"classic","primaryDark":"#00d4aa","primaryLight":"#00796b","secondaryDark":"#667eea","secondaryLight":"#667eea"}`
+	if saved := themeRequest(h, "PUT", adminPath, testToken, classic); saved.Code != 200 {
+		t.Fatalf("publishing Classic: %d", saved.Code)
+	}
+	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
+	if current() != "" {
+		t.Fatal("Classic should retain the built-in palette and request no artwork after restart")
+	}
+	h = api.NewRouter(cfg, store).SetupRoutes()
+	if reset := themeRequest(h, "DELETE", adminPath, testToken, ""); reset.Code != 200 || current() != dusk {
+		t.Fatal("reset did not restore the unbranded deployment's original scene")
 	}
 }
 

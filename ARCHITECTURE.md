@@ -40,8 +40,12 @@ the UI obtains the configured server name from its same-origin
   unversioned paths.
 - The unlinked theme editor uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
-  copy of the page. Visitors never load the editor. Classic requests no
-  scenic artwork. Nebelwald uses a static forest photograph with CSS mist.
+  copy of the page. Visitors never load the editor. Published designs take
+  precedence over the deployment default. Unbranded deployments use
+  Nebelwald at dusk. Its photograph masks two drifting copies of a small
+  mist texture. CSS handles motion independently of the measurement loop.
+  Deployments with brand colors or logos default to Classic, which requests
+  no scenic artwork.
   Feldberg uses a pre-rendered landscape and a gondola positioned by the
   same determinate progress value as the instrument. Both respect reduced motion.
 

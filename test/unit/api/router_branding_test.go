@@ -75,8 +75,15 @@ func TestBrandingCSSHeadAndDefaultResponse(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: "+statusWantFmt, method, rec.Code, http.StatusOK)
 		}
-		if rec.Body.Len() != 0 {
-			t.Fatalf("%s default branding CSS body = %q, want empty", method, rec.Body.String())
+		if method == http.MethodHead && rec.Body.Len() != 0 {
+			t.Fatal("HEAD must not return the default stylesheet")
+		}
+		if method == http.MethodGet {
+			css := rec.Body.String()
+			if !strings.Contains(css, "/themes/nebelwald.webp") || !strings.Contains(css, "/themes/mist.webp") ||
+				strings.Contains(css, "--brand-primary:") || strings.Contains(css, "feldberg.webp") {
+				t.Fatal("expected the dusk scene with the built-in brand palette")
+			}
 		}
 		if got := rec.Header().Get(cacheControlKey); got != noStoreHeader {
 			t.Fatalf("%s cache-control = %q", method, got)

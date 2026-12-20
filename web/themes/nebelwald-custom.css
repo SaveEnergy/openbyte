@@ -1,0 +1,33 @@
+/* Edited palettes use the colors validated against each mode's surface. */
+:root {
+  --go-fill: var(--brand-primary);
+  --go-ink: var(--on-brand);
+  --sunset: var(--download-color);
+  --spruce: var(--upload-color);
+  --panel-ink: var(--text-primary);
+  --panel-label: var(--text-secondary);
+}
+#testingState {
+  --reading: var(--instrument-color);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-primary) 97%, transparent);
+  padding: clamp(1rem, 4vw, 2rem);
+  border-radius: 1.5rem;
+  --snow: var(--panel-ink);
+  --haze: var(--panel-label);
+  --rule: var(--control-border);
+}
+#testingState .cancel-btn {
+  background: var(--bg-secondary);
+  border-color: var(--control-border);
+}
+.app .results-main {
+  background: var(--bg-primary);
+  --snow: var(--panel-ink);
+  --haze: var(--panel-label);
+  --rule: var(--control-border);
+  border-radius: 1rem;
+  border: none;
+}
+.app .results-advisory { color: var(--ice); }
+#resultsState h2::before { color: var(--ice); }

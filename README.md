@@ -152,6 +152,14 @@ Dark, or System preference on the speed-test, shared-result, and privacy pages.
 
 ### Site themes
 
+Nebelwald at dusk is the default for unbranded installations. Its Black
+Forest backdrop stays at dusk in both appearance modes. The **Motion**
+button pauses the mist for the current page. Visitors who prefer reduced
+motion see a still scene automatically.
+
+Deployments with environment-configured brand colors or a logo start with
+Classic. A published theme takes precedence over either default.
+
 The optional [Theme studio](DEPLOYMENT.md#theme-studio) switches the whole
 server between Classic, Nebelwald and Feldberg. Preview the start screen,
 both transfer directions and results in light or dark mode. Upload one PNG

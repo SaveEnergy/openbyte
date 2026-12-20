@@ -49,9 +49,12 @@ test.describe("brand and localized layout", () => {
     });
   });
 
-  test("keeps mint branding while using accessible light-theme text", async ({
+  test("Classic keeps mint branding while using accessible light-theme text", async ({
     page,
   }) => {
+    await page.route("**/branding.css", (route) =>
+      route.fulfill({ contentType: "text/css", body: "" }),
+    );
     await page.goto("/");
     const styles = await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement);
@@ -106,6 +109,33 @@ test.describe("brand and localized layout", () => {
     expect(styles.fontSynthesis).toBe("none");
   });
 
+  test("Nebelwald keeps dusk, supports pausing and honors reduced motion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    const motion = page.getByRole("button", { name: "Bewegung" });
+    const mist = page.locator(".valley-mist");
+    const layers = () => mist.evaluate((node) =>
+      ["::before", "::after"].map((layer) => {
+        const style = getComputedStyle(node, layer);
+        return style.animationName === "none" ? "none" : style.animationPlayState;
+      }),
+    );
+    await expect(motion).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#startBtn")).toHaveCSS("background-color", "rgb(230, 244, 251)");
+    expect(await layers()).toEqual(["running", "running"]);
+    await motion.click();
+    await expect(motion).toHaveAttribute("aria-pressed", "false");
+    expect(await layers()).toEqual(["paused", "paused"]);
+    await motion.click();
+    expect(await layers()).toEqual(["running", "running"]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(motion).toBeHidden();
+    expect(await layers()).toEqual(["none", "none"]);
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    expect(await page.evaluate(() => getComputedStyle(document.body, "::before").backgroundImage))
+      .toContain("nebelwald.webp?dusk");
+  });
+
   test("keeps the preferences trigger and panel inside narrow headers", async ({
     page,
   }) => {
@@ -121,6 +151,8 @@ test.describe("brand and localized layout", () => {
         return {
           scrollWidth: document.documentElement.scrollWidth,
           viewportWidth: innerWidth,
+          wordmark: rect(".brand-wordmark"),
+          motion: rect(".mist-toggle"),
           trigger: rect(".preferences-trigger"),
           panel: rect(".preferences-panel"),
           select: rect("#languageSelect"),
@@ -132,6 +164,11 @@ test.describe("brand and localized layout", () => {
         };
       });
       expect(layout.scrollWidth).toBeLessThanOrEqual(layout.viewportWidth);
+      expect(layout.wordmark.right).toBeLessThanOrEqual(layout.motion.left);
+      expect(layout.motion.height).toBeGreaterThanOrEqual(44);
+      expect(await page.locator(".brand-wordmark").evaluate(
+        (node) => node.scrollWidth <= node.clientWidth,
+      )).toBe(true);
       for (const control of [
         layout.trigger,
         layout.panel,
@@ -192,6 +229,8 @@ test.describe("brand and localized layout", () => {
     await page.goto("/");
     await showSyntheticResult(page);
     await expect(page.locator("#restartBtn")).toBeFocused();
+    await expect(page.locator("#shareBtn")).toHaveAccessibleDescription(/öffentlichen IP-Adressen/);
+    await expect(page.locator("#shareNotice")).toBeInViewport({ ratio: 1 });
     for (const id of ["#downloadResult", "#uploadResult", "#restartBtn", "#shareBtn"]) {
       await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
     }

@@ -169,9 +169,10 @@ HTTP is accepted only with a direct loopback peer and loopback host.
 4. **Publish theme** saves the complete selection to the server's SQLite
    database. New page loads pick it up immediately. Open pages keep their
    current design until reloaded. Switching designs keeps the selected logo.
-   **Reset server** removes the saved overrides after confirmation and restores
-   Classic with the current environment colors and logos. Legal links remain
-   environment controlled.
+   **Reset server** removes the saved overrides after confirmation. The
+   deployment default is Nebelwald at dusk unless you set brand colors or a
+   logo in the environment. With either configured, the default is Classic
+   with those colors and logos. Legal links remain environment controlled.
 
 To rotate access, replace the digest and restart. Removing it disables the
 editor and leaves the published design in place. Reset first if you also

@@ -9,6 +9,7 @@ export const en = Object.freeze({
   "preferences.title": "Preferences",
   "preferences.language": "Language",
   "preferences.appearance": "Appearance",
+  "preferences.motion": "Motion",
   "language.system": "System · {locale}",
   "theme.system": "System",
   "theme.light": "Light",
@@ -35,7 +36,7 @@ export const en = Object.freeze({
   "test.phaseInProgress": "{phase} in progress",
   "test.cancel": "Cancel",
 
-  "result.heading": "Result",
+  "result.heading": "Test complete",
   "result.download": "Download",
   "result.upload": "Upload",
   "result.sharedHeading": "Test result",
@@ -66,6 +67,7 @@ export const en = Object.freeze({
 
   "action.testAgain": "Test again",
   "action.share": "Share",
+  "share.notice": "Anyone with the link can see your results and public IP addresses.",
   "action.runOwnTest": "Run your own test",
   "action.runSpeedTest": "Run a speed test",
   "share.preparing": "Creating link…",
