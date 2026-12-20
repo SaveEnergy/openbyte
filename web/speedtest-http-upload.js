@@ -64,22 +64,20 @@ function roundPayloadSize(bytes) {
   return Math.ceil(bytes / unit) * unit;
 }
 
-function resolveUploadPayloadSize(chunkSize, duration, adaptive) {
-  if (duration < TEST_CONFIG.ADAPTIVE_FAST_MEASURE_SECONDS) return chunkSize;
-  const minPayload = Math.max(chunkSize, TEST_CONFIG.UPLOAD_MIN_PAYLOAD_BYTES);
-  const bestMbps = Number(adaptive?.bestMbps);
-  const streams = Math.max(1, Number(adaptive?.selectedStreams) || 1);
-  if (!Number.isFinite(bestMbps) || bestMbps <= 0) return minPayload;
-
-  const perStreamBytesPerMs = (bestMbps * 1_000_000) / 8 / streams / 1000;
-  const targetBytes =
-    perStreamBytesPerMs * TEST_CONFIG.UPLOAD_TARGET_REQUEST_MS;
-  return roundPayloadSize(
-    Math.min(
-      TEST_CONFIG.UPLOAD_MAX_PAYLOAD_BYTES,
-      Math.max(minPayload, targetBytes),
-    ),
+function resolveUploadPayloadSize({ bestMbps, streams, duration, isRamp }) {
+  if (!Number.isFinite(bestMbps) || bestMbps <= 0) return HTTP_CHUNK_BYTES;
+  // Fetch reports bytes at completion. Aim for at least six responses per
+  // stream so short windows can get samples on both sides of warm-up.
+  const targetMs = Math.min(
+    (duration * 1000) / 6,
+    TEST_CONFIG.UPLOAD_TARGET_REQUEST_MS,
   );
+  const maxBytes =
+    isRamp || duration < TEST_CONFIG.ADAPTIVE_FAST_MEASURE_SECONDS
+      ? HTTP_CHUNK_BYTES
+      : TEST_CONFIG.UPLOAD_MAX_PAYLOAD_BYTES;
+  const bytesPerMs = (bestMbps * 1_000_000) / 8 / streams / 1000;
+  return roundPayloadSize(Math.min(maxBytes, bytesPerMs * targetMs));
 }
 
 async function readUploadResponseBytes(res, fallbackBytes) {
@@ -161,10 +159,9 @@ async function runUploadWindow(options) {
     onProgress,
     signal,
     isRamp = false,
-    adaptive,
   } = options;
   const startTime = performance.now();
-  const blobSize = resolveUploadPayloadSize(HTTP_CHUNK_BYTES, duration, adaptive);
+  const blobSize = resolveUploadPayloadSize(options);
   const metricsState = {
     totalBytes: 0,
     allBytes: 0,
@@ -196,7 +193,8 @@ async function runUploadWindow(options) {
   }
   await Promise.all(streamPromises);
 
-  const endNow = Math.min(performance.now(), endTimeRef.value);
+  const finishedAt = performance.now();
+  const endNow = Math.min(finishedAt, endTimeRef.value);
   const actualMeasureStart =
     metricsState.measureStartTime > 0
       ? metricsState.measureStartTime
@@ -210,6 +208,12 @@ async function runUploadWindow(options) {
   throwIfZeroBytes(metricsState, metricsState.totalBytes, "upload");
   if (isRamp && metricsState.sawOverload) {
     throw createCodedError("server.overloaded");
+  }
+  // A slow first POST can outlast the ramp. Use its full elapsed time only
+  // for sizing the next window. Never report warm-up bytes as the result.
+  if (isRamp && metricsState.totalBytes === 0 && metricsState.allBytes > 0) {
+    const elapsedMs = Math.max(finishedAt - startTime, 1);
+    return (metricsState.allBytes * 8) / elapsedMs / 1000;
   }
 
   return Math.max(avgSpeed, 0);

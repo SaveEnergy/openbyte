@@ -129,6 +129,7 @@ export async function runAdaptiveHTTPTest(options) {
         duration: config.rampDuration,
         streams,
         isRamp: true,
+        bestMbps: best.mbps,
       });
     } catch (err) {
       if (best.mbps > 0) break;
@@ -153,10 +154,7 @@ export async function runAdaptiveHTTPTest(options) {
   const mbps = await runWindow({
     duration: measureDuration,
     streams: best.streams,
-    adaptive: {
-      selectedStreams: best.streams,
-      bestMbps: best.mbps,
-    },
+    bestMbps: best.mbps,
   });
   return Math.max(mbps, 0);
 }

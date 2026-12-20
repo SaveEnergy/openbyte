@@ -8,6 +8,8 @@ in Git history and pull requests, not release notes.
 ### Changed
 
 - Building openByte from source now requires Go 1.27.5 or later.
+- Slower uplinks now use smaller upload requests so long transfers during
+  warm-up no longer leave the measurement without samples on common links.
 
 ### Security
 

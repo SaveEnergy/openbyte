@@ -14,6 +14,14 @@ Use the [browser harness](test/perf/README.md) to repeat the comparison against
 two deployments from a separate client. Local runs share CPU and memory
 bandwidth between the server and Chromium.
 
+Uploads start with a 1 MiB probe. Each subsequent window uses the fastest
+ramp rate divided by the new stream count to target at least six responses
+per window, with a target request duration of at most 500 ms. Requests round
+up to 64 KiB units and are capped at 1 MiB during ramping and short tests,
+or 64 MiB for normal measurement. If the first response outlasts the ramp,
+its full elapsed time guides sizing. Reported speed still uses only the
+portion of completed requests overlapping the post-warm-up measurement.
+
 ## Curated benchmarks
 
 ```bash
