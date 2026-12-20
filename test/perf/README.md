@@ -10,6 +10,12 @@ BENCH_COUNT=5 BENCH_TIME=2s make perf-bench
 The package list is [`bench_packages.txt`](bench_packages.txt). Compare saved
 outputs with `benchstat` manually when an experiment has an explicit baseline.
 
+To compare upload buffers with and without the network stack, run
+
+```bash
+go test ./internal/api -run '^$' -bench 'LoopbackUpload|UploadHandler' -cpu=1,4 -benchmem -count=5
+```
+
 ## End-to-end browser measurements
 
 Run `make setup` first. For a direct TLS comparison, leave loopback ports
@@ -47,11 +53,12 @@ Use even run counts for equal numbers of first positions.
 
 ### Single endpoint and experimental modes
 
-Run the page-load comparison against an embedded build with `WEB_ROOT`
-unset. Each run uses a fresh Chromium context and two navigations. A DOM
-observer records `readyMs` when GO is enabled. `transferBytes` counts the
-navigation and same-origin resources completed by then. `cached` counts
-those resources with zero transfer size. `fcpMs` records first contentful
+Run the page-load comparison against `make build` with `WEB_ROOT` unset
+to measure the bundled release UI. Each run uses a fresh Chromium context
+and two navigations. A DOM observer records `readyMs` when GO is enabled.
+`transferBytes` counts the navigation and same-origin resources completed
+by then. `cached` counts those resources with zero transfer size.
+`fcpMs` records first contentful
 paint. The separate `loadMs` event can include background artwork that
 finishes after GO. `totalBytes` includes the navigation and all same-origin
 resources observed at collection time. `networkResources` counts those

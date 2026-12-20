@@ -44,6 +44,11 @@ test.describe("openByte UI", () => {
     await expect(page.locator("#duration")).toHaveCount(0);
     await expect(page.locator("#streams")).toHaveCount(0);
 
+    const scripts = new Set();
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith(".js")) scripts.add(path);
+    });
     await page.locator("#startBtn").click();
     await expect(page.locator("#resultsState")).toBeVisible({
       timeout: 60_000,
@@ -60,6 +65,7 @@ test.describe("openByte UI", () => {
     expect(
       workerUrls.some((url) => url.includes("speedtest-worker.js")),
     ).toBeTruthy();
+    expect([...scripts]).toEqual([new URL(workerUrls[0]).pathname]);
     await expect(page.locator("#historySection")).toBeHidden();
     expect(
       await page.evaluate(() => localStorage.getItem("openbyte-history")),

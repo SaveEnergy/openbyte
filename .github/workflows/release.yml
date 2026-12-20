@@ -63,6 +63,7 @@ jobs:
           SHORT_SHA="${GITHUB_SHA:0:7}"
           VERSION="${SEMVER}+${SHORT_SHA}"
           mkdir -p dist
+          go run ./scripts/build-web
 
           build_release() {
             local os="$1"
@@ -71,7 +72,7 @@ jobs:
             local out="dist/openbyte_${SEMVER}_${os}_${arch}"
             mkdir -p "$out"
 
-            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "$out/openbyte" ./cmd/openbyte
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -overlay=bin/web/overlay.json -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "$out/openbyte" ./cmd/openbyte
 
             (cd "$out" && tar -czf "../openbyte_${SEMVER}_${os}_${arch}.tar.gz" .)
             rm -rf "$out"

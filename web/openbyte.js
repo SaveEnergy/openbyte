@@ -1,5 +1,7 @@
 /** Main entry: wiring, network detection, share/init, and test lifecycle. */
 
+import { HISTORY_PREFERENCE_EVENT } from "./preferences.js";
+import "./stats-help.js";
 import {
   state,
   elements,
@@ -29,7 +31,6 @@ import {
   renderNetworkState,
 } from "./network.js";
 import { renderHistory, saveHistoryEntry } from "./history.js";
-import { HISTORY_PREFERENCE_EVENT } from "./preferences.js";
 
 function testErrorKey(error) {
   const code = error?.code;

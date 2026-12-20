@@ -1,0 +1,77 @@
+// Command build-web prepares a Go embed overlay for release binaries.
+// Leave web/ untouched so development and ordinary Go builds always use source.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"log"
+	"os"
+	"path/filepath"
+
+	"github.com/evanw/esbuild/pkg/api"
+)
+
+const out = "bin/web"
+
+func main() {
+	if err := os.MkdirAll(out, 0755); err != nil {
+		log.Fatal(err)
+	}
+	files := make(map[string]string)
+	write := func(name string, data []byte) {
+		target := filepath.Join(out, name)
+		if err := os.WriteFile(target, data, 0644); err != nil {
+			log.Fatal(err)
+		}
+		files[filepath.Join("web", name)] = target
+	}
+
+	// Keep the application's state module shared with the browser harness.
+	// The worker runs in a separate realm and needs no external imports.
+	for _, entry := range []string{"openbyte.js", "results.js", "preferences.js", "speedtest-worker.js"} {
+		options := api.BuildOptions{
+			EntryPoints:       []string{filepath.Join("web", entry)},
+			Bundle:            true,
+			Format:            api.FormatESModule,
+			Target:            api.ES2022,
+			LogLevel:          api.LogLevelWarning,
+			MinifyIdentifiers: true,
+			MinifyWhitespace:  true,
+			MinifySyntax:      true,
+		}
+		if entry == "openbyte.js" {
+			options.External = []string{"./state.js"}
+		}
+		result := api.Build(options)
+		if len(result.Errors) != 0 || len(result.OutputFiles) != 1 {
+			log.Fatalf("could not bundle %s", entry)
+		}
+		write(entry, result.OutputFiles[0].Contents)
+	}
+
+	// Downloading the original module graph would defeat bundling. Only
+	// preload the one dependency still imported by the home page.
+	for _, name := range []string{"index.html", "results.html", "privacy.html"} {
+		page, err := os.ReadFile(filepath.Join("web", name))
+		if err != nil {
+			log.Fatal(err)
+		}
+		var html bytes.Buffer
+		for line := range bytes.Lines(page) {
+			if bytes.Contains(line, []byte(`rel="modulepreload"`)) && !bytes.Contains(line, []byte(`href="/state.js"`)) {
+				continue
+			}
+			html.Write(line)
+		}
+		write(name, html.Bytes())
+	}
+
+	overlay, err := json.Marshal(map[string]any{"Replace": files})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "overlay.json"), overlay, 0644); err != nil {
+		log.Fatal(err)
+	}
+}

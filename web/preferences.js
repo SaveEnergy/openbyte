@@ -1,7 +1,7 @@
 /** Shared disclosure behavior and device-storage preferences. */
 
+import "./branding.js";
 import "./i18n.js";
-import "./theme.js";
 
 const HISTORY_KEY = "openbyte-history";
 const HISTORY_ENABLED_KEY = "openbyte-history-enabled";

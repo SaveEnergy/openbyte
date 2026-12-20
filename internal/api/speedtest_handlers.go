@@ -47,7 +47,6 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		deadline = requestDeadline
 	}
 	controller := http.NewResponseController(w)
-	_ = refreshReadDeadline(controller, deadline)
 	// Unblock a stalled body even when the ResponseWriter cannot set deadlines.
 	// Successful uploads stop the timer without creating a waiting goroutine.
 	closeTimer := time.AfterFunc(time.Until(deadline), func() { _ = r.Body.Close() })

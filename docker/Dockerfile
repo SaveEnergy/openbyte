@@ -14,16 +14,21 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download
 
-# Copy source (web/ needed for //go:embed)
+# Bundle the embedded browser entry points before compiling the server.
+COPY scripts/build-web/ ./scripts/build-web/
+COPY web/ ./web/
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
+    go run ./scripts/build-web
+
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
-COPY web/ ./web/
 
 # Build openbyte binary
 FROM builder-base AS builder-openbyte
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /openbyte ./cmd/openbyte
+    CGO_ENABLED=0 GOOS=linux go build -overlay=bin/web/overlay.json -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /openbyte ./cmd/openbyte
 
 # Server image
 FROM alpine:3.25 AS server

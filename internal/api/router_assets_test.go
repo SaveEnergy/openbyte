@@ -63,10 +63,12 @@ func TestEmbeddedStylesheet(t *testing.T) {
 func TestEmbeddedAssetRelease(t *testing.T) {
 	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
 	prefix := "/assets/" + embeddedRelease.revision + "/"
-	for _, page := range []string{"/", "/results.html", "/privacy"} {
+	for page, script := range map[string]string{
+		"/": "openbyte.js", "/results.html": "results.js", "/privacy": "preferences.js",
+	} {
 		rec := serveStaticRequest(h, "GET", page, "gzip", "")
 		html := string(gunzipBody(t, rec.Body.Bytes()))
-		if rec.Header().Get(headerCacheControl) != valueNoStore || !strings.Contains(html, prefix+"branding.js") ||
+		if rec.Header().Get(headerCacheControl) != valueNoStore || !strings.Contains(html, `src="`+prefix+script+`"`) ||
 			!strings.Contains(html, prefix+"site.css") || !strings.Contains(html, prefix+"fonts/dm-sans-latin.woff2") ||
 			!strings.Contains(html, `href="/branding.css"`) {
 			t.Fatalf("incorrect asset links or caching on %s", page)

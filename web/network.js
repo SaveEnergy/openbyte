@@ -1,6 +1,6 @@
 /** Server health, client IP discovery, and network display. */
 
-import { API_BASE, elements, state, TEST_CONFIG } from "./state.js";
+import { API_BASE, elements, probeSkips, state, TEST_CONFIG } from "./state.js";
 import { t } from "./i18n.js";
 import { fetchWithTimeout, parseJSONOrThrow } from "./utils.js";
 
@@ -21,7 +21,6 @@ try {
  * device storage before the user has made a choice.
  */
 const PROBE_SKIP_TTL_MS = 24 * 60 * 60 * 1000;
-const probeSkips = Object.create(null);
 
 function shouldSkipProbe(host) {
   const expiry = probeSkips[host];

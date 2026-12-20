@@ -25,18 +25,10 @@ func (h *SpeedTestHandler) readUploadBody(
 	controller *http.ResponseController,
 	deadline time.Time,
 ) (totalBytes int64, readFailed bool) {
-	// Small probes and slow senders never need a full bulk buffer. Promote
-	// once, only when the reader fills the buffer and has more to send.
-	small := h.smallUploadBufPool.Get().(*[initialUploadBufferSize]byte)
-	buf := small[:]
-	var large *[uploadReadBufferSize]byte
-	defer func() {
-		if large == nil {
-			h.smallUploadBufPool.Put(small)
-		} else {
-			h.uploadBufPool.Put(large)
-		}
-	}()
+	// The body is discarded. Reuse the same small region for every read,
+	// even when a fast sender fills it repeatedly.
+	buf := h.uploadBufPool.Get().(*[uploadReadBufferSize]byte)
+	defer h.uploadBufPool.Put(buf)
 	done := r.Context().Done()
 	var nextDeadlineRefresh time.Time
 	for {
@@ -53,15 +45,10 @@ func (h *SpeedTestHandler) readUploadBody(
 			_ = refreshReadDeadline(controller, deadline)
 			nextDeadlineRefresh = now.Add(speedtestDeadlineRefreshPeriod)
 		}
-		n, err := r.Body.Read(buf)
+		n, err := r.Body.Read(buf[:])
 		totalBytes += int64(n)
 		if err != nil {
 			return totalBytes, !errors.Is(err, io.EOF)
-		}
-		if large == nil && n == len(buf) && (r.ContentLength < 0 || r.ContentLength-totalBytes > int64(n)) {
-			h.smallUploadBufPool.Put(small)
-			large = h.uploadBufPool.Get().(*[uploadReadBufferSize]byte)
-			buf = large[:]
 		}
 	}
 }

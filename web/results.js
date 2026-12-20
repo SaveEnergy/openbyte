@@ -1,5 +1,7 @@
 /** Results page: load shared result by ID, render speed/latency/bufferbloat. */
 
+import "./preferences.js";
+import "./stats-help.js";
 import {
   consumeErrorBody,
   fetchWithTimeout,

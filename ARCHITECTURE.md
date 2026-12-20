@@ -28,6 +28,11 @@ Measurement pings return only the client IP.
 - Adaptive ramping saturates the link, then measures using the selected stream count.
 - Client IP discovery stays eager on page load. `/api/v1/ping` alone allows cross-origin reads so the UI can probe dedicated IPv4/IPv6 hostnames; all other API routes are same-origin.
 - Static serving derives its allowed paths from `web/embed.go`; `WEB_ROOT` can override those files but cannot expose additional paths.
+- `make build`, release archives, Docker and Playwright use
+  `scripts/build-web` to bundle the three page entry points and the worker
+  with esbuild. A Go embed overlay replaces their contents and removes
+  redundant module preloads without writing to `web/`. The server binary
+  needs no JavaScript toolchain. Plain `go build` embeds the source graph.
 - Embedded pages link to JavaScript, CSS and WOFF2 files under a common
   content revision. Relative imports, worker modules and fonts follow that
   revision. Only a matching revision receives a year of immutable caching.
@@ -58,9 +63,8 @@ Measurement pings return only the client IP.
   statement. A store within its limit skips ordering the rows. Ties still
   favor the lexicographically larger share ID.
 - `internal/results/store_retry.go` owns the shared SQLite busy-retry policy for reads, inserts, migrations, and cleanup. A save keeps the same busy deadline across ID collisions; exhausted retries retain the SQLite cause and expose `ErrStoreRetryable`.
-- Uploads borrow a 64 KiB buffer. A reader that fills it and has more than
-  another buffer left, or an unknown remaining length, can switch once to
-  the 1 MiB pool. Both pools belong to the speed-test handler.
+- Each active upload borrows one 64 KiB read buffer from the speed-test
+  handler's pool. Its size stays fixed regardless of body length and rate.
 - Uploads use one deadline timer to unblock stalled bodies, stopped when the request finishes. The earlier of the request deadline and configured duration wins; successful uploads need no waiting goroutine or child context.
 - Config comes from defaults and environment variables.
 - The optional theme API uses a digest configured via the environment, a

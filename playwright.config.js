@@ -42,7 +42,7 @@ module.exports = defineConfig({
   },
   webServer: {
     // env (not a shell prefix) keeps the command portable across platforms.
-    command: "go run ./cmd/openbyte",
+    command: "go run ./scripts/build-web && go run -overlay=bin/web/overlay.json ./cmd/openbyte",
     env: {
       BIND_ADDRESS: "127.0.0.1",
       PORT: "8080",

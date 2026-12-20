@@ -2,12 +2,54 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
+
+// BenchmarkLoopbackUpload includes socket reads and the net/http protocol
+// stacks. In-memory readers alone hide the cost of smaller read buffers.
+func BenchmarkLoopbackUpload(b *testing.B) {
+	for _, protocol := range []string{"http1", "h2"} {
+		b.Run(protocol, func(b *testing.B) {
+			router := NewRouter(nil, nil)
+			server := httptest.NewUnstartedServer(router.SetupRoutes())
+			server.EnableHTTP2 = protocol == "h2"
+			if server.EnableHTTP2 {
+				server.StartTLS()
+			} else {
+				server.Start()
+			}
+			defer server.Close()
+			client := server.Client()
+			url := server.URL + "/api/v1/upload"
+			body := bytes.Repeat(router.speedtest.randomData, 2)
+			b.SetBytes(int64(len(body)))
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() {
+					res, err := client.Post(url, contentTypeOctetStream, bytes.NewReader(body))
+					if err != nil {
+						b.Error(err)
+						return
+					}
+					data, err := io.ReadAll(res.Body)
+					res.Body.Close()
+					var reply uploadResponse
+					if err != nil || res.StatusCode != http.StatusOK || (res.ProtoMajor == 2) != server.EnableHTTP2 ||
+						json.Unmarshal(data, &reply) != nil || reply.Bytes != int64(len(body)) {
+						b.Errorf("unexpected upload response: %s %s %q (read error %v)", res.Proto, res.Status, data, err)
+						return
+					}
+				}
+			})
+		})
+	}
+}
 
 // BenchmarkUploadHandler includes slot accounting, request deadlines and teardown.
 func BenchmarkUploadHandler(b *testing.B) {
@@ -63,6 +105,7 @@ func BenchmarkReadUploadBody(b *testing.B) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", body)
 	deadline := time.Now().Add(24 * time.Hour)
 
+	b.SetBytes(bodySize)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {

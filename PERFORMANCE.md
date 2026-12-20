@@ -52,6 +52,16 @@ finishes preparing the measurement payload before the measurement timer starts.
 
 ## Page delivery
 
+`make build` uses esbuild's Go API at build time. The home page requests
+the application bundle and a separate `state.js` shared with direct module
+imports. The results and privacy pages each request one script. A worker
+loads both transfer directions in one module after GO. The second worker
+can reuse that response from the browser cache.
+
+The generated files and Go overlay live under `bin/web/`. Plain `go build`
+and `make dev` still use the original modules. Compare the same build path
+on both sides when measuring unrelated changes.
+
 The embedded UI versions the JavaScript, CSS and font graph together so
 returning visitors can reuse these files without network revalidation.
 The server expands the local imports in `web/site.css` once at startup.
@@ -68,8 +78,7 @@ that can change while the server is running.
 The home page preloads the metadata ping and the modules needed for startup.
 For Nebelwald and Feldberg, the embedded page response also advertises
 the current background image in a `Link` header.
-The normal readiness check consumes that ping and controls GO. Transfer
-modules load together in the first worker only after the user starts a test.
+The normal readiness check consumes that ping and controls GO.
 Latency sampling keeps all 24 probes and limits live display updates to
 one per 100 ms. Worker progress uses the chunk or POST completion timestamp.
 
@@ -96,6 +105,13 @@ file-backed database containing 10,000 recent results with no excess rows.
 deadline setup, and teardown. Its in-memory byte rate is not network throughput.
 Compare allocation counts separately from elapsed time, and use `-cpu=1,4` to
 check both serial and concurrent request overhead.
+
+`BenchmarkLoopbackUpload` posts 8 MiB through the full router over plain
+HTTP/1.1 and TLS HTTP/2. It validates the protocol and acknowledged byte
+count. Use it alongside the in-memory benchmark when changing read sizes.
+At the default limit of 200 simultaneous uploads the active handler read
+buffers total at most 12.5 MiB. This excludes idle pooled buffers, socket
+queues and the HTTP and TLS stacks.
 
 ## Profiling
 

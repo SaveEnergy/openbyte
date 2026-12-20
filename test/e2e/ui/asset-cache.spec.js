@@ -12,12 +12,14 @@ test("repeat visits reuse the embedded UI but still fetch branding and readiness
   expect(entry).toMatch(/^\/assets\/[a-f0-9]{24}\/openbyte\.js$/);
   const resources = await page.evaluate(() => performance.getEntriesByType("resource")
     .map((resource) => new URL(resource.name).pathname));
-  for (const file of ["state.js", "locale-en.js", "speedtest-adaptive.js", "site.css"]) {
+  for (const file of ["state.js", "openbyte.js", "site.css"]) {
     expect(resources.filter((path) => path.endsWith("/" + file))).toEqual([
       entry.replace("openbyte.js", file),
     ]);
   }
-  expect(resources.some((path) => path.includes("speedtest-http-"))).toBe(false);
+  expect(resources.filter((path) => path.endsWith(".js")).sort()).toEqual([
+    entry, entry.replace("openbyte.js", "state.js"),
+  ]);
   await page.goto("/?maxStreams=1");
   await expect(page.locator("#startBtn")).toBeEnabled();
   expect(bootstrap).toHaveLength(2);

@@ -36,30 +36,26 @@ func TestUploadReadDeadline(t *testing.T) {
 
 type observedUploadReader struct {
 	io.Reader
-	chunk, first, largest int
+	chunk, largest int
 }
 
 func (r *observedUploadReader) Read(p []byte) (int, error) {
-	if r.first == 0 {
-		r.first = len(p)
-	}
 	r.largest = max(r.largest, len(p))
 	return r.Reader.Read(p[:min(len(p), r.chunk)])
 }
 
-func TestUploadBufferGrowth(t *testing.T) {
+func TestUploadBufferBound(t *testing.T) {
 	h := NewSpeedTestHandler(2, 60, 1, nil)
-	const small, large = 64 << 10, 1 << 20
+	const limit = 64 << 10
 	for _, tt := range []struct {
-		name                     string
-		size, chunk, wantLargest int
-		unknownLength            bool
+		name          string
+		size, chunk   int
+		unknownLength bool
 	}{
-		{"probe", small, small, small, false},
-		{"one more read", 2 * small, small, small, false},
-		{"slow stream", 2 * large, 8192, small, true},
-		{"bulk", 2 * large, large, large, false},
-		{"chunked bulk", 2 * large, large, large, true},
+		{"probe", 4096, limit, false},
+		{"slow stream", 2 << 20, 8192, true},
+		{"bulk", 2 << 20, 1 << 20, false},
+		{"chunked bulk", 2 << 20, 1 << 20, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			body := &observedUploadReader{Reader: bytes.NewReader(make([]byte, tt.size)), chunk: tt.chunk}
@@ -71,8 +67,8 @@ func TestUploadBufferGrowth(t *testing.T) {
 			if failed || n != int64(tt.size) {
 				t.Fatalf("read %d of %d bytes, failed=%v", n, tt.size, failed)
 			}
-			if body.first != small || body.largest != tt.wantLargest {
-				t.Fatalf("first/largest buffers = %d/%d, want %d/%d", body.first, body.largest, small, tt.wantLargest)
+			if body.largest > limit {
+				t.Fatalf("largest upload buffer = %d, limit %d", body.largest, limit)
 			}
 		})
 	}

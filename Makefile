@@ -6,8 +6,8 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 # Build targets
 build:
 	@echo "Building openbyte..."
-	@mkdir -p bin
-	@go build -ldflags "$(LDFLAGS)" -o bin/openbyte ./cmd/openbyte
+	@GOOS= GOARCH= go run ./scripts/build-web
+	@go build -overlay=bin/web/overlay.json -ldflags "$(LDFLAGS)" -o bin/openbyte ./cmd/openbyte
 	@echo "✓ Binary built: ./bin/openbyte"
 
 setup:

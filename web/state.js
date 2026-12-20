@@ -2,6 +2,10 @@
 
 export const API_BASE = "/api/v1";
 
+// Shared by the page bundle and direct module imports. Never persist
+// failed optional probe hosts beyond this document.
+export const probeSkips = Object.create(null);
+
 export const state = {
   phase: "idle",
   isRunning: false,

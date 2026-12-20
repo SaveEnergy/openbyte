@@ -124,7 +124,9 @@ Light or Dark preference still works independently.
 ## Development
 
 Use Go 1.27.5+, Node.js 22+ and Bun. Building the standalone server only
-requires Go.
+requires Go. `make build` bundles the browser modules with esbuild's Go API
+before embedding them. Plain `go build ./cmd/openbyte` embeds the original
+modules for development.
 
 ```bash
 make setup
