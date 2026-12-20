@@ -70,7 +70,7 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		respondEncodedJSON(w, uploadFailedJSON, http.StatusInternalServerError)
 		return
 	}
-	if readCtx.Err() != nil || !time.Now().Before(deadline) {
+	if readCtx.Err() != nil || time.Until(deadline) <= 0 {
 		httpbody.Abort(w, r)
 	} else {
 		_ = r.Body.Close()

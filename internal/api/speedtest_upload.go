@@ -50,20 +50,20 @@ func (buf *uploadBuffer) readUploadBody(
 	deadline time.Time,
 ) (totalBytes int64, readFailed bool) {
 	done := r.Context().Done()
-	var nextDeadlineRefresh time.Time
+	refreshAt := initialRefreshThreshold
 	for {
 		select {
 		case <-done:
 			return totalBytes, false
 		default:
 		}
-		now := time.Now()
-		if now.After(deadline) {
+		remaining := time.Until(deadline)
+		if remaining < 0 {
 			return totalBytes, false
 		}
-		if controller != nil && !now.Before(nextDeadlineRefresh) {
+		if controller != nil && remaining <= refreshAt {
 			_ = refreshReadDeadline(controller, deadline)
-			nextDeadlineRefresh = now.Add(speedtestDeadlineRefreshPeriod)
+			refreshAt = remaining - speedtestDeadlineRefreshPeriod
 		}
 		n, err := r.Body.Read(buf[:])
 		totalBytes += int64(n)
@@ -74,7 +74,8 @@ func (buf *uploadBuffer) readUploadBody(
 }
 
 func (buf *uploadBuffer) writeUploadResponse(w http.ResponseWriter, controller *http.ResponseController, totalBytes int64, startTime time.Time) {
-	elapsed := time.Since(startTime)
+	now := time.Now()
+	elapsed := now.Sub(startTime)
 	if elapsed <= 0 {
 		elapsed = time.Millisecond
 	}
@@ -82,7 +83,7 @@ func (buf *uploadBuffer) writeUploadResponse(w http.ResponseWriter, controller *
 	throughputMbps := float64(totalBytes*8) / elapsed.Seconds() / 1_000_000
 
 	if controller != nil {
-		_ = controller.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		_ = controller.SetWriteDeadline(now.Add(2 * time.Second))
 	}
 	// Start at length zero and expose only the JSON bytes to the writer.
 	// AppendFloat preserves encoding/json's full float64 precision.

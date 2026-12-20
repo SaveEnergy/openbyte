@@ -1,9 +1,14 @@
 package api
 
 import (
+	"math"
 	"net/http"
 	"time"
 )
+
+// Remaining time counts down. Refresh on the first I/O, then when another
+// speedtestDeadlineRefreshPeriod has elapsed since the previous refresh.
+const initialRefreshThreshold = time.Duration(math.MaxInt64)
 
 func speedtestIdleDeadline(absoluteDeadline time.Time) time.Time {
 	idleDeadline := time.Now().Add(speedtestIOIdleTimeout)

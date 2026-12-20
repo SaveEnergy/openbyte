@@ -209,6 +209,11 @@ incoming frame cap limits how much data the HTTP/2 stack must assemble
 at once. Clients that already send smaller frames may see little change.
 Check browser uploads separately with `MODE=upload-blobs`.
 
+`BenchmarkReadUploadBody` drains 4 MiB in 4, 16 and 64 KiB reads. Smaller
+reads exercise the cancellation and deadline checks more often. Both
+transfer loops use the time remaining to schedule the next socket deadline
+refresh, keeping the per-iteration time check independent of the refresh rate.
+
 An upload reuses its 64 KiB read buffer to encode the JSON acknowledgement
 and returns it to the pool after the response write. At the default limit
 of 200 simultaneous uploads, active buffers total at most 12.5 MiB.

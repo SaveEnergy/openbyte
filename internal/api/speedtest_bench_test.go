@@ -137,21 +137,27 @@ func BenchmarkReadUploadBody(b *testing.B) {
 	const bodySize = 4 * 1024 * 1024
 	data := make([]byte, bodySize)
 	handler := NewSpeedTestHandler(200, 300, 64, nil)
-	body := bytes.NewReader(data)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", body)
 	deadline := time.Now().Add(24 * time.Hour)
-
-	b.SetBytes(bodySize)
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		body.Reset(data)
-		buf := handler.uploadBufPool.Get().(*uploadBuffer)
-		n, failed := buf.readUploadBody(req, nil, deadline)
-		handler.uploadBufPool.Put(buf)
-		if failed || n != bodySize {
-			b.Fatalf("readUploadBody: n=%d failed=%v", n, failed)
-		}
+	for _, tc := range []struct {
+		name string
+		size int
+	}{{"4KiB", 4 << 10}, {"16KiB", 16 << 10}, {"64KiB", 64 << 10}} {
+		b.Run(tc.name, func(b *testing.B) {
+			body := bytes.NewReader(data)
+			reader := &observedUploadReader{Reader: body, chunk: tc.size}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", reader)
+			b.SetBytes(bodySize)
+			b.ReportAllocs()
+			for b.Loop() {
+				body.Reset(data)
+				buf := handler.uploadBufPool.Get().(*uploadBuffer)
+				n, failed := buf.readUploadBody(req, nil, deadline)
+				handler.uploadBufPool.Put(buf)
+				if failed || n != bodySize {
+					b.Fatalf("readUploadBody: n=%d failed=%v", n, failed)
+				}
+			}
+		})
 	}
 }
 

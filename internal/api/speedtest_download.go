@@ -14,19 +14,19 @@ func streamDownload(w http.ResponseWriter, r *http.Request, randomSource []byte,
 	writeCount := 0
 	flushInterval := 8
 	offset := 0
-	var nextDeadlineRefresh time.Time
+	refreshAt := initialRefreshThreshold
 
 	for {
-		now := time.Now()
-		if !now.Before(streamDeadline) {
+		remaining := time.Until(streamDeadline)
+		if remaining <= 0 {
 			break
 		}
 		if r.Context().Err() != nil {
 			return
 		}
-		if !now.Before(nextDeadlineRefresh) {
+		if remaining <= refreshAt {
 			_ = refreshWriteDeadline(controller, writeDeadline)
-			nextDeadlineRefresh = now.Add(speedtestDeadlineRefreshPeriod)
+			refreshAt = remaining - speedtestDeadlineRefreshPeriod
 		}
 		if writeChunkFromSource(w, randomSource, chunkSize, &offset) != nil {
 			return

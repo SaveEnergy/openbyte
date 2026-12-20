@@ -73,6 +73,73 @@ func TestUploadReadDeadline(t *testing.T) {
 	}
 }
 
+type steppedTransfer struct {
+	*httptest.ResponseRecorder
+	delays    []time.Duration
+	deadlines []time.Time
+}
+
+func (s *steppedTransfer) SetReadDeadline(d time.Time) error {
+	s.deadlines = append(s.deadlines, d)
+	return nil
+}
+
+func (s *steppedTransfer) SetWriteDeadline(d time.Time) error {
+	return s.SetReadDeadline(d)
+}
+
+func (s *steppedTransfer) Read(p []byte) (int, error) {
+	if len(s.delays) == 0 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	time.Sleep(s.delays[0])
+	s.delays = s.delays[1:]
+	return 1, nil
+}
+
+func (s *steppedTransfer) Write(p []byte) (int, error) {
+	return s.Read(p)
+}
+
+func TestTransferDeadlineRefresh(t *testing.T) {
+	for _, direction := range []string{"upload", "download"} {
+		t.Run(direction, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				// Visit both sides of the first refresh, skip two intervals,
+				// then land exactly on the eight-second transfer boundary.
+				s := &steppedTransfer{ResponseRecorder: httptest.NewRecorder(), delays: []time.Duration{
+					time.Second - 1, 1, time.Second, 3 * time.Second, 3 * time.Second, 1,
+				}}
+				const duration = 8 * time.Second
+				want := []int{5, 6, 7, 8, 8}
+				if direction == "upload" {
+					req := httptest.NewRequest(http.MethodPost, testPathAPIUpload, s)
+					n, failed := new(uploadBuffer).readUploadBody(req, http.NewResponseController(s), start.Add(duration))
+					if failed || n != 6 {
+						t.Fatalf("read %d bytes, failed=%v", n, failed)
+					}
+				} else {
+					req := httptest.NewRequest(http.MethodGet, "/api/v1/download", nil)
+					streamDownload(s, req, []byte{1}, 1, duration)
+					if !s.Flushed || len(s.delays) != 1 {
+						t.Fatalf("flushed=%v, unused writes=%d", s.Flushed, len(s.delays))
+					}
+					want = []int{5, 6, 7, 9, 9} // Includes the final flush with close grace.
+				}
+				if len(s.deadlines) != len(want) {
+					t.Fatalf("deadlines = %v, want offsets %v", s.deadlines, want)
+				}
+				for i, seconds := range want {
+					if got := s.deadlines[i].Sub(start); got != time.Duration(seconds)*time.Second {
+						t.Errorf("deadline %d = %v, want %ds", i, got, seconds)
+					}
+				}
+			})
+		})
+	}
+}
+
 type uploadCloseFunc func()
 
 func (f uploadCloseFunc) Close() error {
