@@ -174,7 +174,15 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 		if res.Code != 200 || css() != preview.Body.String() || !strings.Contains(css(), ".footer-impressum") {
 			t.Fatalf("publish %s failed", preset.Name)
 		}
-		link := themeRequest(h, "GET", "/", "", "").Header().Get("Link")
+		var link string
+		for _, hint := range themeRequest(h, "GET", "/", "", "").Header().Values("Link") {
+			if strings.Contains(hint, "as=image") {
+				if link != "" {
+					t.Fatal("duplicate scene preload")
+				}
+				link = hint
+			}
+		}
 		if preset.Name == "classic" {
 			if link != "" {
 				t.Fatal("Classic must not preload scene artwork")

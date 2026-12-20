@@ -108,16 +108,18 @@ and allocate header values together in request-local storage. Conditional
 and range requests still use `http.ServeContent`, as do development files
 that can change while the server is running.
 
-The home page starts fetching `openbyte.js` in the head, just after the
-stylesheets. The module runs after parsing and imports the preloaded
-state module. The readiness check consumes the preloaded metadata ping
-and controls GO.
+Full GETs of the embedded home page advertise both stylesheets,
+`openbyte.js`, `state.js` and the metadata ping in a `Link` header.
+For Nebelwald and Feldberg the background image hint follows these
+requests so the artwork is less likely to delay GO on a slow link.
+The HTML retains the same startup URLs for browsers that ignore the
+headers and for `WEB_ROOT`. The module runs after parsing and the
+readiness check still consumes the metadata ping before enabling GO.
 
 The home page preloads DM Sans and lets CSS request JetBrains Mono.
 This keeps the main typeface available early while reducing competition
 for bandwidth during startup. The IP addresses may use a fallback font
-a little longer on a first visit. For Nebelwald and Feldberg, the embedded
-page response advertises the background image in a `Link` header.
+a little longer on a first visit.
 
 Latency sampling keeps all 24 probes and limits live display updates to
 one per 100 ms. Worker progress uses the chunk or POST completion timestamp.

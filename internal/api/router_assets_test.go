@@ -201,3 +201,38 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 		t.Fatal("WEB_ROOT must not use immutable links")
 	}
 }
+
+func TestEmbeddedHomePreloads(t *testing.T) {
+	h := NewRouter(nil, nil).SetupRoutes()
+	url := embeddedRelease.url
+	want := strings.Join([]string{
+		"<" + url("site.css") + ">; rel=preload; as=style",
+		"</branding.css>; rel=preload; as=style",
+		"<" + url("openbyte.js") + ">; rel=modulepreload",
+		"<" + url("state.js") + ">; rel=modulepreload",
+		"</api/v1/ping?meta=1>; rel=preload; as=fetch; crossorigin",
+	}, ", ")
+	for _, path := range []string{"/", "/index.html?maxStreams=1"} {
+		rec := serveStaticRequest(h, "GET", path, "gzip", "")
+		links := rec.Header().Values("Link")
+		if len(links) == 0 || links[0] != want {
+			t.Errorf("%s must advertise startup resources before artwork, got %q", path, links)
+		}
+	}
+	dev := NewRouter(nil, nil)
+	dev.webFS = http.FS(web.Assets)
+	for _, tc := range []struct {
+		handler                 http.Handler
+		method, path, byteRange string
+	}{
+		{h, "HEAD", "/", ""},
+		{h, "GET", "/index.html", "bytes=0-5"},
+		{h, "GET", "/privacy", ""},
+		{dev.SetupRoutes(), "GET", "/", ""},
+	} {
+		rec := serveStaticRequest(tc.handler, tc.method, tc.path, "gzip", tc.byteRange)
+		if links := rec.Header().Values("Link"); len(links) > 0 {
+			t.Errorf("unexpected preload for %s %s: %q", tc.method, tc.path, links)
+		}
+	}
+}

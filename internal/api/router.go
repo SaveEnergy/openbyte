@@ -84,11 +84,11 @@ func (r *Router) SetupRoutes() http.Handler {
 		respondEncodedJSON(w, notFoundJSON, http.StatusNotFound)
 	})
 
+	styleLink := "<" + embeddedRelease.url("site.css") + ">; rel=preload; as=style"
+	const brandingLink = "<" + brandingCSSPath + ">; rel=preload; as=style"
 	if r.resultsHandler != nil {
 		// Every share uses the same HTML. Only the data URL depends on the ID.
 		page, embedded := staticHandler.embedded[resultsHTML]
-		styleLink := "<" + embeddedRelease.url("site.css") + ">; rel=preload; as=style"
-		const brandingLink = "<" + brandingCSSPath + ">; rel=preload; as=style"
 		moduleLink := "<" + embeddedRelease.url("results.js") + ">; rel=modulepreload"
 		resultsPageHandler := func(w http.ResponseWriter, req *http.Request) {
 			id := req.PathValue("id")
@@ -112,6 +112,12 @@ func (r *Router) SetupRoutes() http.Handler {
 		}
 		mux.HandleFunc("GET /results/{id}", r.applyRateLimit(resultsPageHandler))
 	}
+	homeLink := strings.Join([]string{
+		styleLink, brandingLink,
+		"<" + embeddedRelease.url("openbyte.js") + ">; rel=modulepreload",
+		"<" + embeddedRelease.url("state.js") + ">; rel=modulepreload",
+		"<" + apiV1Prefix + "/ping?meta=1>; rel=preload; as=fetch; crossorigin",
+	}, ", ")
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// The static allowlist intentionally cleans paths before resolving assets.
 		// Apply the privacy policy first so aliases cannot bypass an operator URL.
@@ -119,11 +125,15 @@ func (r *Router) SetupRoutes() http.Handler {
 			r.servePrivacy(w, req, staticHandler)
 			return
 		}
-		// Start the active scene alongside the page modules, before the
-		// browser discovers its background URL in the branding stylesheet.
-		if req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/index.html") {
-			if preload := r.themes.active.Load().preload; preload != "" {
-				w.Header().Add("Link", preload)
+		// Advertise the resources needed to enable GO before the large scene
+		// image can occupy the connection. WEB_ROOT may use different URLs.
+		if req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/index.html") &&
+			r.webFS == nil && !hasRange(req.Header) {
+			h := w.Header()
+			if scene := r.themes.active.Load().preload; scene != "" {
+				h["Link"] = append(h["Link"], homeLink, scene)
+			} else {
+				h.Add("Link", homeLink)
 			}
 		}
 		staticHandler.ServeHTTP(w, req)
