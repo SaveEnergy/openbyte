@@ -135,7 +135,7 @@
 
 ### Prerequisites
 
-- **Go 1.26.5+** (`go.mod` baseline; `go` auto-downloads the toolchain if the VM preinstall is older).
+- **Go 1.27.5+** (`go.mod` baseline; `go` auto-downloads the toolchain if the VM preinstall is older).
 - **Node.js 22+** + **Bun** (install via `npm install -g bun` if missing).
 - `make setup` downloads Go modules, installs the locked JS dependencies and fetches Chromium's headless shell. Linux machines missing browser libraries can use `bunx playwright install-deps chromium`.
 

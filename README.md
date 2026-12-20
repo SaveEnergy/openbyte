@@ -195,7 +195,7 @@ See [Deployment Guide](DEPLOYMENT.md#ipv4-and-ipv6-discovery) for details.
 
 ## Development
 
-Use Go 1.26.5+, Node.js 22+ and Bun. Building the standalone server only
+Use Go 1.27.5+, Node.js 22+ and Bun. Building the standalone server only
 requires Go.
 
 ```bash

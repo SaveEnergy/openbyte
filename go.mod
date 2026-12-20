@@ -1,6 +1,6 @@
 module github.com/saveenergy/openbyte
 
-go 1.26.5
+go 1.27.5
 
 require modernc.org/sqlite v1.61.0
 

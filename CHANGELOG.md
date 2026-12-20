@@ -5,6 +5,10 @@ in Git history and pull requests, not release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- Building openByte from source now requires Go 1.27.5 or later.
+
 ## [0.11.0] - 2026-10-23
 
 ### Added
