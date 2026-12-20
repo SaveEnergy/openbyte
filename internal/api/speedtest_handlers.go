@@ -7,32 +7,25 @@ import (
 	"github.com/saveenergy/openbyte/internal/httpbody"
 )
 
-// The two 503 responses are fixed. Keep their bodies read-only across requests.
+// Transfer errors shared across requests. Keep these bodies read-only.
 var (
+	chunkErrorJSON    = []byte(`{"error":"chunk must be 65536-4194304"}`)
+	uploadFailedJSON  = []byte(`{"error":"upload failed"}`)
 	uploadLimitJSON   = []byte(`{"error":"too many concurrent uploads"}`)
 	downloadLimitJSON = []byte(`{"error":"too many concurrent downloads"}`)
 )
 
-func respondTransferLimit(w http.ResponseWriter, payload []byte) {
-	setJSONContentType(w.Header())
-	writeJSONBody(w, payload, http.StatusServiceUnavailable)
-}
-
-func respondSpeedtestError(w http.ResponseWriter, msg string, code int) {
-	respondJSON(w, map[string]string{"error": msg}, code)
-}
-
 func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
 	clientIP := h.clientIPResolver.resolveForLimit(w, r)
 	if !h.tryAcquireSpeedtestSlot(clientIP, true) {
-		respondTransferLimit(w, downloadLimitJSON)
+		respondEncodedJSON(w, downloadLimitJSON, http.StatusServiceUnavailable)
 		return
 	}
 	defer h.releaseSpeedtestSlot(clientIP, true)
 
-	duration, chunkSize, parseErr := parseDownloadParams(r, h.maxDurationSec)
-	if parseErr != nil {
-		respondSpeedtestError(w, parseErr.Error(), http.StatusBadRequest)
+	duration, chunkSize, errJSON := h.parseDownloadParams(r)
+	if errJSON != nil {
+		respondEncodedJSON(w, errJSON, http.StatusBadRequest)
 		return
 	}
 
@@ -48,7 +41,7 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	clientIP := h.clientIPResolver.resolveForUpload(w, r)
 	if !h.tryAcquireSpeedtestSlot(clientIP, false) {
 		httpbody.DrainAndClose(w, r)
-		respondTransferLimit(w, uploadLimitJSON)
+		respondEncodedJSON(w, uploadLimitJSON, http.StatusServiceUnavailable)
 		return
 	}
 	defer h.releaseSpeedtestSlot(clientIP, false)
@@ -74,7 +67,7 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	totalBytes, readFailed := buf.readUploadBody(r, controller, deadline)
 	if readFailed {
 		httpbody.Abort(w, r)
-		respondSpeedtestError(w, "upload failed", http.StatusInternalServerError)
+		respondEncodedJSON(w, uploadFailedJSON, http.StatusInternalServerError)
 		return
 	}
 	if readCtx.Err() != nil || !time.Now().Before(deadline) {

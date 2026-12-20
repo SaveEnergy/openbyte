@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -68,7 +69,35 @@ func BenchmarkTransferAtCapacity(b *testing.B) {
 	}
 }
 
+func BenchmarkTransferError(b *testing.B) {
+	h := NewSpeedTestHandler(1, 300, 1, nil)
+	for _, tc := range []struct {
+		name  string
+		req   *http.Request
+		serve http.HandlerFunc
+		want  string
+	}{
+		{"Duration", httptest.NewRequest(http.MethodGet, "/api/v1/download?duration=301", nil), h.Download, `{"error":"duration must be 1-300"}`},
+		{"Chunk", httptest.NewRequest(http.MethodGet, "/api/v1/download?chunk=1", nil), h.Download, `{"error":"chunk must be 65536-4194304"}`},
+		{"Upload", httptest.NewRequest(http.MethodPost, testPathAPIUpload, iotest.ErrReader(io.ErrUnexpectedEOF)), h.Upload, `{"error":"upload failed"}`},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			var w benchJSONWriter
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				tc.serve(&w, tc.req)
+			}
+			if got := w.buf.String(); got != tc.want {
+				b.Fatalf("body = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func BenchmarkDownloadParams(b *testing.B) {
+	h := NewSpeedTestHandler(1, 300, 1, nil)
 	for _, tc := range []struct{ name, query string }{
 		{"Browser", "duration=3&chunk=1048576"},
 		{"Encoded", "duration=%33&chunk=1048576"},
@@ -77,9 +106,9 @@ func BenchmarkDownloadParams(b *testing.B) {
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/download?"+tc.query, nil)
 			b.ReportAllocs()
 			for b.Loop() {
-				d, chunk, err := parseDownloadParams(req, 300)
-				if err != nil || d != 3*time.Second || chunk != 1048576 {
-					b.Fatalf("duration %v chunk %d error %v", d, chunk, err)
+				d, chunk, errJSON := h.parseDownloadParams(req)
+				if errJSON != nil || d != 3*time.Second || chunk != 1048576 {
+					b.Fatalf("duration %v chunk %d error %s", d, chunk, errJSON)
 				}
 			}
 		})

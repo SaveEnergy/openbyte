@@ -81,7 +81,7 @@ func (r *Router) SetupRoutes() http.Handler {
 	mux.HandleFunc("GET "+privacyPath+"/", privacyHandler)
 	mux.HandleFunc("GET "+privacyPath+".html", privacyHandler)
 	mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, req *http.Request) {
-		respondJSON(w, map[string]string{"error": errNotFound}, http.StatusNotFound)
+		respondEncodedJSON(w, notFoundJSON, http.StatusNotFound)
 	})
 
 	if r.resultsHandler != nil {

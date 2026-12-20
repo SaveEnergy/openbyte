@@ -192,9 +192,14 @@ checks the server and per-IP limits under one lock and keeps the first
 client's count directly in the handler. Additional clients use a map while
 transfers overlap. The last release for an IP removes its address.
 
-Both handlers reuse fixed JSON bodies when either limit is reached.
+Both handlers reuse fixed JSON bodies for transfer limits, download
+validation errors and upload read failures. Each handler prepares its
+duration error with the configured maximum at startup. Response headers
+remain request-specific.
 `BenchmarkTransferAtCapacity` measures rejection with a bodyless request,
 excluding upload draining and access logging.
+`BenchmarkTransferError` measures the handlers with an invalid duration,
+an out-of-range chunk size or a failed first upload read.
 
 `BenchmarkLoopbackUpload` in `cmd/openbyte` posts 8 MiB through the full
 router over plain HTTP/1.1 and TLS HTTP/2. It uses the binary's HTTP/2

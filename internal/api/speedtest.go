@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/rand"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +19,7 @@ type SpeedTestHandler struct {
 	uploadBufPool      sync.Pool
 	uploadTimerPool    sync.Pool
 	uploads            transferSlots
+	durationErrorJSON  []byte
 }
 
 // Each direction admits a transfer against both limits under the same lock.
@@ -59,6 +61,7 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 		resolver = NewClientIPResolver(nil)
 	}
 	handler := &SpeedTestHandler{
+		durationErrorJSON:  []byte(`{"error":"duration must be 1-` + strconv.Itoa(maxDurationSec) + `"}`),
 		maxConcurrent:      maxConcurrent,
 		maxConcurrentPerIP: maxConcurrentPerIP,
 		maxDurationSec:     maxDurationSec,

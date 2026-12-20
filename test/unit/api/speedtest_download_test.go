@@ -184,11 +184,13 @@ func TestDownloadPerIPLimitRejectsSameIPAllowsDifferentIP(t *testing.T) {
 func TestDownloadValidationDoesNotReadUnexpectedBody(t *testing.T) {
 	handler := api.NewSpeedTestHandler(10, 300, 0, nil)
 
-	tests := []string{
-		downloadEndpointBase + speedtestQueryDurZero,
-		downloadEndpointBase + speedtestQueryChunkBad,
+	tests := []struct{ query, want string }{
+		{speedtestQueryDurZero, `{"error":"duration must be 1-300"}`},
+		{speedtestQueryChunkBad, `{"error":"chunk must be 65536-4194304"}`},
+		{"?duration=301&chunk=1", `{"error":"duration must be 1-300"}`},
 	}
-	for _, u := range tests {
+	for _, tc := range tests {
+		u := downloadEndpointBase + tc.query
 		tb := &trackingUploadBody{data: bytes.Repeat([]byte("x"), 1024)}
 		req := httptest.NewRequest(http.MethodGet, u, nil)
 		req.Body = tb
@@ -198,6 +200,9 @@ func TestDownloadValidationDoesNotReadUnexpectedBody(t *testing.T) {
 
 		if rec.Code != statusBadRequest {
 			t.Fatalf(speedtestURLStatusFmt, u, rec.Code, statusBadRequest)
+		}
+		if rec.Header().Get(speedtestContentTypeKey) != jsonContentType || rec.Body.String() != tc.want {
+			t.Fatalf("url=%s headers %v, body %q, want %q", u, rec.Header(), rec.Body.String(), tc.want)
 		}
 		if tb.reads != 0 {
 			t.Fatalf("url=%s request body reads = %d, want 0", u, tb.reads)
@@ -230,6 +235,9 @@ func TestDownloadRespectsMaxDuration(t *testing.T) {
 	handler.Download(rec2, req2)
 	if rec2.Code != statusBadRequest {
 		t.Fatalf(speedtestDurationTooHighFmt, rec2.Code)
+	}
+	if got := rec2.Body.String(); got != `{"error":"duration must be 1-5"}` {
+		t.Fatalf("unexpected duration error for max=5: %q", got)
 	}
 
 	// invalid chunk should be rejected with 400

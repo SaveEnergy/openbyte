@@ -107,8 +107,9 @@ func TestThemeEditorRejectsInvalidChanges(t *testing.T) {
 			path += "/preview"
 		}
 		for _, token := range []string{"", "wrong"} {
-			if rec := themeRequest(h, method, path, token, ""); rec.Code != 401 || rec.Header().Get("WWW-Authenticate") == "" {
-				t.Errorf("%s without authorization: %d", method, rec.Code)
+			rec := themeRequest(h, method, path, token, "")
+			if rec.Code != 401 || rec.Header().Get("WWW-Authenticate") == "" || rec.Body.String() != `{"error":"unauthorized"}` {
+				t.Errorf("%s without authorization: %d %q", method, rec.Code, rec.Body.String())
 			}
 		}
 	}

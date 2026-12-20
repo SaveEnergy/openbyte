@@ -1,10 +1,7 @@
 package api
 
-// Error and path literals for S1192.
 const (
-	errNotFound          = "not found"
-	errRateLimitExceeded = "rate limit exceeded"
-	apiV1Prefix          = "/api/v1"
+	apiV1Prefix = "/api/v1"
 
 	headerCacheControl = "Cache-Control"
 	valueNoStore       = "no-store"

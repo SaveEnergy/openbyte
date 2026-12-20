@@ -7,6 +7,16 @@ import (
 	"net/http"
 )
 
+type errorResponse struct {
+	Error string `json:"error"`
+}
+
+// Shared payloads contain no request data. Treat them as read-only.
+var (
+	notFoundJSON  = []byte(`{"error":"not found"}`)
+	rateLimitJSON = []byte(`{"error":"rate limit exceeded"}`)
+)
+
 func isJSONContentType(r *http.Request) bool {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	return err == nil && mediaType == contentTypeJSON
@@ -19,6 +29,10 @@ func respondJSON(w http.ResponseWriter, data any, statusCode int) {
 		statusCode = http.StatusInternalServerError
 		payload = []byte(`{"error":"internal error"}`)
 	}
+	respondEncodedJSON(w, payload, statusCode)
+}
+
+func respondEncodedJSON(w http.ResponseWriter, payload []byte, statusCode int) {
 	setJSONContentType(w.Header())
 	writeJSONBody(w, payload, statusCode)
 }

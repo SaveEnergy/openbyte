@@ -54,7 +54,7 @@ func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
 			if !limits.Allow(r.clientIPResolver.resolveForLimit(w, req)) {
 				httpbody.Abort(w, req)
 				w.Header().Set(headerRetryAfter, retryAfterSec)
-				themeError(w, errRateLimitExceeded, http.StatusTooManyRequests)
+				respondEncodedJSON(w, rateLimitJSON, http.StatusTooManyRequests)
 				return
 			}
 			if origin.Check(req) != nil {
@@ -96,7 +96,7 @@ func (r *Router) secureAdminRequest(req *http.Request) bool {
 }
 
 func themeError(w http.ResponseWriter, message string, status int) {
-	respondJSON(w, map[string]string{"error": message}, status)
+	respondJSON(w, errorResponse{Error: message}, status)
 }
 
 func (s *siteThemes) read(w http.ResponseWriter, _ *http.Request) {

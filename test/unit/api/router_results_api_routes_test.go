@@ -151,7 +151,7 @@ func TestUnknownAPIRouteReturnsJSONNotFound(t *testing.T) {
 	if !strings.Contains(contentType, routerContentTypeJSON) {
 		t.Fatalf(routerContentTypeWantFmt, contentType, routerContentTypeJSON)
 	}
-	if !strings.Contains(rec.Body.String(), `"error":"not found"`) {
+	if rec.Body.String() != `{"error":"not found"}` {
 		t.Fatalf(routerBodyNotFoundFmt, rec.Body.String())
 	}
 }
@@ -246,7 +246,7 @@ func TestResultsPageRouteRateLimited(t *testing.T) {
 	if got := rec.Header().Get(routerContentTypeKey); !strings.Contains(got, routerContentTypeJSON) {
 		t.Fatalf(routerContentTypeWantFmt, got, routerContentTypeJSON)
 	}
-	if !strings.Contains(rec.Body.String(), `"error":"rate limit exceeded"`) {
+	if rec.Body.String() != `{"error":"rate limit exceeded"}` {
 		t.Fatalf("rate-limit body = %q, want JSON error", rec.Body.String())
 	}
 }

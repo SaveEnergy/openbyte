@@ -213,9 +213,10 @@ func TestParseDownloadParamsBoundsDefaultByConfiguredMaximum(t *testing.T) {
 
 	for _, tt := range tests {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/download", nil)
-		duration, _, err := parseDownloadParams(req, tt.maxDurationSec)
-		if err != nil {
-			t.Fatalf("max %d: parseDownloadParams: %v", tt.maxDurationSec, err)
+		h := NewSpeedTestHandler(1, tt.maxDurationSec, 1, nil)
+		duration, _, errJSON := h.parseDownloadParams(req)
+		if errJSON != nil {
+			t.Fatalf("max %d: parseDownloadParams: %s", tt.maxDurationSec, errJSON)
 		}
 		if duration != tt.wantDuration {
 			t.Fatalf("max %d: duration = %v, want %v", tt.maxDurationSec, duration, tt.wantDuration)

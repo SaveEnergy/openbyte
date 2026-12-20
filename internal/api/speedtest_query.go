@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -9,13 +8,14 @@ import (
 	"time"
 )
 
-func parseDownloadParams(r *http.Request, maxDurationSec int) (time.Duration, int, error) {
+// parseDownloadParams returns the JSON response body for an invalid request.
+func (h *SpeedTestHandler) parseDownloadParams(r *http.Request) (time.Duration, int, []byte) {
 	durationRaw, chunkRaw := downloadQuery(r.URL)
-	duration := min(10, maxDurationSec)
+	duration := min(10, h.maxDurationSec)
 	if durationRaw != "" {
 		d, err := strconv.Atoi(durationRaw)
-		if err != nil || d < 1 || d > maxDurationSec {
-			return 0, 0, errors.New("duration must be 1-" + strconv.Itoa(maxDurationSec))
+		if err != nil || d < 1 || d > h.maxDurationSec {
+			return 0, 0, h.durationErrorJSON
 		}
 		duration = d
 	}
@@ -24,7 +24,7 @@ func parseDownloadParams(r *http.Request, maxDurationSec int) (time.Duration, in
 	if chunkRaw != "" {
 		c, err := strconv.Atoi(chunkRaw)
 		if err != nil || c < 65536 || c > 4194304 {
-			return 0, 0, errors.New("chunk must be 65536-4194304")
+			return 0, 0, chunkErrorJSON
 		}
 		chunkSize = c
 	}

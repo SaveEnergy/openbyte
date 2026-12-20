@@ -59,6 +59,9 @@ func TestSpeedTestUploadHandlesReadError(t *testing.T) {
 	if rec.Code != statusInternalServerErr {
 		t.Fatalf(speedtestStatusFmt, rec.Code, statusInternalServerErr)
 	}
+	if rec.Header().Get(speedtestContentTypeKey) != jsonContentType || rec.Body.String() != `{"error":"upload failed"}` {
+		t.Fatalf("upload error headers %v, body %q", rec.Header(), rec.Body.String())
+	}
 }
 
 func TestSpeedTestUploadReadErrorAbortsBody(t *testing.T) {

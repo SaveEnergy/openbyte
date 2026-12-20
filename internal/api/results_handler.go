@@ -43,10 +43,6 @@ type saveResultResponse struct {
 	URL string `json:"url"`
 }
 
-type resultErrorResponse struct {
-	Error string `json:"error"`
-}
-
 func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 	if contentType := r.Header.Get("Content-Type"); contentType != "" && !isJSONContentType(r) {
 		httpbody.DrainAndClose(w, r)
@@ -129,7 +125,7 @@ func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
 }
 
 func respondResultError(w http.ResponseWriter, msg string, code int) {
-	respondResultJSON(w, resultErrorResponse{Error: msg}, code)
+	respondResultJSON(w, errorResponse{Error: msg}, code)
 }
 
 func respondResultJSON(w http.ResponseWriter, payload any, code int) {
