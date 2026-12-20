@@ -36,12 +36,12 @@
     />
     <link rel="stylesheet" href="base.css" />
     <link rel="stylesheet" href="preferences.css" />
-    <link rel="stylesheet" href="/branding.css" />
     <link rel="stylesheet" href="speed.css" />
     <link rel="stylesheet" href="speed-results.css" />
     <link rel="stylesheet" href="results.css" />
     <link rel="stylesheet" href="toast.css" />
     <link rel="stylesheet" href="motion.css" />
+    <link rel="stylesheet" href="/branding.css" />
   </head>
   <body>
     <a class="skip-link" href="#mainContent" data-i18n="common.skipToMain"
@@ -202,6 +202,7 @@
         </h1>
         <!-- Idle State: Start Button -->
         <section class="speed-section" id="idleState">
+          <div class="landscape" aria-hidden="true"></div>
           <button
             class="start-btn"
             id="startBtn"
@@ -248,6 +249,7 @@
           id="testingState"
           aria-busy="false"
         >
+          <div class="landscape" aria-hidden="true"></div>
           <div class="instrument-cluster">
             <div class="speed-display">
               <div class="speed-number" id="speedNumber">0</div>
@@ -372,6 +374,16 @@
             </div>
           </div>
           <p class="results-advisory hidden" id="resultsAdvisory"></p>
+          <div class="results-actions">
+            <button
+              class="restart-btn"
+              id="restartBtn"
+              data-i18n="action.testAgain"
+            >
+              Test again
+            </button>
+            <button class="share-btn hidden" id="shareBtn">Share</button>
+          </div>
           <details class="stats-help">
             <summary data-i18n="metric.helpSummary">
               What do these numbers mean?
@@ -400,16 +412,6 @@
               </h3>
               <ol class="history-list" id="historyList"></ol>
             </div>
-          </div>
-          <div class="results-actions">
-            <button
-              class="restart-btn"
-              id="restartBtn"
-              data-i18n="action.testAgain"
-            >
-              Test again
-            </button>
-            <button class="share-btn hidden" id="shareBtn">Share</button>
           </div>
         </section>
       </main>

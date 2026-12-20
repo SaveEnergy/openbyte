@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>openByte — Theme studio</title>
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/base.css" />
+    <link rel="stylesheet" href="/admin/editor.css" />
+    <script type="module" src="/admin/editor.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/" class="logo">open<span class="logo-accent">Byte</span></a>
+      <span data-copy="studio">Theme studio</span>
+      <button id="lock" hidden data-copy="lock">Lock</button>
+    </header>
+    <main>
+      <form id="login" autocomplete="off">
+        <svg viewBox="0 0 64 64" width="56" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="32" cy="32" r="29" />
+          <path d="M7 46 24 20l10 15 7-10 16 21M17 31l6 1 4-4 4 2"/>
+          <circle cx="41" cy="16" r="4"/>
+        </svg>
+        <h1 data-copy="studio">Theme studio</h1>
+        <p data-copy="intro">Manage the appearance of this openByte server.</p>
+        <label for="token" data-copy="token">Admin token</label>
+        <input id="token" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" />
+        <button class="primary" data-copy="unlock">Unlock studio</button>
+        <p role="alert" id="loginError"></p>
+      </form>
+      <div id="studio" hidden>
+        <div class="headline">
+          <h1 data-copy="appearance">Appearance</h1>
+          <span id="published"></span>
+        </div>
+        <form id="editor">
+          <fieldset id="controls">
+            <legend data-copy="collection">Server theme</legend>
+            <div id="themes"></div>
+            <div class="row">
+              <h2 data-copy="colors">Brand colors</h2>
+              <button id="restore" type="button" data-copy="restore">Use preset</button>
+            </div>
+            <div id="colors"></div>
+            <p class="hint" data-copy="contrast">Minimum contrast is 4.5 for primary colors and 3 for secondary colors.</p>
+            <div class="row logo-heading">
+              <h2 data-copy="logo">Header logo</h2>
+              <button id="removeLogo" type="button" data-copy="removeLogo" hidden>Remove logo</button>
+            </div>
+            <div class="logos">
+              <label>
+                <span id="lightLabel">Both modes</span>
+                <span class="logo-tile">
+                  <img id="lightImage" alt="" hidden />
+                  <span data-copy="choose">+ Choose file</span>
+                  <input id="logoLight" type="file" accept="image/png,image/jpeg" />
+                </span>
+              </label>
+              <label>
+                <span data-copy="darkOnly">Dark override</span>
+                <span class="logo-tile dark">
+                  <img id="darkImage" alt="" hidden />
+                  <span data-copy="choose">+ Choose file</span>
+                  <input id="logoDark" type="file" accept="image/png,image/jpeg" disabled />
+                </span>
+              </label>
+            </div>
+            <button type="button" id="sameLogo" data-copy="sameLogo" hidden>Use light logo for both modes</button>
+            <p class="hint" data-copy="logoHint">PNG or JPEG up to 1 MiB each. A dark version is optional.</p>
+            <p id="logoError" role="alert"></p>
+          </fieldset>
+          <section aria-labelledby="previewTitle">
+            <div class="row">
+              <h2 id="previewTitle" data-copy="preview">Live preview</h2>
+              <div class="modes">
+                <button type="button" data-mode="light" data-copy="light">Light</button>
+                <button type="button" data-mode="dark" data-copy="dark">Dark</button>
+              </div>
+            </div>
+            <iframe title="Preview" id="preview" sandbox="allow-same-origin" tabindex="-1" srcdoc="<!doctype html><html><head></head><body></body></html>"></iframe>
+            <div class="steps">
+              <button type="button" data-step="idle" data-copy="ready">Ready</button>
+              <button type="button" data-step="download">Download</button>
+              <button type="button" data-step="upload">Upload</button>
+              <button type="button" data-step="results" data-copy="results">Results</button>
+            </div>
+          </section>
+          <div class="actions">
+            <button type="button" id="reset" data-copy="reset">Reset server</button>
+            <p id="status" role="status"></p>
+            <button id="save" class="primary" disabled data-copy="save">Publish theme</button>
+          </div>
+        </form>
+      </div>
+    </main>
+  </body>
+</html>

@@ -88,6 +88,8 @@ watcher.on("all", (event, name) => {
   const goSource = name.endsWith(".go") && !name.endsWith("_test.go");
   // WEB_ROOT handles content edits. Rebuild the embed allowlist on path changes.
   const webPath = name.startsWith("web/") && (event === "add" || event === "unlink");
-  if (goSource || webPath || name === "go.mod" || name === "go.sum") schedule();
+  const embeddedTheme = name.startsWith("web/admin/") ||
+    (name.startsWith("web/themes/") && name.endsWith(".css"));
+  if (goSource || webPath || embeddedTheme || name === "go.mod" || name === "go.sum") schedule();
 });
 watcher.once("ready", rebuild);

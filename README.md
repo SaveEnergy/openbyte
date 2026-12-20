@@ -90,6 +90,7 @@ or Compose overlay.
 | --------------------- | ----------------- | ------------------------------------------------------------------ |
 | `PORT`                | 8080              | HTTP API port                                                      |
 | `SERVER_NAME`         | `openByte Server` | Display name in bootstrap ping metadata, the Web UI, and saved results |
+| `THEME_ADMIN_TOKEN_SHA256` | — | Hex SHA-256 digest of a random token. Enables the unlinked [theme editor](DEPLOYMENT.md#theme-studio) at `/admin`. |
 | `IMPRESSUM_URL`       | —                 | Absolute http(s) URL of the operator's legal notice (Impressum); when set, `/impressum` redirects there and the footer shows the legal-notice link |
 | `PRIVACY_URL`         | —                 | Absolute http(s) URL of the operator-authored privacy notice; when set, `/privacy` redirects there instead of serving the bundled technical summary |
 | `BRAND_PRIMARY_COLOR_DARK` / `BRAND_PRIMARY_COLOR_LIGHT` | — | Primary action/download color pair, in exact `#RRGGBB` form |
@@ -148,6 +149,15 @@ artwork in both themes. Alternatively, leave it unset and configure both
 has the same format, size, and dimension limits. Incomplete pairs or combining
 the pair with `BRAND_LOGO_PATH` fail startup. Logos follow the user's Light,
 Dark, or System preference on the speed-test, shared-result, and privacy pages.
+
+### Site themes
+
+The optional [Theme studio](DEPLOYMENT.md#theme-studio) switches the whole
+server between Classic, Nebelwald and Feldberg. Preview the start screen,
+both transfer directions and results in light or dark mode. Upload one PNG
+or JPEG header logo or separate light and dark versions. Publishing applies
+the design, four colors and logos to future page loads. Each visitor's System,
+Light or Dark preference still works independently.
 
 ### Deployment With Environment Variables
 

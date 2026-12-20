@@ -1,0 +1,81 @@
+/* The photograph stays fixed. A translucent bank of mist drifts across the valley. */
+body::before {
+  background:
+    linear-gradient(var(--bg-primary) 3rem, transparent 26%, transparent 40%, var(--bg-primary) 94%),
+    url("/themes/nebelwald.webp") 50% 45% / cover;
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: 10% -15% 35%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 25% 60%, #fffae938, transparent 47%),
+    radial-gradient(ellipse at 72% 45%, #e8f5e933, transparent 37%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  body::after { animation: valley-mist 20s alternate ease-in-out infinite; }
+  @keyframes valley-mist {
+    from { transform: translateX(-8%); }
+    to { transform: translateX(8%); }
+  }
+}
+.app :is(.logo,.server-name,.server-info) { text-shadow: 0 0 6px var(--bg-primary); }
+.app .main { align-items: end; padding-bottom: 1rem; }
+#idleState { gap: clamp(4rem, 15vh, 10rem); }
+#idleState .start-btn {
+  width: clamp(9rem, 24vh, 11rem);
+  height: auto;
+  aspect-ratio: 1;
+  background: var(--brand-primary);
+  border: none;
+  box-shadow: none;
+  outline: 1px solid var(--brand-primary);
+  outline-offset: 7px;
+}
+#idleState .start-btn:focus-visible { outline-width: 4px; }
+#idleState .start-btn-text { font: 500 3.4rem/1 var(--font-body); letter-spacing: -.06em; }
+#idleState .start-btn span { color: var(--on-brand); text-shadow: none; }
+#idleState .public-ip {
+  border: none;
+  padding: 1rem;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
+}
+#idleState :is(.public-ip-title,.public-ip-label) { color: var(--text-primary); }
+#testingState {
+  align-items: start;
+  background: color-mix(in srgb, var(--bg-primary) 94%, transparent);
+  padding: clamp(1rem, 4vw, 2.4rem);
+  border-radius: 1.75rem;
+  max-width: 54rem;
+}
+#testingState .instrument-cluster { align-items: start; }
+#testingState .phase-steps { width: 100%; }
+#testingState .phase-step[data-status="active"]::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: calc(100% * var(--fill));
+  width: .55rem;
+  height: .55rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 .7rem currentColor;
+  transform: translate(-50%, -50%);
+}
+#testingState .cancel-btn { align-self: end; }
+.results-view::before, .legal-view::before {
+  background: linear-gradient(var(--bg-primary), transparent 13%, var(--bg-primary) 55%),
+    url("/themes/nebelwald.webp") center / cover;
+}
+.app .main:has(#resultsState:not(.hidden)), .results-view .main { align-items: start; }
+.results-view .speed-section, .app .legal-article {
+  border-radius: 1.75rem;
+  background: color-mix(in srgb, var(--bg-primary) 96%, transparent);
+  padding: clamp(.75rem, 3vw, 2rem);
+}
+@media (max-width: 600px) {
+  body::before { background-position: 66% center; }
+  #testingState .cancel-btn { align-self: center; }
+}

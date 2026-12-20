@@ -14,12 +14,16 @@ func TestOpenAPIRouteContract(t *testing.T) {
 	got := loadOpenAPIRoutes(t)
 
 	expected := map[string]struct{}{
-		"GET /health":              {},
-		"GET /api/v1/ping":         {},
-		"GET /api/v1/download":     {},
-		"POST /api/v1/upload":      {},
-		"POST /api/v1/results":     {},
-		"GET /api/v1/results/{id}": {},
+		"GET /health":                      {},
+		"GET /api/v1/ping":                 {},
+		"GET /api/v1/download":             {},
+		"POST /api/v1/upload":              {},
+		"POST /api/v1/results":             {},
+		"GET /api/v1/results/{id}":         {},
+		"GET /api/v1/admin/theme":          {},
+		"PUT /api/v1/admin/theme":          {},
+		"DELETE /api/v1/admin/theme":       {},
+		"POST /api/v1/admin/theme/preview": {},
 	}
 
 	missing := diff(expected, got)

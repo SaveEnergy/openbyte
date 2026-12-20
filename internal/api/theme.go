@@ -1,0 +1,153 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+
+	"github.com/saveenergy/openbyte/internal/config"
+	"github.com/saveenergy/openbyte/internal/results"
+	"github.com/saveenergy/openbyte/web"
+)
+
+type themeSnapshot struct {
+	theme      results.Theme
+	logos      *themeLogos
+	css        []byte
+	compressed func() ([]byte, error)
+}
+
+func newThemeSnapshot(theme results.Theme, logos *themeLogos, css []byte) *themeSnapshot {
+	return &themeSnapshot{
+		theme: theme, logos: logos, css: css,
+		compressed: sync.OnceValues(func() ([]byte, error) {
+			return gzipContent(bytes.NewReader(css))
+		}),
+	}
+}
+
+// The public path reads one immutable snapshot. Only publishers wait for
+// SQLite, and the publication order must match the order of durable writes.
+type siteThemes struct {
+	active         atomic.Pointer[themeSnapshot]
+	writeMu        sync.Mutex
+	store          *results.Store
+	defaults       *themeSnapshot
+	presets        []results.Theme
+	impressum      bool
+	logoUploadMu   sync.Mutex
+	defaultPalette config.BrandPalette
+	adminDigest    []byte
+}
+
+func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
+	palette, configured := cfg.BrandPalette()
+	classic := results.Theme{Name: "classic", PrimaryDark: "#00d4aa", PrimaryLight: "#00796b", SecondaryDark: "#667eea", SecondaryLight: "#667eea"}
+	if palette.HasPrimary {
+		classic.PrimaryDark, classic.PrimaryLight = palette.Dark.Primary, palette.Light.Primary
+	}
+	if palette.HasSecondary {
+		classic.SecondaryDark, classic.SecondaryLight = palette.Dark.Secondary, palette.Light.Secondary
+	}
+	s := &siteThemes{
+		store: store, impressum: cfg.ImpressumURL != "", adminDigest: cfg.ThemeAdminTokenSHA256,
+		presets: []results.Theme{
+			classic,
+			{Name: "nebelwald", PrimaryDark: "#ffda95", PrimaryLight: "#805310", SecondaryDark: "#a4f1d8", SecondaryLight: "#146454"},
+			{Name: "feldberg", PrimaryDark: "#ffcd7a", PrimaryLight: "#9c381e", SecondaryDark: "#a4eadb", SecondaryLight: "#165654"},
+		},
+	}
+	logos := &themeLogos{light: cfg.BrandLogo()}
+	if cfg.BrandLogoPathDark != "" {
+		logos.dark = cfg.BrandLogoForTheme("dark")
+	}
+	s.defaultPalette = palette
+	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(palette, configured, logos.visible(), s.impressum))
+	s.active.Store(s.defaults)
+	if store != nil {
+		saved, err := store.LoadTheme(context.Background())
+		if err != nil {
+			slog.Warn("theme: could not read saved theme, using deployment defaults", "error", err)
+		} else if saved != nil {
+			logos, err := s.resolveLogos(s.defaults.logos, saved.LogoMode, saved.LogoLight, saved.LogoDark)
+			if err != nil {
+				slog.Warn("theme: invalid saved logo, using deployment logo")
+				logos = s.defaults.logos
+			}
+			if snapshot, err := s.render(saved.Theme, logos); err == nil {
+				s.active.Store(snapshot)
+			} else {
+				slog.Warn("theme: invalid saved theme, using deployment defaults")
+			}
+		}
+	}
+	return s
+}
+
+func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot, error) {
+	cfg := config.Config{
+		BrandPrimaryColorDark: t.PrimaryDark, BrandPrimaryColorLight: t.PrimaryLight,
+		BrandSecondaryColorDark: t.SecondaryDark, BrandSecondaryColorLight: t.SecondaryLight,
+	}
+	palette, _, err := cfg.ParseBrandPalette()
+	if err != nil || !palette.HasPrimary || !palette.HasSecondary {
+		return nil, errors.New("invalid colors")
+	}
+	t.PrimaryDark, t.PrimaryLight = palette.Dark.Primary, palette.Light.Primary
+	t.SecondaryDark, t.SecondaryLight = palette.Dark.Secondary, palette.Light.Secondary
+	if t == s.defaults.theme {
+		if logos == s.defaults.logos {
+			return s.defaults, nil
+		}
+		palette = s.defaultPalette
+		css := renderBrandingCSS(palette, palette.HasPrimary || palette.HasSecondary, logos.visible(), s.impressum)
+		return newThemeSnapshot(t, logos, css), nil
+	}
+	css := renderBrandingCSS(palette, true, logos.visible(), s.impressum)
+	switch t.Name {
+	case "classic":
+	case "nebelwald", "feldberg":
+		for _, path := range []string{"themes/scenic.css", "themes/" + t.Name + ".css"} {
+			style, err := web.ThemeFiles.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			css = append(css, style...)
+		}
+	default:
+		return nil, errors.New("unknown theme")
+	}
+	return newThemeSnapshot(t, logos, css), nil
+}
+
+func (s *siteThemes) publish(ctx context.Context, edit *themeEdit) (*themeSnapshot, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	snapshot := s.defaults
+	var override *results.SavedTheme
+	if edit != nil {
+		logos, err := s.resolveLogos(s.active.Load().logos, edit.Logo, edit.light, edit.dark)
+		if err != nil {
+			return nil, errInvalidLogo
+		}
+		snapshot, err = s.render(edit.Theme, logos)
+		if err != nil {
+			return nil, errInvalidTheme
+		}
+		if snapshot != s.defaults {
+			override = &results.SavedTheme{Theme: snapshot.theme}
+			if logos != s.defaults.logos {
+				override.LogoMode = logos.mode()
+				override.LogoLight, override.LogoDark = logos.light.Data, logos.dark.Data
+			}
+		}
+	}
+	if err := s.store.SaveTheme(ctx, override, edit == nil || edit.Logo != ""); err != nil {
+		return nil, err
+	}
+	s.active.Store(snapshot)
+	return snapshot, nil
+}

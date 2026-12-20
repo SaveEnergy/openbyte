@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	maxBrandLogoBytes  = 1 << 20
+	MaxBrandLogoBytes  = 1 << 20
 	maxBrandLogoWidth  = 4096
 	maxBrandLogoHeight = 4096
 	maxBrandLogoPixels = 16_000_000
@@ -51,7 +51,7 @@ type rgbColor struct {
 }
 
 func (c *Config) BrandPalette() (BrandPalette, bool) {
-	palette, configured, err := c.parseBrandPalette()
+	palette, configured, err := c.ParseBrandPalette()
 	if err != nil {
 		return BrandPalette{}, false
 	}
@@ -81,7 +81,7 @@ func (c *Config) validateBranding() error {
 }
 
 func (c *Config) normalizeBrandColors() error {
-	palette, _, err := c.parseBrandPalette()
+	palette, _, err := c.ParseBrandPalette()
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,9 @@ func (c *Config) normalizeBrandColors() error {
 	return nil
 }
 
-func (c *Config) parseBrandPalette() (BrandPalette, bool, error) {
+// ParseBrandPalette applies the same format and contrast checks to deployment
+// colors and to colors submitted through the theme editor.
+func (c *Config) ParseBrandPalette() (BrandPalette, bool, error) {
 	primarySet, err := validateBrandPair(
 		"BRAND_PRIMARY_COLOR", c.BrandPrimaryColorDark, c.BrandPrimaryColorLight,
 	)
@@ -292,12 +294,18 @@ func readBrandLogo(path string) (BrandLogo, error) {
 	if err := validateBrandLogoFileInfo(info); err != nil {
 		return BrandLogo{}, err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxBrandLogoBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, MaxBrandLogoBytes+1))
 	if err != nil {
 		return BrandLogo{}, fmt.Errorf("read: %w", err)
 	}
-	if len(data) == 0 || len(data) > maxBrandLogoBytes {
-		return BrandLogo{}, fmt.Errorf("size must be 1-%d bytes", maxBrandLogoBytes)
+	return ParseBrandLogo(data)
+}
+
+// ParseBrandLogo validates both the header and the full raster before serving
+// any bytes. Callers must leave the accepted data immutable.
+func ParseBrandLogo(data []byte) (BrandLogo, error) {
+	if len(data) == 0 || len(data) > MaxBrandLogoBytes {
+		return BrandLogo{}, fmt.Errorf("size must be 1-%d bytes", MaxBrandLogoBytes)
 	}
 
 	decoded, format, err := image.DecodeConfig(bytes.NewReader(data))
@@ -323,8 +331,8 @@ func validateBrandLogoFileInfo(info os.FileInfo) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("must be a regular file")
 	}
-	if info.Size() <= 0 || info.Size() > maxBrandLogoBytes {
-		return fmt.Errorf("size must be 1-%d bytes", maxBrandLogoBytes)
+	if info.Size() <= 0 || info.Size() > MaxBrandLogoBytes {
+		return fmt.Errorf("size must be 1-%d bytes", MaxBrandLogoBytes)
 	}
 	return nil
 }

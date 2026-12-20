@@ -81,7 +81,12 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gzipCandidate := !strings.HasPrefix(name, "fonts/")
+	// Theme artwork is bundled with the binary. Let repeat visits reuse it,
+	// while WEB_ROOT edits remain visible on refresh.
+	if strings.HasPrefix(name, "themes/") && stat.ModTime().IsZero() {
+		w.Header().Set(headerCacheControl, "public, max-age=86400")
+	}
+	gzipCandidate := !strings.HasPrefix(name, "fonts/") && !strings.HasSuffix(name, ".webp")
 	if gzipCandidate {
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
@@ -125,6 +130,15 @@ func (h *staticAssetHandler) gzipAsset(f http.File, name string, size int64, mod
 		return cached.data, nil
 	}
 
+	compressed, err := gzipContent(f)
+	if err != nil {
+		return nil, err
+	}
+	h.gzipCache[name] = staticGzipAsset{size: size, modTime: modTime, data: compressed}
+	return compressed, nil
+}
+
+func gzipContent(f io.Reader) ([]byte, error) {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	_, copyErr := io.Copy(gz, f)
@@ -135,9 +149,7 @@ func (h *staticAssetHandler) gzipAsset(f http.File, name string, size int64, mod
 	if closeErr != nil {
 		return nil, closeErr
 	}
-	compressed := buf.Bytes()
-	h.gzipCache[name] = staticGzipAsset{size: size, modTime: modTime, data: compressed}
-	return compressed, nil
+	return buf.Bytes(), nil
 }
 
 func acceptsGzip(header string) bool {

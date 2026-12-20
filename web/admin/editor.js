@@ -1,0 +1,310 @@
+import "/theme.js";
+import { createLogoEditor } from "./logos.js";
+import { t } from "/i18n.js";
+import { formatLatency, formatSpeed } from "/presentation.js";
+
+const $ = (id) => document.getElementById(id);
+const de = document.documentElement.lang === "de";
+const german = {
+  studio: "Designstudio", lock: "Sperren", token: "Admin-Token",
+  intro: "Verwalte das Aussehen dieses openByte-Servers.",
+  unlock: "Studio entsperren", appearance: "Erscheinungsbild",
+  collection: "Serverdesign", colors: "Markenfarben", restore: "Vorgabe laden",
+  contrast: "Mindestkontrast von 4,5 für Primärfarben und 3 für Sekundärfarben.",
+  logo: "Kopfzeilenlogo", removeLogo: "Logo entfernen", darkOnly: "Dunkle Variante",
+  choose: "+ Datei wählen", sameLogo: "Helles Logo für beide Modi verwenden",
+  logoHint: "PNG oder JPEG bis je 1 MiB. Eine dunkle Variante ist optional.",
+  preview: "Live-Vorschau", light: "Hell", dark: "Dunkel", ready: "Bereit",
+  results: "Ergebnis", save: "Veröffentlichen", reset: "Server zurücksetzen",
+};
+if (de) {
+  for (const el of document.querySelectorAll("[data-copy]")) {
+    el.textContent = german[el.dataset.copy];
+  }
+  $("preview").title = german.preview;
+}
+
+const fields = {
+  primaryLight: de ? "Primär · Hell" : "Primary · Light",
+  primaryDark: de ? "Primär · Dunkel" : "Primary · Dark",
+  secondaryLight: de ? "Sekundär · Hell" : "Secondary · Light",
+  secondaryDark: de ? "Sekundär · Dunkel" : "Secondary · Dark",
+};
+const title = (name) => name[0].toUpperCase() + name.slice(1);
+let credential;
+let server;
+let draft;
+let mode = "dark";
+let step = "idle";
+let preview;
+let sheet;
+let timer;
+let revision = 0;
+const logos = createLogoEditor((nextMode) => {
+  if (nextMode) mode = nextMode;
+  schedulePreview();
+});
+
+function lock() {
+  credential = "";
+  logos.reset();
+  if (preview) logos.preview(preview, mode);
+  clearTimeout(timer);
+  revision++;
+  $("token").value = "";
+  $("studio").hidden = $("lock").hidden = true;
+  $("login").hidden = false;
+}
+$("lock").onclick = () => { lock(); $("token").focus(); };
+window.addEventListener("pagehide", lock);
+
+async function request(method, theme) {
+  const path = "/api/v1/admin/theme" + (method === "POST" ? "/preview" : "");
+  const body = method === "PUT" ? logos.body(theme) : JSON.stringify(theme);
+  const headers = { Authorization: "Bearer " + credential };
+  if (typeof body === "string") headers["Content-Type"] = "application/json";
+  const res = await fetch(path, {
+    method, mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-store",
+    headers, body,
+  });
+  if (!res.ok) {
+    const message = (await res.json().catch(() => null))?.error;
+    if (res.status === 401) {
+      lock();
+      $("loginError").textContent = de ? "Ungültiger Admin-Token." : "Invalid admin token.";
+    }
+    throw new Error(message === "invalid logo" ? "logo" : String(res.status));
+  }
+  return method === "POST" ? res.text() : res.json();
+}
+
+function problem(error) {
+  if (error.message === "429") return de ? "Bitte kurz warten." : "Too many requests. Try again shortly.";
+  if (["413", "logo"].includes(error.message)) return de ? "Bitte Größe und Format des Logos prüfen." : "Check the logo size and format.";
+  if (error.message === "400") return de ? "Bitte Farbformat und Kontrast prüfen." : "Check the color format and contrast.";
+  return de ? "Anfrage fehlgeschlagen. Bitte erneut versuchen." : "Request failed. Please try again.";
+}
+
+// Use the public layout and styles in a scriptless, inert frame. No worker,
+// address probes, history entries, or real shared results are created.
+async function preparePreview() {
+  if (sheet) return;
+  const response = await fetch("/", { credentials: "omit", redirect: "error" });
+  if (!response.ok) throw new Error();
+  const source = new DOMParser().parseFromString(await response.text(), "text/html");
+  const frame = $("preview");
+  preview = frame.contentDocument;
+  preview.documentElement.lang = document.documentElement.lang;
+  for (const link of source.querySelectorAll('link[rel="stylesheet"]')) {
+    if (link.getAttribute("href") !== "/branding.css") preview.head.append(link);
+  }
+  const app = preview.importNode(source.querySelector(".app"), true);
+  app.inert = true;
+  for (const el of app.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  preview.body.replaceChildren(app);
+  sheet = new frame.contentWindow.CSSStyleSheet();
+  preview.adoptedStyleSheets = [sheet];
+  const set = (id, value) => { preview.getElementById(id).textContent = value; };
+  app.querySelector(".server-dot").classList.add("connected");
+  app.querySelector(".server-text").textContent = t("server.ready");
+  app.querySelector("#startBtn").disabled = false;
+  app.querySelector(".start-btn-hint").textContent = t("test.readyHint");
+  for (const prefix of ["idleNetwork", "network"]) {
+    set(prefix + "IPv4", "192.0.2.1");
+    set(prefix + "IPv6", "2001:db8::1");
+  }
+  set("downloadResult", formatSpeed(486.2).value);
+  set("uploadResult", formatSpeed(84.6).value);
+  set("latencyResult", formatLatency(12.4));
+  set("jitterResult", formatLatency(1.6));
+  set("loadedLatencyResult", formatLatency(21.2));
+  set("bufferbloatResult", "A");
+  set("shareBtn", t("action.share"));
+  app.querySelector("#shareBtn").classList.remove("hidden");
+  set("phaseValuePing", formatLatency(12.4));
+  app.querySelector("#phaseStepPing").dataset.status = "done";
+  app.querySelector("#progressRing").style.strokeDasharray = "356 565.5";
+  app.querySelector("#testingState").style.setProperty("--phase-progress", ".63");
+  // Canvas shows fallback content in a scriptless frame. Use a static sample.
+  const svg = preview.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "speed-sparkline");
+  svg.setAttribute("viewBox", "0 0 280 44");
+  svg.setAttribute("preserveAspectRatio", "none");
+  const line = preview.createElementNS(svg.namespaceURI, "path");
+  line.setAttribute("d", "M0 42L24 36 42 21 55 25 78 9 110 17 130 10 150 14 178 6 198 11 222 4 240 8 265 5 280 7");
+  line.setAttribute("fill", "none");
+  line.setAttribute("stroke", "var(--instrument-color)");
+  line.setAttribute("stroke-width", "2");
+  svg.append(line);
+  app.querySelector("#speedSparkline").replaceWith(svg);
+}
+
+function press(selector, attribute, value) {
+  for (const el of document.querySelectorAll(selector)) {
+    el.setAttribute("aria-pressed", String(el.dataset[attribute] === value));
+  }
+}
+
+function showPreview() {
+  press("[data-mode]", "mode", mode);
+  press("[data-step]", "step", step);
+  preview.documentElement.dataset.theme = mode;
+  logos.preview(preview, mode);
+  const state = ["idle", "results"].includes(step) ? step : "testing";
+  preview.body.classList.toggle("results-view", state === "results");
+  for (const section of preview.querySelectorAll(".speed-section")) {
+    section.classList.toggle("hidden", section.id !== state + "State");
+  }
+  preview.defaultView.scrollTo(0, 0);
+  if (state !== "testing") return;
+  const upload = step === "upload";
+  const phase = step + "ing";
+  preview.getElementById("testingState").dataset.phase = phase;
+  const number = preview.getElementById("speedNumber");
+  number.textContent = formatSpeed(upload ? 84.6 : 486.2).value;
+  number.className = "speed-number " + phase;
+  preview.getElementById("testType").textContent = (upload ? "↑ " : "↓ ") + t("test.phase." + step);
+  preview.getElementById("phaseStepDownload").dataset.status = upload ? "done" : "active";
+  preview.getElementById("phaseStepUpload").dataset.status = upload ? "active" : "pending";
+  preview.getElementById("phaseValueDownload").textContent = upload ? formatSpeed(486.2).value + " Mbps" : "";
+}
+
+function status(message, error = false) {
+  $("status").textContent = message;
+  $("status").classList.toggle("error", error);
+}
+
+function schedulePreview(message = "") {
+  const id = ++revision;
+  clearTimeout(timer);
+  $("save").disabled = true;
+  status(message);
+  timer = setTimeout(async () => {
+    try {
+      const css = await request("POST", draft);
+      if (id !== revision) return;
+      sheet.replaceSync(css);
+      showPreview();
+      const changed = logos.changed() || Object.keys(draft).some((key) => draft[key] !== server.active[key]);
+      $("save").disabled = !changed || logos.checking();
+      if (changed) status(de ? "Unveröffentlichte Änderungen" : "Unpublished changes");
+    } catch (error) {
+      if (id === revision) status(problem(error), true);
+    }
+  }, 140);
+}
+
+function selectTheme(theme, message) {
+  draft = { ...theme };
+  press("[data-theme-id]", "themeId", draft.name);
+  for (const key of Object.keys(fields)) {
+    $(key).value = $(key + "Picker").value = draft[key];
+  }
+  schedulePreview(message);
+}
+
+for (const [key, label] of Object.entries(fields)) {
+  const cell = document.createElement("div");
+  const caption = document.createElement("label");
+  caption.htmlFor = key;
+  caption.textContent = label;
+  const box = document.createElement("div");
+  box.className = "color";
+  const picker = document.createElement("input");
+  picker.type = "color";
+  picker.id = key + "Picker";
+  picker.setAttribute("aria-label", label);
+  const hex = document.createElement("input");
+  hex.id = key;
+  hex.required = true;
+  hex.maxLength = 7;
+  hex.pattern = "#[0-9a-fA-F]{6}";
+  hex.spellcheck = false;
+  box.oninput = (e) => {
+    if (e.target === picker) hex.value = picker.value;
+    if (hex.validity.valid) picker.value = hex.value;
+    draft[key] = hex.value.toLowerCase();
+    mode = key.endsWith("Light") ? "light" : "dark";
+    schedulePreview();
+  };
+  box.append(picker, hex);
+  cell.append(caption, box);
+  $("colors").append(cell);
+}
+
+function populate(data, message) {
+  server = data;
+  logos.reset(server.logo);
+  $("published").textContent = (de ? "Aktiv · " : "Published · ") + title(server.active.name);
+  $("reset").disabled = !server.customized;
+  $("themes").replaceChildren();
+  for (const preset of server.presets) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.themeId = preset.name;
+    button.textContent = title(preset.name);
+    button.onclick = () => selectTheme(server.active.name === preset.name ? server.active : preset);
+    $("themes").append(button);
+  }
+  selectTheme(server.active, message);
+}
+
+$("login").onsubmit = async (e) => {
+  e.preventDefault();
+  $("loginError").textContent = "";
+  credential = $("token").value.trim();
+  $("token").value = "";
+  const submit = $("login").querySelector("button");
+  submit.disabled = true;
+  try {
+    const data = await request("GET");
+    await preparePreview();
+    if (!credential) return;
+    $("login").hidden = true;
+    $("studio").hidden = $("lock").hidden = false;
+    populate(data);
+  } catch (error) {
+    credential = "";
+    if (!$("loginError").textContent) $("loginError").textContent = problem(error);
+  } finally {
+    submit.disabled = false;
+  }
+};
+
+for (const button of document.querySelectorAll("[data-mode]")) {
+  button.onclick = () => { mode = button.dataset.mode; showPreview(); };
+}
+for (const button of document.querySelectorAll("[data-step]")) {
+  button.onclick = () => { step = button.dataset.step; showPreview(); };
+}
+$("restore").onclick = () => selectTheme(server.presets.find((p) => p.name === draft.name));
+
+async function publish(reset) {
+  const id = ++revision;
+  clearTimeout(timer);
+  $("controls").disabled = $("save").disabled = $("reset").disabled = true;
+  status(de ? "Wird gespeichert…" : "Saving…");
+  try {
+    const data = await request(reset ? "DELETE" : "PUT", reset ? undefined : draft);
+    if (id !== revision) return;
+    // Refresh the preview even when the new image uses the same public URL.
+    preview.querySelector(".brand-logo").removeAttribute("src");
+    populate(data, de ? "Gespeichert. Gilt ab dem nächsten Seitenaufruf." : "Published. Applies on the next page load.");
+  } catch (error) {
+    if (id !== revision) return;
+    status(problem(error), true);
+    $("reset").disabled = !server.customized;
+    $("save").disabled = reset;
+  } finally {
+    $("controls").disabled = false;
+  }
+}
+$("editor").onsubmit = (e) => {
+  e.preventDefault();
+  if (!$("save").disabled) void publish(false);
+};
+$("reset").onclick = () => {
+  if (confirm(de ? "Für alle auf Classic, Serverfarben und Serverlogo zurücksetzen?" : "Restore Classic and the deployment colors and logo for everyone?")) {
+    void publish(true);
+  }
+};

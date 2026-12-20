@@ -187,6 +187,16 @@ test.describe("brand and localized layout", () => {
     );
   });
 
+  test("result focus keeps the readings and actions visible on a short phone", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/");
+    await showSyntheticResult(page);
+    await expect(page.locator("#restartBtn")).toBeFocused();
+    for (const id of ["#downloadResult", "#uploadResult", "#restartBtn", "#shareBtn"]) {
+      await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+    }
+  });
+
   test("reserves 404 for missing shared results", async ({ page }) => {
     await page.route("**/api/v1/results/*", async (route) => {
       await route.fulfill({

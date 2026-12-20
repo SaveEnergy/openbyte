@@ -168,8 +168,8 @@ func TestMigrateRetriesBusyError(t *testing.T) {
 	if err := migrate(execer); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if len(execer.queries) != 3 {
-		t.Fatalf("ExecContext calls = %d, want 3", len(execer.queries))
+	if len(execer.queries) != 5 || !strings.Contains(execer.queries[3], "site_theme") || !strings.Contains(execer.queries[4], "site_logo") {
+		t.Fatalf("expected a retry, index, theme and logo migrations, got %v", execer.queries)
 	}
 	if execer.queries[0] != execer.queries[1] {
 		t.Fatal("migration did not retry the busy statement")

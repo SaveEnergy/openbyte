@@ -1,0 +1,79 @@
+[hidden] { display: none !important; }
+body { padding: 0 clamp(1rem, 4vw, 4rem) 2rem; }
+header, main { max-width: 76rem; margin-inline: auto; }
+header, .headline, .row, .actions, .steps, .modes { display: flex; align-items: center; }
+header { gap: 1.25rem; min-height: 4.8rem; border-bottom: 1px solid var(--card-border); }
+header a { text-decoration: none; }
+header > span { padding-left: 1.25rem; border-left: 1px solid var(--control-border); color: var(--text-secondary); font-size: .9rem; }
+#lock { margin-left: auto; }
+h1 { font-size: clamp(1.65rem, 4vw, 2.3rem); letter-spacing: -.045em; }
+legend, h2 { font-size: 1rem; font-weight: 700; }
+p { color: var(--text-secondary); font-size: .9rem; line-height: 1.5; }
+button, input { color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--control-border); border-radius: .65rem; }
+button { min-height: 2.65rem; padding: 0 1rem; cursor: pointer; font-size: .875rem; font-weight: 600; }
+button:hover:not(:disabled) { border-color: var(--accent-primary); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { color: var(--on-brand); border-color: transparent; background: var(--brand-primary); }
+button.primary:hover:not(:disabled) { background: var(--brand-secondary); }
+:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+#login { max-width: 25rem; margin: 12vh auto 0; display: grid; gap: .75rem; }
+#login svg { color: var(--accent-primary); }
+#login label { margin-top: 1.4rem; font-size: .9rem; font-weight: 600; }
+#login input, #login button { min-width: 0; padding: .85rem; }
+#loginError, #logoError, #status.error { color: var(--error); }
+.headline, .row, .actions { justify-content: space-between; gap: .5rem; }
+.headline { margin-block: 1.5rem; flex-wrap: wrap; }
+#published { font-size: .875rem; color: var(--text-secondary); }
+#published::before { content: ""; display: inline-block; width: .55rem; height: .55rem; background: var(--success); border-radius: 50%; margin-right: .55rem; }
+#editor { display: grid; grid-template-columns: minmax(18rem, 20rem) minmax(0,1fr); gap: 1.5rem 2.5rem; }
+fieldset { border: none; min-width: 0; }
+#themes { display: grid; gap: .5rem; margin-block: .9rem 1.1rem; }
+#themes button { display: flex; align-items: center; gap: .9rem; padding: .45rem .8rem .45rem .45rem; border-color: var(--card-border); }
+#themes button[aria-pressed=true] { border-color: var(--accent-primary); background: color-mix(in srgb,var(--accent-primary) 8%,var(--bg-secondary)); }
+#themes [aria-pressed=true]::after { content: "✓"; margin-left: auto; color: var(--accent-primary); }
+#themes button::before { content: ""; width: 4.6rem; height: 2.8rem; background: radial-gradient(circle,#172321 22%,#00d4aa 23% 25%,#0a0a0f 26%); border-radius: .4rem; }
+#themes [data-theme-id="feldberg"]::before { background: url("/themes/feldberg.webp") center / cover; }
+#themes [data-theme-id="nebelwald"]::before { background: url("/themes/nebelwald.webp") center / cover; }
+#restore, #removeLogo, #sameLogo { background: none; border: 0; padding: 0; color: var(--accent-primary); font-size: .85rem; }
+#colors, .logos { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .9rem; }
+#colors label, .logos label { display: block; font-size: .8rem; color: var(--text-secondary); }
+#colors label { margin-bottom: .35rem; }
+.logo-heading { min-height: 2.65rem; margin-block: 1.1rem .2rem; }
+.logo-tile { position: relative; display: grid; place-items: center; margin-top: .35rem; height: 3.65rem; border-radius: .65rem; background: #f6f8fb; color: #15574f; border: 1px solid var(--control-border); font-weight: 600; }
+.logo-tile.dark { background: #1a1a24; color: #a4eadb; }
+.logo-tile input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.logo-tile img { width: 90%; height: 2rem; object-fit: contain; }
+.logo-tile img:not([hidden]) + span { display: none; }
+.logo-tile:focus-within, .logo-tile:hover { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+.logo-tile:has(:disabled) { opacity: .5; outline: 0; }
+.logo-tile input:disabled { cursor: default; }
+.logo-tile:has(img:not([hidden]))::after { content: "↗"; position: absolute; top: .05rem; right: .3rem; pointer-events: none; }
+.color { display: flex; align-items: center; padding: .4rem; gap: .4rem; border: 1px solid var(--control-border); border-radius: .6rem; background: var(--bg-secondary); }
+.color input { border: none; width: 100%; min-width: 0; border-radius: 0; font: 500 .9rem var(--font-display); }
+.color input[type=color] { flex: 0 0 2rem; height: 2rem; cursor: pointer; padding: 0; }
+.color input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.color input[type=color]::-webkit-color-swatch { border: none; border-radius: .3rem; }
+.hint { font-size: .8rem; margin-top: .9rem; }
+.modes, .steps { gap: .25rem; }
+.modes button, .steps button { color: var(--text-secondary); border: none; background: transparent; min-height: 2.35rem; padding-inline: .8rem; }
+button[aria-pressed=true] { background: var(--bg-hover); color: var(--text-primary); }
+iframe { display: block; width: 100%; height: clamp(35rem, 72vh, 43rem); border-radius: 1.1rem; border: 1px solid var(--card-border); margin: .7rem 0; }
+.steps { justify-content: center; flex-wrap: wrap; }
+.actions { grid-column: 1 / -1; padding-top: 1.2rem; border-top: 1px solid var(--card-border); gap: 1rem; }
+#status { flex: 1; text-align: right; }
+@media (max-width: 860px) {
+  #editor { grid-template-columns: minmax(0, 1fr); }
+  #themes { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #themes button { flex-direction: column; padding: .35rem; font-size: .8rem; gap: .25rem; }
+  #themes button::before { width: 100%; }
+  #themes [aria-pressed=true]::after { display: none; }
+  .actions { flex-wrap: wrap; }
+  #status { order: -1; flex-basis: 100%; text-align: left; }
+  .steps button, .modes button { font-size: .8rem; padding-inline: .45rem; }
+}
+@media (max-width: 500px) {
+  header > span { display: none; }
+  .actions { gap: .5rem; }
+  button { padding-inline: .65rem; }
+  #colors { gap: .6rem; }
+}

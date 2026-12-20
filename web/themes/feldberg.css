@@ -1,0 +1,73 @@
+/* One static print, with the cabin tied to actual phase progress. */
+body:not(.results-view) .app:has(#idleState) .main { max-width: none; padding: 0; }
+#idleState, #testingState { overflow: clip; padding: 0 1rem 1rem; }
+#idleState .landscape, #testingState .landscape {
+  display: block;
+  position: relative;
+  width: calc(100% + 2rem);
+  height: clamp(12rem, 37vh, 27rem);
+  background: url("/themes/feldberg.webp") center 66% / cover;
+  --route: .32;
+}
+#testingState .landscape { height: clamp(10rem, 30vh, 22rem); }
+.landscape::before {
+  content: "";
+  position: absolute;
+  inset: 12% 0 auto;
+  height: 40%;
+  background: linear-gradient(to top right, transparent calc(50% - 1px), #172f30 50%, #172f30 calc(50% + 1px), transparent calc(50% + 2px));
+}
+.landscape::after {
+  content: "";
+  position: absolute;
+  width: clamp(2.5rem, 6vw, 4.5rem);
+  aspect-ratio: 72 / 88;
+  background: url("/themes/gondola.svg") center / contain no-repeat;
+  left: calc(var(--route) * 100%);
+  top: calc(12% + var(--route) * 40%);
+  transform: translate(-50%, -5%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #testingState .landscape { --route: .08; }
+  #testingState[data-phase="downloading"] .landscape { --route: calc(.08 + .84 * var(--phase-progress, 0)); }
+  #testingState[data-phase="uploading"] .landscape { --route: calc(.92 - .84 * var(--phase-progress, 0)); }
+  #testingState .landscape::after { transition: top .1s linear, left .1s linear; }
+}
+#idleState .start-btn {
+  width: 15rem;
+  min-height: 5rem;
+  height: auto;
+  gap: .15rem;
+  margin-top: -3.4rem;
+  border-radius: 3rem;
+  border: .35rem solid var(--bg-primary);
+  background: var(--brand-primary);
+  box-shadow: none;
+}
+#idleState .start-btn span { color: var(--on-brand); text-shadow: none; }
+#idleState .start-btn-text { font: 700 2rem/1 var(--font-body); }
+#idleState .public-ip { border: none; }
+#testingState .instrument-cluster { order: -1; }
+#testingState .speed-number { font-weight: 700; font-size: clamp(3.3rem, 14vw, 5.5rem); }
+#testingState .phase-steps { font-weight: 600; }
+.app .result-card { border-radius: .9rem; border-width: 2px; }
+.results-view .main, .legal-view .main { position: relative; }
+.results-view .main::before, .legal-view .main::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: clamp(5rem, 15vh, 9rem);
+  background: url("/themes/feldberg.webp") center 71% / cover;
+  border-radius: 1rem;
+  margin-bottom: 1.25rem;
+}
+.results-view .app .main, .legal-view .main {
+  max-width: 50rem;
+  padding-inline: 1rem;
+  flex-direction: column;
+  justify-content: start;
+  align-items: center;
+}
+@media (max-width: 600px) {
+  #idleState .landscape, #testingState .landscape { background-position: 65% center; }
+}

@@ -1,0 +1,180 @@
+const { test, expect } = require("@playwright/test");
+const { execFileSync, spawn } = require("node:child_process");
+const { createHash, randomBytes } = require("node:crypto");
+const { once } = require("node:events");
+const { createServer } = require("node:net");
+const path = require("node:path");
+
+// A published theme is server-wide. Never switch the server used by other tests.
+async function startEditor(info, token) {
+  const binary = info.outputPath(process.platform === "win32" ? "openbyte.exe" : "openbyte");
+  execFileSync("go", ["build", "-o", binary, "./cmd/openbyte"]);
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const port = String(listener.address().port);
+  await new Promise((resolve) => listener.close(resolve));
+  const processEnv = {
+    ...process.env,
+    BIND_ADDRESS: "127.0.0.1", PORT: port,
+    DATA_DIR: path.join(info.outputDir, "data"),
+    THEME_ADMIN_TOKEN_SHA256: createHash("sha256").update(token).digest("hex"),
+  };
+  const server = spawn(binary, [], { env: processEnv, stdio: "ignore" });
+  return { server, url: "http://127.0.0.1:" + port };
+}
+
+test("previews, publishes and resets site themes without affecting other visitors' preferences", async ({
+  page, browser, request,
+}, info) => {
+  const token = randomBytes(32).toString("hex");
+  const { server, url } = await startEditor(info, token);
+  const visitor = await browser.newPage({ colorScheme: "dark", viewport: { width: 1280, height: 720 } });
+  const errors = [];
+  for (const p of [page, visitor]) p.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await expect.poll(async () => {
+      try { return (await request.get(url + "/health")).ok(); } catch { return false; }
+    }).toBe(true);
+    const css = async () => (await request.get(url + "/branding.css")).text();
+    const original = await css();
+    const studioTransfers = [];
+    page.on("request", (r) => {
+      if (/\/api\/v1\/(upload|download|results|ping)/.test(r.url())) studioTransfers.push(r.url());
+    });
+    await page.goto(url + "/admin");
+    await page.fill("#token", "incorrect");
+    await page.click("#login button");
+    await expect(page.locator("#loginError")).toContainText("Invalid");
+    await page.fill("#token", token);
+    await page.click("#login button");
+    await expect(page.locator("#studio")).toBeVisible();
+    expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(token);
+    const preview = page.frameLocator("#preview");
+    await page.click('[data-theme-id="nebelwald"]');
+    await page.fill("#primaryDark", "#111111");
+    await expect(page.locator("#status")).toContainText("contrast");
+    await expect(page.locator("#save")).toBeDisabled();
+    await page.fill("#primaryDark", "#fce29b");
+    await page.click('[data-step="download"]');
+    await expect(preview.locator("#speedNumber")).toHaveCSS("color", "rgb(252, 226, 155)");
+    await page.click('[data-mode="light"]');
+    await expect(preview.locator("#speedNumber")).toHaveCSS("color", "rgb(128, 83, 16)");
+    expect(await css()).toBe(original);
+    await page.click("#save");
+    await expect(page.locator("#published")).toContainText("Nebelwald");
+    await visitor.goto(url);
+    await expect(visitor.locator(".start-btn")).toHaveCSS("background-color", "rgb(252, 226, 155)");
+    await visitor.evaluate(() => localStorage.setItem("openbyte-theme", "light"));
+    await page.click('[data-theme-id="feldberg"]');
+    await page.click("#save");
+    await expect(page.locator("#published")).toContainText("Feldberg");
+    await expect(visitor.locator("#idleState .landscape")).toBeHidden();
+    await visitor.goto(url + "/?maxStreams=1&measureDuration=1");
+    await expect(visitor.locator("#idleState .landscape")).toBeVisible();
+    await expect(visitor.locator("html")).toHaveAttribute("data-theme", "light");
+    await visitor.click("#startBtn");
+    await expect(visitor.locator("#testingState .landscape")).toBeVisible();
+    await expect(visitor.locator("#restartBtn")).toBeFocused();
+    for (const id of ["#downloadResult", "#uploadResult", "#restartBtn"]) {
+      await expect(visitor.locator(id)).toBeInViewport({ ratio: 1 });
+    }
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.click('[data-step="results"]');
+    await expect(preview.locator("#downloadResult")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.click("#reset");
+    await expect(page.locator("#published")).toContainText("Classic");
+    expect(await css()).toBe(original);
+    await page.click("#lock");
+    await expect(page.locator("#login")).toBeVisible();
+    await expect(page.locator("#token")).toHaveValue("");
+    expect(studioTransfers).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    server.kill();
+    await visitor.close();
+  }
+});
+
+test("previews logos privately and publishes one logo or separate light and dark versions", async ({
+  page, browser, request,
+}, info) => {
+  const token = randomBytes(32).toString("hex");
+  const { server, url } = await startEditor(info, token);
+  const visitor = await browser.newPage({ colorScheme: "dark" });
+  try {
+    await expect.poll(async () => {
+      try { return (await request.get(url + "/health")).ok(); } catch { return false; }
+    }).toBe(true);
+    await page.goto(url + "/admin");
+    await page.fill("#token", token);
+    await page.click("#login button");
+    await expect(page.locator("#studio")).toBeVisible();
+
+    const preview = page.frameLocator("#preview").locator(".brand-logo");
+    const upload = async (selector, width) => {
+      const png = await page.evaluate((width) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = 32;
+        canvas.getContext("2d").fillRect(0, 0, width, 32);
+        return canvas.toDataURL().split(",")[1];
+      }, width);
+      await page.setInputFiles(selector, { name: "logo.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+      await expect(preview).toHaveJSProperty("naturalWidth", width);
+    };
+    const publish = async () => {
+      await page.click("#save");
+      await expect(page.locator("#status")).toHaveText(/^(Published|Gespeichert)\./);
+    };
+    await page.setInputFiles("#logoLight", { name: "fake.png", mimeType: "image/png", buffer: Buffer.from("<svg/>") });
+    await expect(page.locator("#logoError")).toContainText("valid PNG");
+    await expect(page.locator("#save")).toBeDisabled();
+    await upload("#logoLight", 90);
+    await page.click('[data-mode="dark"]');
+    await expect(preview).toHaveJSProperty("naturalWidth", 90);
+    expect((await request.get(url + "/branding/logo")).status()).toBe(404);
+    await publish();
+    await visitor.goto(url);
+    const logo = visitor.locator(".brand-logo");
+    await expect(logo).toHaveJSProperty("naturalWidth", 90);
+    await upload("#logoDark", 120);
+    await page.click('[data-theme-id="feldberg"]');
+    await expect(preview).toHaveJSProperty("naturalWidth", 120);
+    await publish();
+    await visitor.reload();
+    await expect(logo).toHaveJSProperty("naturalWidth", 120);
+    await visitor.emulateMedia({ colorScheme: "light" });
+    await expect(logo).toHaveJSProperty("naturalWidth", 90);
+
+    await page.evaluate(() => localStorage.setItem("openbyte-language", "de"));
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.reload();
+    await page.fill("#token", token);
+    await page.click("#login button");
+    await expect(page.locator("#darkImage")).toHaveJSProperty("naturalWidth", 120);
+    await expect(page.locator("#lightLabel")).toHaveText("Hell");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await upload("#logoLight", 150);
+    await publish();
+    await visitor.goto(url + "/privacy");
+    await expect(logo).toHaveJSProperty("naturalWidth", 150);
+    await visitor.emulateMedia({ colorScheme: "dark" });
+    await expect(logo).toHaveJSProperty("naturalWidth", 120);
+    await page.click("#sameLogo");
+    await publish();
+    await visitor.reload();
+    await expect(logo).toHaveJSProperty("naturalWidth", 150);
+    await page.click("#removeLogo");
+    await expect(preview).toBeHidden();
+    await publish();
+    await visitor.goto(url);
+    await expect(visitor.locator(".brand-wordmark")).toBeVisible();
+    await expect(visitor.locator("#idleState .landscape")).toBeVisible();
+    expect((await request.get(url + "/branding/logo")).status()).toBe(404);
+  } finally {
+    server.kill();
+    await visitor.close();
+  }
+});

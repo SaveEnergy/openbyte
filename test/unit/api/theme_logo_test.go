@@ -1,0 +1,162 @@
+package api_test
+
+import (
+	"bytes"
+	"image"
+	"image/jpeg"
+	"image/png"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/saveenergy/openbyte/internal/api"
+	"github.com/saveenergy/openbyte/internal/config"
+)
+
+const logoTheme = `{"name":"nebelwald","primaryDark":"#ffda95","primaryLight":"#805310","secondaryDark":"#a4f1d8","secondaryLight":"#146454"`
+
+type logoPart struct {
+	name string
+	data []byte
+}
+
+func submitLogo(t *testing.T, h http.Handler, token, theme string, parts ...logoPart) int {
+	t.Helper()
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("theme", theme); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range parts {
+		file, err := writer.CreateFormFile(part.name, "ignored.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write(part.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("PUT", adminOrigin+adminPath, &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Code
+}
+
+func TestThemeLogoPublication(t *testing.T) {
+	cfg, store := adminConfig(), newTestResultsStore(t)
+	var original, light, dark bytes.Buffer
+	if err := png.Encode(&original, image.NewNRGBA(image.Rect(0, 0, 4, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&light, image.NewNRGBA(image.Rect(0, 0, 5, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if err := jpeg.Encode(&dark, image.NewNRGBA(image.Rect(0, 0, 6, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg.BrandLogoPath = filepath.Join(t.TempDir(), "logo.png")
+	if err := os.WriteFile(cfg.BrandLogoPath, original.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	h := api.NewRouter(cfg, store).SetupRoutes()
+	check := func(theme, contentType string, data []byte) {
+		t.Helper()
+		rec := themeRequest(h, "GET", "/branding/logo?theme="+theme, "", "")
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != contentType || !bytes.Equal(rec.Body.Bytes(), data) {
+			t.Fatalf("%s logo mismatch, status %d, type %s", theme, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+	check("light", "image/png", original.Bytes())
+	pair := logoTheme + `,"logo":"pair"}`
+	if status := submitLogo(t, h, testToken, pair, logoPart{"light", light.Bytes()}, logoPart{"dark", dark.Bytes()}); status != 200 {
+		t.Fatalf("publish pair: %d", status)
+	}
+	check("light", "image/png", light.Bytes())
+	check("dark", "image/jpeg", dark.Bytes())
+	// A theme-only change must retain both logos, including on restart
+	// with admin routes disabled.
+	next := strings.Replace(logoTheme, "nebelwald", "feldberg", 1)
+	if rec := themeRequest(h, "PUT", adminPath, testToken, next+"}"); rec.Code != 200 {
+		t.Fatalf("theme-only publication: %d", rec.Code)
+	}
+	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
+	check("light", "image/png", light.Bytes())
+	check("dark", "image/jpeg", dark.Bytes())
+	h = api.NewRouter(cfg, store).SetupRoutes()
+	if rec := themeRequest(h, "PUT", adminPath, testToken, next+`,"logo":"wordmark"}`); rec.Code != 200 {
+		t.Fatalf("remove: %d", rec.Code)
+	}
+	h = api.NewRouter(cfg, store).SetupRoutes()
+	if rec := themeRequest(h, "GET", "/branding/logo", "", ""); rec.Code != 404 {
+		t.Fatal("wordmark retained a public logo")
+	}
+	css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
+	if strings.Contains(css, ".brand-logo") || !strings.Contains(css, "feldberg.webp") {
+		t.Fatal("removing logo should preserve the design")
+	}
+	if rec := themeRequest(h, "DELETE", adminPath, testToken, ""); rec.Code != 200 {
+		t.Fatalf("reset: %d", rec.Code)
+	}
+	h = api.NewRouter(cfg, store).SetupRoutes()
+	check("dark", "image/png", original.Bytes())
+}
+
+func TestInvalidLogoNeverPublishesPartialChanges(t *testing.T) {
+	store := newTestResultsStore(t)
+	h := api.NewRouter(adminConfig(), store).SetupRoutes()
+	encode := func(width int) []byte {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, width, 3))); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	good := logoPart{"light", encode(8)}
+	single := logoTheme + `,"logo":"single"}`
+	pair := logoTheme + `,"logo":"pair"}`
+	if got := submitLogo(t, h, "invalid", single, good); got != 401 {
+		t.Fatalf("unauthorized upload: %d", got)
+	}
+	for _, tc := range []struct {
+		name, edit string
+		parts      []logoPart
+		status     int
+	}{
+		{"missing image", single, nil, 400},
+		{"missing mode", logoTheme + "}", []logoPart{good}, 400},
+		{"malformed JSON", single + "{}", []logoPart{good}, 400},
+		{"oversized JSON", single + strings.Repeat(" ", 1024), []logoPart{good}, 413},
+		{"unknown field", single, []logoPart{good, {"other", good.data}}, 400},
+		{"duplicate field", single, []logoPart{good, good}, 400},
+		{"truncated PNG", single, []logoPart{{"light", good.data[:len(good.data)-15]}}, 400},
+		{"too wide", single, []logoPart{{"light", encode(4097)}}, 400},
+		{"oversized image", single, []logoPart{{"light", make([]byte, (1<<20)+1)}}, 413},
+		{"missing dark", pair, []logoPart{good}, 400},
+		{"invalid dark", pair, []logoPart{good, {"dark", []byte("<svg/>")}}, 400},
+		{"unknown mode", logoTheme + `,"logo":"/tmp/path"}`, []logoPart{good}, 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := submitLogo(t, h, testToken, tc.edit, tc.parts...); got != tc.status {
+				t.Fatalf("got %d want %d", got, tc.status)
+			}
+			if css := themeRequest(h, "GET", "/branding.css", "", "").Body.String(); css != "" {
+				t.Fatal("theme changed on rejected logo")
+			}
+			if saved, err := store.LoadTheme(t.Context()); saved != nil || err != nil {
+				t.Fatal("rejected theme persisted")
+			}
+		})
+	}
+}

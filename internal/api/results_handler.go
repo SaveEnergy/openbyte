@@ -139,14 +139,20 @@ func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit i
 	if limit > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
-	decoder := json.NewDecoder(r.Body)
+	err := decodeObject(r.Body, dst)
+	if err != nil {
+		httpbody.DrainAndClose(w, r)
+	}
+	return err
+}
+
+func decodeObject(reader io.Reader, dst any) error {
+	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {
-		httpbody.DrainAndClose(w, r)
 		return err
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		httpbody.DrainAndClose(w, r)
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
 			return err

@@ -5,9 +5,17 @@ in Git history and pull requests, not release notes.
 
 ## [Unreleased]
 
+### Added
+
+- An optional, token-protected theme studio at `/admin` previews and publishes
+  Classic, Nebelwald and Feldberg, with separate light and dark brand colors
+  and optional PNG or JPEG header logos.
+
 ### Changed
 
 - Building openByte from source now requires Go 1.27.5 or later.
+- Test again and Share now sit beside the results so keyboard focus keeps
+  the speed readings in view on short screens.
 - Slower uplinks now use smaller upload requests so long transfers during
   warm-up no longer leave the measurement without samples on common links.
 

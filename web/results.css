@@ -185,6 +185,18 @@
     var(--motion-delay-5) backwards;
 }
 
+#resultsState .results-actions {
+  flex-flow: row wrap;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-md);
+}
+
+#resultsState .results-actions button {
+  width: auto;
+  padding-inline: var(--space-md);
+  min-height: 44px;
+}
+
 .restart-btn {
   background: transparent;
   border: 1px solid var(--text-muted);

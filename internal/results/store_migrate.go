@@ -38,6 +38,22 @@ func migrate(execer execContexter) error {
 		execer,
 		`CREATE INDEX IF NOT EXISTS idx_results_created_at ON results(created_at)`,
 	)
+	if err != nil {
+		return err
+	}
+	_, err = execWithBusyRetry(ctx, execer, `CREATE TABLE IF NOT EXISTS site_theme (
+		id INTEGER PRIMARY KEY CHECK(id = 1),
+		name TEXT NOT NULL,
+		primary_dark TEXT NOT NULL, primary_light TEXT NOT NULL,
+		secondary_dark TEXT NOT NULL, secondary_light TEXT NOT NULL
+	)`)
+	if err != nil {
+		return err
+	}
+	_, err = execWithBusyRetry(ctx, execer, `CREATE TABLE IF NOT EXISTS site_logo (
+		id INTEGER PRIMARY KEY CHECK(id = 1),
+		mode TEXT NOT NULL, light BLOB, dark BLOB
+	)`)
 	return err
 }
 

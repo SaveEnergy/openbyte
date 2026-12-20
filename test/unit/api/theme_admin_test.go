@@ -1,0 +1,258 @@
+package api_test
+
+import (
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/saveenergy/openbyte/internal/api"
+	"github.com/saveenergy/openbyte/internal/config"
+	"github.com/saveenergy/openbyte/internal/results"
+)
+
+const (
+	adminPath   = "/api/v1/admin/theme"
+	testToken   = "temporary-test-token-only-for-httptest"
+	adminOrigin = "https://speed.example"
+)
+
+func adminConfig() *config.Config {
+	cfg := config.DefaultConfig()
+	hash := sha256.Sum256([]byte(testToken))
+	cfg.ThemeAdminTokenSHA256 = hash[:]
+	return cfg
+}
+
+func themeRequest(h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, adminOrigin+path, strings.NewReader(body))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestThemeEditorOptIn(t *testing.T) {
+	cfg := config.DefaultConfig()
+	store := newTestResultsStore(t)
+	h := api.NewRouter(cfg, store).SetupRoutes()
+	for _, path := range []string{"/admin", "/admin/", "/admin/index.html", "/admin/editor.js", "/admin/logos.js", "/admin/editor.css", "/themes/scenic.css", adminPath, adminPath + "/preview"} {
+		if got := themeRequest(h, "GET", path, testToken, "").Code; got != 404 {
+			t.Errorf("disabled %s returned %d", path, got)
+		}
+	}
+	t.Setenv("THEME_ADMIN_TOKEN_SHA256", "not-a-digest")
+	if err := cfg.LoadFromEnv(); err == nil || strings.Contains(err.Error(), "not-a-digest") {
+		t.Fatalf("malformed digest should fail without exposing input: %v", err)
+	}
+	t.Setenv("THEME_ADMIN_TOKEN_SHA256", hex.EncodeToString(adminConfig().ThemeAdminTokenSHA256))
+	if err := cfg.LoadFromEnv(); err != nil {
+		t.Fatal(err)
+	}
+	h = api.NewRouter(cfg, store).SetupRoutes()
+	if rec := themeRequest(h, "GET", adminPath, testToken, ""); rec.Code != 200 || strings.Contains(rec.Body.String(), testToken) {
+		t.Fatal("configured editor did not return safe settings")
+	}
+	if strings.Contains(themeRequest(h, "GET", "/", "", "").Body.String(), "/admin") {
+		t.Fatal("public page links to editor")
+	}
+}
+
+func TestThemeEditorRequiresSecureTransport(t *testing.T) {
+	cfg := adminConfig()
+	cfg.TrustProxyHeaders = true
+	cfg.TrustedProxyCIDRs = []string{"192.0.2.0/24"}
+	h := api.NewRouter(cfg, newTestResultsStore(t)).SetupRoutes()
+	for _, tc := range []struct {
+		origin, remote, proto string
+		want                  int
+	}{
+		{adminOrigin, "198.51.100.1:42", "", 200},
+		{"http://127.0.0.1:8081", "127.0.0.1:42", "", 200},
+		{"http://localhost:8081", "[::1]:42", "", 200},
+		{"http://speed.example", "127.0.0.1:42", "", 404},
+		{"http://localhost", "198.51.100.1:42", "https", 404},
+		{"http://speed.example", "192.0.2.1:42", "http", 404},
+		{"http://speed.example", "192.0.2.1:42", "https", 200},
+	} {
+		for _, path := range []string{"/admin", "/admin/editor.js", adminPath} {
+			r := httptest.NewRequest("GET", tc.origin+path, nil)
+			r.RemoteAddr = tc.remote
+			r.Header.Set("X-Forwarded-Proto", tc.proto)
+			r.Header.Set("Authorization", "Bearer "+testToken)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, r)
+			if rec.Code != tc.want || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Access-Control-Allow-Origin") != "" {
+				t.Errorf("%+v %s: got %d headers %v", tc, path, rec.Code, rec.Header())
+			}
+		}
+	}
+}
+
+func TestThemeEditorRejectsInvalidChanges(t *testing.T) {
+	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
+	for _, method := range []string{"GET", "PUT", "DELETE", "POST"} {
+		path := adminPath
+		if method == "POST" {
+			path += "/preview"
+		}
+		for _, token := range []string{"", "wrong"} {
+			if rec := themeRequest(h, method, path, token, ""); rec.Code != 401 || rec.Header().Get("WWW-Authenticate") == "" {
+				t.Errorf("%s without authorization: %d", method, rec.Code)
+			}
+		}
+	}
+	req := httptest.NewRequest("DELETE", adminOrigin+adminPath, nil)
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Origin", "https://other.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 403 {
+		t.Fatalf("cross-origin delete returned %d", rec.Code)
+	}
+	const valid = `{"name":"feldberg","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
+	for _, body := range []string{
+		"null", "{}", valid + "{}", strings.Replace(valid, "{", `{"extra":1,`, 1),
+		strings.Replace(valid, "feldberg", "../admin/editor", 1),
+		strings.Replace(valid, "#ffcd7a", "#000000", 1),
+		strings.Replace(valid, "#165654", "#ffffff", 1),
+		strings.Replace(valid, "#9c381e", "green;display:none", 1),
+	} {
+		if got := themeRequest(h, "PUT", adminPath, testToken, body).Code; got != 400 {
+			t.Errorf("invalid theme %q returned %d", body, got)
+		}
+	}
+	if got := themeRequest(h, "PUT", adminPath, testToken, valid+strings.Repeat(" ", 1024)).Code; got != 413 {
+		t.Errorf("oversized theme: %d", got)
+	}
+	req = httptest.NewRequest("PUT", adminOrigin+adminPath, strings.NewReader(valid))
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 415 {
+		t.Errorf("missing content type: %d", rec.Code)
+	}
+	if css := themeRequest(h, "GET", "/branding.css", "", "").Body.String(); css != "" {
+		t.Fatalf("unexpected publication: %s", css)
+	}
+}
+
+func TestThemePreviewPublishRestartAndReset(t *testing.T) {
+	cfg := adminConfig()
+	cfg.ImpressumURL = "https://legal.example"
+	cfg.BrandPrimaryColorDark, cfg.BrandPrimaryColorLight = "#ffcc00", "#805f00"
+	store := newTestResultsStore(t)
+	h := api.NewRouter(cfg, store).SetupRoutes()
+	css := func() string { return themeRequest(h, "GET", "/branding.css", "", "").Body.String() }
+	original := css()
+	var data struct{ Presets []results.Theme }
+	if err := json.Unmarshal(themeRequest(h, "GET", adminPath, testToken, "").Body.Bytes(), &data); err != nil || len(data.Presets) != 3 {
+		t.Fatalf("get presets: %+v %v", data, err)
+	}
+	for _, preset := range data.Presets {
+		body, _ := json.Marshal(preset)
+		before := css()
+		preview := themeRequest(h, "POST", adminPath+"/preview", testToken, string(body))
+		if preview.Code != 200 || css() != before {
+			t.Fatalf("preview %s changed live CSS or failed", preset.Name)
+		}
+		res := themeRequest(h, "PUT", adminPath, testToken, string(body))
+		if res.Code != 200 || css() != preview.Body.String() || !strings.Contains(css(), ".footer-impressum") {
+			t.Fatalf("publish %s failed", preset.Name)
+		}
+		if preset.Name != "classic" && !strings.Contains(css(), "/themes/"+preset.Name+".webp") {
+			t.Fatal("missing artwork")
+		}
+	}
+	saved := css()
+	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
+	if !strings.Contains(css(), "feldberg.webp") || strings.Contains(css(), ".footer-impressum") {
+		t.Fatal("stored design or new environment was not applied")
+	}
+	h = api.NewRouter(cfg, store).SetupRoutes()
+	if css() != saved {
+		t.Fatal("restart lost published CSS")
+	}
+	if rec := themeRequest(h, "DELETE", adminPath, testToken, ""); rec.Code != 200 || css() != original {
+		t.Fatal("reset failed to restore deployment defaults")
+	}
+	if theme, err := store.LoadTheme(t.Context()); err != nil || theme != nil {
+		t.Fatalf("reset persisted %v: %v", theme, err)
+	}
+	store.Close()
+	if rec := themeRequest(h, "PUT", adminPath, testToken, `{"name":"classic","primaryDark":"#abcdef","primaryLight":"#006633","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`); rec.Code != 503 || css() != original {
+		t.Fatal("database failure must leave current theme unchanged")
+	}
+}
+
+func TestConcurrentThemePublication(t *testing.T) {
+	store := newTestResultsStore(t)
+	cfg := adminConfig()
+	h := api.NewRouter(cfg, store).SetupRoutes()
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			name := []string{"feldberg", "nebelwald"}[i%2]
+			body := `{"name":"` + name + `","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
+			if got := themeRequest(h, "PUT", adminPath, testToken, body).Code; got != 200 {
+				t.Errorf("publish: %d", got)
+			}
+			css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
+			if strings.Contains(css, "feldberg.webp") == strings.Contains(css, "nebelwald.webp") {
+				t.Error("incomplete or mixed theme")
+			}
+		})
+	}
+	wg.Wait()
+	fresh := api.NewRouter(cfg, store).SetupRoutes()
+	if themeRequest(h, "GET", "/branding.css", "", "").Body.String() != themeRequest(fresh, "GET", "/branding.css", "", "").Body.String() {
+		t.Fatal("database and live styles diverged")
+	}
+}
+
+func TestPublishedThemeGzipAndArtCache(t *testing.T) {
+	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
+	for _, name := range []string{"feldberg", "nebelwald"} {
+		body := `{"name":"` + name + `","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
+		if res := themeRequest(h, "PUT", adminPath, testToken, body); res.Code != http.StatusOK {
+			t.Fatalf("publish %s: %d", name, res.Code)
+		}
+		get := func(path, byteRange string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest("GET", adminOrigin+path, nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			req.Header.Set("Range", byteRange)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec
+		}
+		art := get("/themes/"+name+".webp", "")
+		if art.Code != 200 || art.Header().Get("Content-Encoding") != "" || art.Header().Get("Content-Type") != "image/webp" || !strings.Contains(art.Header().Get("Cache-Control"), "max-age=") {
+			t.Errorf("artwork headers: %v", art.Header())
+		}
+		css := get("/branding.css", "")
+		if css.Header().Get("Content-Encoding") != "gzip" || css.Header().Get("Vary") != "Accept-Encoding" || css.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("branding headers: %v", css.Header())
+		}
+		z, err := gzip.NewReader(css.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := io.ReadAll(z)
+		z.Close()
+		if err != nil || !strings.Contains(string(plain), name+".webp") || string(plain) != themeRequest(h, "GET", "/branding.css", "", "").Body.String() {
+			t.Fatalf("stale or invalid compressed %s CSS: %v", name, err)
+		}
+		if get("/branding.css", "bytes=0-9").Header().Get("Content-Encoding") != "" {
+			t.Fatal("compressed range response")
+		}
+	}
+}

@@ -13,9 +13,7 @@ import (
 
 type Router struct {
 	serverName       string
-	brandingCSS      []byte
-	brandLogo        config.BrandLogo
-	brandLogoDark    config.BrandLogo
+	themes           *siteThemes
 	impressumURL     string
 	privacyURL       string
 	speedtest        *SpeedTestHandler
@@ -43,14 +41,9 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 	if cfg.WebRoot != "" {
 		webFS = http.Dir(cfg.WebRoot)
 	}
-	palette, brandingConfigured := cfg.BrandPalette()
-	brandLogo := cfg.BrandLogo()
-	impressumConfigured := cfg.ImpressumURL != ""
 	return &Router{
 		serverName:       serverName,
-		brandingCSS:      renderBrandingCSS(palette, brandingConfigured, len(brandLogo.Data) > 0, impressumConfigured),
-		brandLogo:        brandLogo,
-		brandLogoDark:    cfg.BrandLogoForTheme("dark"),
+		themes:           newSiteThemes(cfg, resultsStore),
 		impressumURL:     cfg.ImpressumURL,
 		privacyURL:       cfg.PrivacyURL,
 		speedtest:        speedtest,
@@ -74,6 +67,7 @@ func (r *Router) SetupRoutes() http.Handler {
 	mux.HandleFunc("GET "+apiV1Prefix+"/ping", r.ping)
 
 	mux.HandleFunc("GET /health", r.HealthCheck)
+	r.registerThemeAdmin(mux)
 	mux.HandleFunc("GET "+brandingCSSPath, r.serveBrandingCSS)
 	mux.HandleFunc("GET "+brandingLogoPath, r.serveBrandLogo)
 	mux.HandleFunc("GET "+impressumPath, r.serveImpressumRedirect)

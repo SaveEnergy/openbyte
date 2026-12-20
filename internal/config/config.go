@@ -40,6 +40,7 @@ type Config struct {
 	BrandLogoPath            string
 	BrandLogoPathLight       string
 	BrandLogoPathDark        string
+	ThemeAdminTokenSHA256    []byte
 	brandLogo                BrandLogo
 	brandLogoDark            BrandLogo
 

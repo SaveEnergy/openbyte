@@ -32,6 +32,12 @@ the UI obtains the configured server name from its same-origin
 - Adaptive ramping saturates the link, then measures using the selected stream count.
 - Client IP discovery stays eager on page load. `/api/v1/ping` alone allows cross-origin reads so the UI can probe dedicated IPv4/IPv6 hostnames; all other API routes are same-origin.
 - Static serving derives its allowed paths from `web/embed.go`; `WEB_ROOT` can override those files but cannot expose additional paths.
+- The unlinked theme editor uses separate embedded files outside the public
+  allowlist. It previews server-rendered CSS against an inert, scriptless
+  copy of the page. Visitors never load the editor. Classic requests no
+  scenic artwork. Nebelwald uses a static forest photograph with CSS mist.
+  Feldberg uses a pre-rendered landscape and a gondola positioned by the
+  same determinate progress value as the instrument. Both respect reduced motion.
 
 ## Backend
 
@@ -42,6 +48,17 @@ the UI obtains the configured server name from its same-origin
 - The speed-test handler owns its fixed-size upload buffer pool. The upload reader borrows and returns one buffer per request; transfer loops do not allocate a buffer per read.
 - Uploads use one deadline timer to unblock stalled bodies, stopped when the request finishes. The earlier of the request deadline and configured duration wins; successful uploads need no waiting goroutine or child context.
 - Config comes from defaults and environment variables.
+- The optional theme API uses a digest configured via the environment, a
+  bearer token per request, and a rate limit separate from result sharing.
+  Draft logos use local object URLs. Only publication sends the image bytes.
+  The server bounds multipart reads, accepts one logo upload at a time and
+  validates PNG and JPEG data with the same decoder as deployment files.
+  Theme and logo overrides live in `site_theme` and `site_logo`, separate from
+  measurement retention. Color-only edits skip image writes. The server
+  validates saved overrides on startup. A single SQLite transaction commits
+  each edit before the server replaces the in-memory snapshot. Public
+  `/branding.css` and `/branding/logo` reads never query SQLite or acquire the
+  publication lock. Gzip is lazy and scoped to the current snapshot.
 
 ## Deployment
 

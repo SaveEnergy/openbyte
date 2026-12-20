@@ -78,6 +78,7 @@ func TestComposeUsesCanonicalContainerContract(t *testing.T) {
 		"SERVER_NAME",
 		"IMPRESSUM_URL",
 		"PRIVACY_URL",
+		"THEME_ADMIN_TOKEN_SHA256",
 		"BRAND_PRIMARY_COLOR_DARK",
 		"BRAND_PRIMARY_COLOR_LIGHT",
 		"BRAND_SECONDARY_COLOR_DARK",

@@ -75,13 +75,25 @@ func writeCSSVariable(css *strings.Builder, indent, name, value string) {
 }
 
 func (r *Router) serveBrandingCSS(w http.ResponseWriter, req *http.Request) {
-	writeBrandingAsset(w, req, r.brandingCSS, brandingCSSContentType)
+	snapshot := r.themes.active.Load()
+	css := snapshot.css
+	if len(css) > 1024 {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if req.Header.Get("Range") == "" && acceptsGzip(strings.Join(req.Header.Values("Accept-Encoding"), ",")) {
+			if data, err := snapshot.compressed(); err == nil {
+				css = data
+				w.Header().Set("Content-Encoding", "gzip")
+			}
+		}
+	}
+	writeBrandingAsset(w, req, css, brandingCSSContentType)
 }
 
 func (r *Router) serveBrandLogo(w http.ResponseWriter, req *http.Request) {
-	logo := r.brandLogo
-	if req.URL.Query().Get("theme") == "dark" {
-		logo = r.brandLogoDark
+	logos := r.themes.active.Load().logos
+	logo := logos.light
+	if req.URL.Query().Get("theme") == "dark" && len(logos.dark.Data) > 0 {
+		logo = logos.dark
 	}
 	if len(logo.Data) == 0 || logo.ContentType == "" {
 		w.Header().Set(headerCacheControl, valueNoStore)

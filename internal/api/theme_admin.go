@@ -1,0 +1,180 @@
+package api
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"errors"
+	"mime"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/saveenergy/openbyte/internal/config"
+	"github.com/saveenergy/openbyte/internal/httpbody"
+	"github.com/saveenergy/openbyte/internal/results"
+	"github.com/saveenergy/openbyte/web"
+)
+
+const themeAPI = apiV1Prefix + "/admin/theme"
+
+func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
+	s := r.themes
+	if len(s.adminDigest) != sha256.Size || s.store == nil {
+		return
+	}
+	// Isolate editor traffic from the public results API's rate budget.
+	limits := newRateLimiter(&config.Config{RateLimitPerIP: 120, GlobalRateLimit: 600}, r.clientIPResolver)
+	origin := http.NewCrossOriginProtection()
+	guard := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, req *http.Request) {
+			w.Header().Set(headerCacheControl, valueNoStore)
+			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+			if !r.secureAdminRequest(req) {
+				httpbody.Abort(w, req)
+				http.NotFound(w, req)
+				return
+			}
+			next(w, req)
+		}
+	}
+	for route, file := range map[string]string{
+		"/admin":            "admin/index.html",
+		"/admin/editor.js":  "admin/editor.js",
+		"/admin/logos.js":   "admin/logos.js",
+		"/admin/editor.css": "admin/editor.css",
+	} {
+		mux.HandleFunc("GET "+route, guard(func(w http.ResponseWriter, req *http.Request) {
+			http.ServeFileFS(w, req, web.ThemeFiles, file)
+		}))
+	}
+	protect := func(next http.HandlerFunc) http.HandlerFunc {
+		return guard(func(w http.ResponseWriter, req *http.Request) {
+			if !limits.Allow(limits.ClientIP(req)) {
+				httpbody.Abort(w, req)
+				w.Header().Set(headerRetryAfter, retryAfterSec)
+				themeError(w, errRateLimitExceeded, http.StatusTooManyRequests)
+				return
+			}
+			if origin.Check(req) != nil {
+				httpbody.Abort(w, req)
+				themeError(w, "cross-origin request", http.StatusForbidden)
+				return
+			}
+			token, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
+			digest := sha256.Sum256([]byte(token))
+			if !ok || token == "" || subtle.ConstantTimeCompare(digest[:], s.adminDigest) != 1 {
+				httpbody.Abort(w, req)
+				w.Header().Set("WWW-Authenticate", `Bearer realm="openByte"`)
+				themeError(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			next(w, req)
+		})
+	}
+	mux.HandleFunc("GET "+themeAPI, protect(s.read))
+	mux.HandleFunc("PUT "+themeAPI, protect(s.update))
+	mux.HandleFunc("DELETE "+themeAPI, protect(s.update))
+	mux.HandleFunc("POST "+themeAPI+"/preview", protect(s.update))
+}
+
+func (r *Router) secureAdminRequest(req *http.Request) bool {
+	if req.TLS != nil {
+		return true
+	}
+	remote := parseRemoteIP(req.RemoteAddr)
+	if r.clientIPResolver.trustProxyHeaders && r.clientIPResolver.isTrustedProxy(remote) {
+		proto := req.Header.Values("X-Forwarded-Proto")
+		return len(proto) == 1 && proto[0] == "https"
+	}
+	host, _, err := net.SplitHostPort(req.Host)
+	if err != nil {
+		host = req.Host
+	}
+	return remote.IsLoopback() && (host == "localhost" || parseHeaderIP(host).IsLoopback())
+}
+
+func themeError(w http.ResponseWriter, message string, status int) {
+	respondJSON(w, map[string]string{"error": message}, status)
+}
+
+func (s *siteThemes) read(w http.ResponseWriter, _ *http.Request) {
+	s.respond(w, s.active.Load())
+}
+
+func (s *siteThemes) respond(w http.ResponseWriter, active *themeSnapshot) {
+	respondJSON(w, struct {
+		Active     results.Theme   `json:"active"`
+		Presets    []results.Theme `json:"presets"`
+		Customized bool            `json:"customized"`
+		Logo       string          `json:"logo"`
+	}{active.theme, s.presets, active != s.defaults, active.logos.mode()}, http.StatusOK)
+}
+
+func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
+	var edit *themeEdit
+	if req.Method == http.MethodDelete {
+		httpbody.Abort(w, req)
+	} else {
+		edit = &themeEdit{}
+		controller := http.NewResponseController(w)
+		var err error
+		contentType, _, mediaErr := mime.ParseMediaType(req.Header.Get("Content-Type"))
+		switch {
+		case mediaErr == nil && contentType == contentTypeJSON:
+			_ = controller.SetReadDeadline(time.Now().Add(5 * time.Second))
+			err = decodeSingleObject(w, req, edit, maxThemeBytes)
+		case mediaErr == nil && req.Method == http.MethodPut && contentType == "multipart/form-data":
+			// Limit image buffering and decoding independently of public tests.
+			if !s.logoUploadMu.TryLock() {
+				httpbody.Abort(w, req)
+				themeError(w, "logo upload in progress", http.StatusServiceUnavailable)
+				return
+			}
+			defer s.logoUploadMu.Unlock()
+			_ = controller.SetReadDeadline(time.Now().Add(30 * time.Second))
+			err = readLogoForm(w, req, edit)
+			if err != nil {
+				httpbody.Abort(w, req)
+			}
+		default:
+			httpbody.Abort(w, req)
+			themeError(w, "unsupported content type", http.StatusUnsupportedMediaType)
+			return
+		}
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				themeError(w, "request too large", http.StatusRequestEntityTooLarge)
+			} else {
+				themeError(w, "invalid request", http.StatusBadRequest)
+			}
+			return
+		}
+		_ = controller.SetReadDeadline(time.Time{})
+		if req.Method == http.MethodPost {
+			logos, err := s.resolveLogos(s.active.Load().logos, edit.Logo, nil, nil)
+			if err != nil {
+				themeError(w, errInvalidLogo.Error(), http.StatusBadRequest)
+				return
+			}
+			snapshot, err := s.render(edit.Theme, logos)
+			if err != nil {
+				themeError(w, errInvalidTheme.Error(), http.StatusBadRequest)
+				return
+			}
+			writeBrandingAsset(w, req, snapshot.css, brandingCSSContentType)
+			return
+		}
+	}
+	snapshot, err := s.publish(req.Context(), edit)
+	switch err {
+	case nil:
+		s.respond(w, snapshot)
+	case errInvalidTheme, errInvalidLogo:
+		themeError(w, err.Error(), http.StatusBadRequest)
+	default:
+		themeError(w, "could not save theme", http.StatusServiceUnavailable)
+	}
+}

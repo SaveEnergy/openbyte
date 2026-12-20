@@ -19,7 +19,12 @@ function focusStateAction(stateName) {
   const target = targets[stateName];
   if (!target || typeof target.focus !== "function") return;
   requestAnimationFrame(() => {
-    if (!target.classList.contains("hidden")) {
+    if (target.classList.contains("hidden")) return;
+    if (stateName === "results") {
+      // Centering the focused button can scroll both measurements off a short screen.
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest" });
+    } else {
       target.focus();
     }
   });
@@ -215,6 +220,7 @@ export function updateSpeed(speed, direction) {
 export function updateProgress(progress) {
   const clamped = Math.min(100, Math.max(0, progress));
   state.progress = clamped;
+  elements.testingState?.style.setProperty("--phase-progress", String(clamped / 100));
 
   if (elements.progressMeter) {
     elements.progressMeter.value = clamped;
@@ -238,6 +244,7 @@ export function resetProgress() {
   if (elements.testingState) {
     elements.testingState.style.removeProperty("--instrument-glow-size");
     elements.testingState.style.removeProperty("--instrument-opacity");
+    elements.testingState.style.removeProperty("--phase-progress");
   }
   elements.speedNumber.textContent = "0";
 }

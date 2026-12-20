@@ -126,6 +126,57 @@ from Git and Docker build contexts; provision them privately on the host.
 This is visual branding rather than removal of all openByte identity: the
 favicon, metadata, translated product copy, and GitHub attribution remain.
 
+## Theme studio
+
+The unlinked `/admin` page and its API are disabled by default. To enable
+them, generate a random bearer token in a private terminal. Keep the token
+in a password manager and put only its digest in the server environment.
+Run these commands outside CI and with shell tracing off.
+
+```bash
+token="$(openssl rand -hex 32)"
+printf 'Admin token  %s\n' "$token"
+printf 'THEME_ADMIN_TOKEN_SHA256=%s\n' "$(printf %s "$token" | openssl dgst -sha256 -r | cut -d' ' -f1)"
+unset token
+```
+
+Set the printed `THEME_ADMIN_TOKEN_SHA256` line in the service environment,
+`docker/.env` for local Compose, or `$REMOTE_DIR/.env` for automated deployment.
+Restart the binary or recreate the app container after changing the digest.
+For local development, export the variable before `make dev` and visit
+`http://127.0.0.1:8081/admin`.
+
+For remote access, open `https://your-host/admin`. Administration requires
+direct TLS or a trusted reverse proxy that **overwrites** `X-Forwarded-Proto`
+with `https`. Set `TRUST_PROXY_HEADERS` and restrict `TRUSTED_PROXY_CIDRS` to
+that proxy. The automatic Traefik deployment configures proxy trust. Plain
+HTTP is accepted only with a direct loopback peer and loopback host.
+
+1. Unlock the studio with the original token. The editor keeps it in page
+   memory and sends it in the Authorization header. Lock the editor or
+   reload the page to clear it.
+2. Select Classic, Nebelwald or Feldberg. Edit the primary (action and
+   download) and secondary (upload) colors for light and dark modes. The
+   preview uses sample values and runs no transfers. **Use preset** restores
+   that design's colors in the draft.
+3. Under **Header logo**, choose a PNG or JPEG for both modes. Add a
+   **Dark override** if you have a separate version for dark backgrounds.
+   Click either thumbnail to replace it. Each image can be up to 1 MiB,
+   4096 pixels per side and 16 million pixels total. The header fits the
+   image inside 180 × 32 CSS pixels. Draft files stay in the browser until
+   publication. The original files become public, including any embedded
+   metadata. **Remove logo** switches to the openByte wordmark.
+4. **Publish theme** saves the complete selection to the server's SQLite
+   database. New page loads pick it up immediately. Open pages keep their
+   current design until reloaded. Switching designs keeps the selected logo.
+   **Reset server** removes the saved overrides after confirmation and restores
+   Classic with the current environment colors and logos. Legal links remain
+   environment controlled.
+
+To rotate access, replace the digest and restart. Removing it disables the
+editor and leaves the published design in place. Reset first if you also
+want to revert the design. Keep the data volume across deployments.
+
 ## Automated GHCR deployment
 
 Pushes to `main` publish `edge` and commit-SHA images. SemVer tags publish
