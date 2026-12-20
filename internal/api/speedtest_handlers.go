@@ -45,7 +45,7 @@ func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
-	clientIP := h.clientIPResolver.FromRequest(r)
+	clientIP := h.clientIPResolver.resolveForUpload(w, r)
 	if !h.tryAcquireSpeedtestSlot(clientIP, false) {
 		httpbody.DrainAndClose(w, r)
 		respondTransferLimit(w, uploadLimitJSON)

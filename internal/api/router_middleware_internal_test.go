@@ -80,7 +80,7 @@ func useAccessLogger(t testing.TB, h slog.Handler) {
 	slog.SetDefault(slog.New(h))
 }
 
-func TestDownloadAccessLogOutput(t *testing.T) {
+func TestTransferAccessLogOutput(t *testing.T) {
 	var out bytes.Buffer
 	old := log.Writer()
 	t.Cleanup(func() { log.SetOutput(old) })
@@ -88,23 +88,28 @@ func TestDownloadAccessLogOutput(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var code int
 		h := (&Router{}).LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			time.Sleep(1234 * time.Microsecond)
+			time.Sleep(1234567 * time.Microsecond)
 			w.WriteHeader(code)
 		}))
 		for _, tc := range []struct {
-			method string
-			status int
-			want   string
+			method, path string
+			status       int
+			want         string
 		}{
-			{http.MethodGet, 200, "method=GET path=/api/v1/download status=200"},
-			{http.MethodHead, 200, "method=HEAD path=/api/v1/download status=200"},
-			{http.MethodGet, 400, "method=GET path=/api/v1/download status=400"},
+			{http.MethodGet, "/api/v1/download", 200, "method=GET path=/api/v1/download status=200"},
+			{http.MethodHead, "/api/v1/download", 200, "method=HEAD path=/api/v1/download status=200"},
+			{http.MethodGet, "/api/v1/download", 400, "method=GET path=/api/v1/download status=400"},
+			{http.MethodGet, "/api/v1/download", 503, "method=GET path=/api/v1/download status=503"},
+			{http.MethodPost, testPathAPIUpload, 200, "method=POST path=/api/v1/upload status=200"},
+			{http.MethodPost, testPathAPIUpload, 500, "method=POST path=/api/v1/upload status=500"},
+			{http.MethodPost, testPathAPIUpload, 503, "method=POST path=/api/v1/upload status=503"},
+			{http.MethodPost, testPathAPIUpload, 429, "method=POST path=/api/v1/upload status=429"},
 		} {
 			out.Reset()
 			code = tc.status
-			req := httptest.NewRequest(tc.method, "/api/v1/download?private=1", nil)
+			req := httptest.NewRequest(tc.method, tc.path+"?private=1", nil)
 			h.ServeHTTP(httptest.NewRecorder(), req)
-			want := "INFO HTTP request " + tc.want + " duration_ms=1.234 ip=192.0.2.1\n"
+			want := "INFO HTTP request " + tc.want + " duration_ms=1234.567 ip=192.0.2.1\n"
 			if !strings.HasSuffix(out.String(), want) {
 				t.Fatalf("access log %q, want suffix %q", out.String(), want)
 			}
@@ -198,6 +203,47 @@ func TestRateLimitedAccessLogIP(t *testing.T) {
 			t.Fatal(err)
 		}
 		if rec.Code != tc.status || entry.Status != tc.status || entry.IP != tc.wantIP {
+			t.Errorf("forwarded %q: status %d, log %s", tc.forwarded, rec.Code, out.Bytes())
+		}
+	}
+}
+
+func TestUploadAccessLogIP(t *testing.T) {
+	var out bytes.Buffer
+	useAccessLogger(t, slog.NewJSONHandler(&out, nil))
+	proxy := NewClientIPResolver(&config.Config{
+		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
+	})
+	direct := NewClientIPResolver(nil)
+	h := NewSpeedTestHandler(1, 60, 1, proxy)
+	if !h.tryAcquireSpeedtestSlot("198.51.100.1", false) {
+		t.Fatal("failed to fill the upload slot")
+	}
+	defer h.releaseSpeedtestSlot("198.51.100.1", false)
+
+	for _, tc := range []struct {
+		logger          *ClientIPResolver
+		forwarded, want string
+	}{
+		{proxy, "198.51.100.1, 2001:DB8::9, 192.0.2.2", "2001:db8::9"},
+		{direct, "198.51.100.2", "192.0.2.1"},
+		{proxy, "::ffff:198.51.100.3", "198.51.100.3"},
+	} {
+		out.Reset()
+		r := &Router{clientIPResolver: tc.logger}
+		req := httptest.NewRequest(http.MethodPost, testPathAPIUpload, nil)
+		req.RemoteAddr = "192.0.2.1:8080"
+		req.Header.Set("X-Forwarded-For", tc.forwarded)
+		rec := httptest.NewRecorder()
+		r.LoggingMiddleware(http.HandlerFunc(h.Upload)).ServeHTTP(rec, req)
+		var entry struct {
+			IP     string
+			Status int
+		}
+		if err := json.Unmarshal(out.Bytes(), &entry); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusServiceUnavailable || entry.Status != rec.Code || entry.IP != tc.want {
 			t.Errorf("forwarded %q: status %d, log %s", tc.forwarded, rec.Code, out.Bytes())
 		}
 	}

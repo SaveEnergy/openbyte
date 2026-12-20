@@ -143,7 +143,10 @@ only writes a status. It covers text formatting with output discarded,
 disabled logging and a short successful upload that stays quiet.
 `BenchmarkDefaultDownloadLog` measures a successful download with the
 server's default logger. It preformats the fixed method, path and status
-while each request supplies its own duration and client address.
+for common download and upload responses. Each request supplies its own
+duration and client address. Uploads that reach the logging threshold or
+fail can reuse the address checked for the transfer limit when the handler
+and logger share a resolver. Short successful uploads stay quiet.
 Access records reuse the source location of the middleware's single log call.
 The middleware reuses response writer wrappers across requests.
 It clears the writer, resolver and client address before returning a
