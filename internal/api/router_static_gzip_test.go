@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"testing/iotest"
@@ -290,6 +291,41 @@ func TestWebRootGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("a cached stylesheet waited for an unrelated script")
+	}
+}
+
+func TestConcurrentEmbeddedGzip(t *testing.T) {
+	h := newStaticAllowlistHandler(nil)
+	// Each file starts cold. Overlap first requests for different files
+	// with duplicate requests waiting for the same representation.
+	type response struct {
+		name string
+		rec  *httptest.ResponseRecorder
+	}
+	responses := make(chan response, 2*len(h.embedded))
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for name, asset := range h.embedded {
+		if asset.content.compressed == nil {
+			continue
+		}
+		for range 2 {
+			wg.Go(func() {
+				<-start
+				responses <- response{name, serveStaticRequest(h, http.MethodGet, "/"+name, "gzip", "")}
+			})
+		}
+	}
+	close(start)
+	wg.Wait()
+	close(responses)
+	for res := range responses {
+		if res.rec.Code != http.StatusOK || res.rec.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("missing gzip response for %s: %d", res.name, res.rec.Code)
+		}
+		if !bytes.Equal(gunzipBody(t, res.rec.Body.Bytes()), h.embedded[res.name].content.identity.data) {
+			t.Fatalf("wrong compressed content for %s", res.name)
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -32,6 +33,38 @@ func BenchmarkStaticColdGzip(b *testing.B) {
 				b.Fatalf("gzip %s: %d", req.URL.Path, rec.Code)
 			}
 		}
+	}
+}
+
+// Run with -benchtime=1x in a fresh process to include cold writer allocation.
+// The HTML request precedes the parallel requests for the release page assets.
+func BenchmarkHomeGzipBurst(b *testing.B) {
+	r := NewRouter(nil, nil)
+	theme := r.themes.active.Load()
+	paths := []string{
+		embeddedRelease.url("site.css"), embeddedRelease.url("openbyte.js"),
+		embeddedRelease.url("state.js"), brandingCSSPath,
+	}
+	get := func(h http.Handler, path string) {
+		rec := serveStaticRequest(h, http.MethodGet, path, "gzip", "")
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" || rec.Body.Len() == 0 {
+			b.Errorf("expected gzip response for %s, got %d", path, rec.Code)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		snapshot := *theme
+		snapshot.css = newCachedContent(theme.css.identity.data, true)
+		r.themes.active.Store(&snapshot)
+		h := r.SetupRoutes()
+		b.StartTimer()
+		get(h, "/")
+		var wg sync.WaitGroup
+		for _, path := range paths {
+			wg.Go(func() { get(h, path) })
+		}
+		wg.Wait()
 	}
 }
 

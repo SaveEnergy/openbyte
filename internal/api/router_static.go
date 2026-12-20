@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 )
 
 const immutableCache = "public, max-age=31536000, immutable"
@@ -340,24 +341,46 @@ type gzipCompressor struct {
 	scratch []byte // Only WEB_ROOT needs an input buffer.
 }
 
-var gzipWriters = sync.Pool{New: func() any {
+func newGzipCompressor() *gzipCompressor {
 	return &gzipCompressor{writer: gzip.NewWriter(io.Discard)}
-}}
-
-func startGzip() *gzipCompressor {
-	c := gzipWriters.Get().(*gzipCompressor)
-	c.writer.Reset(&c.out)
-	return c
 }
+
+// A new compressor allocates roughly 1 MiB. Share two across the parallel
+// cache misses of a first page load, even when requests run on different
+// processors. Weak references let GC reclaim them once the burst is over.
+var (
+	embeddedGzipSlots = make(chan struct{}, 2)
+	idleEmbeddedGzip  = make(chan weak.Pointer[gzipCompressor], cap(embeddedGzipSlots))
+)
 
 func gzipBytes(data []byte) ([]byte, error) {
-	c := startGzip()
+	embeddedGzipSlots <- struct{}{}
+	defer func() { <-embeddedGzipSlots }()
+
+	var c *gzipCompressor
+	select {
+	case idle := <-idleEmbeddedGzip:
+		c = idle.Value()
+	default:
+	}
+	if c == nil {
+		c = newGzipCompressor()
+	}
+	c.writer.Reset(&c.out)
 	_, err := c.writer.Write(data)
-	return c.finish(err)
+	blob, err := c.finish(err)
+	// Return the writer before releasing its slot so a waiter can reuse it.
+	idleEmbeddedGzip <- weak.Make(c)
+	return blob, err
 }
 
+// A slow WEB_ROOT read must never occupy an embedded compression slot.
+var fileGzipWriters = sync.Pool{New: func() any { return newGzipCompressor() }}
+
 func gzipFile(f io.Reader) ([]byte, error) {
-	c := startGzip()
+	c := fileGzipWriters.Get().(*gzipCompressor)
+	defer fileGzipWriters.Put(c)
+	c.writer.Reset(&c.out)
 	if c.scratch == nil {
 		c.scratch = make([]byte, gzipBufferSize)
 	}
@@ -383,7 +406,6 @@ func (c *gzipCompressor) finish(err error) ([]byte, error) {
 		}
 		c.out.Reset()
 	}
-	gzipWriters.Put(c)
 	if err != nil {
 		return nil, err
 	}

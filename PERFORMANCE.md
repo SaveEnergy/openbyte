@@ -156,12 +156,22 @@ direct IPv4 with a trusted proxy chain. The access log can reuse the address
 that the same resolver picked for the limit check.
 
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
-text assets. Embedded assets go directly to the gzip writer. Each pooled
-writer reuses up to 32 KiB of output capacity and hands larger buffers to
-the cache. Only `WEB_ROOT` files need a separate 32 KiB input buffer.
-`BenchmarkWebRootColdGzip` measures recompression of a changed script
-from an open file. Only requests for the same file wait for its compression
-to finish.
+text assets. Up to two embedded assets or generated theme stylesheets can
+compress at once. Additional cold requests queue, while cache hits bypass
+the slots. Weak references let the garbage collector reclaim idle writers.
+Each writer reuses up to 32 KiB of output capacity and hands larger buffers
+to the cache. `WEB_ROOT` files use a separate pool with 32 KiB input buffers
+so slow reads cannot occupy the embedded slots. `BenchmarkWebRootColdGzip`
+measures recompression of a changed script from an open file.
+
+`BenchmarkHomeGzipBurst` serves the HTML followed by four concurrent asset
+requests. To include writer construction, run a single iteration in a fresh
+process after `make build`. Longer runs also measure reuse between cold pages.
+
+```sh
+go test -overlay=bin/web/overlay.json ./internal/api -run '^$' -bench '^BenchmarkHomeGzipBurst$' -benchtime=1x -benchmem
+```
+
 `BenchmarkEmbeddedAsset` measures warm embedded responses using a reusable
 request and response buffer. It isolates handler time and allocations
 from network and TLS costs.
