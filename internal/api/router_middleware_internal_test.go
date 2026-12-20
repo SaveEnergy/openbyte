@@ -84,24 +84,29 @@ func TestAccessLogAtCompletion(t *testing.T) {
 	var level slog.LevelVar
 	useAccessLogger(t, slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: &level}))
 	synctest.Test(t, func(t *testing.T) {
-		h := (&Router{}).LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r := &Router{clientIPResolver: NewClientIPResolver(nil)}
+		h := r.LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			level.Set(slog.LevelInfo)
 			if req.Method == http.MethodPost {
 				w.WriteHeader(http.StatusServiceUnavailable)
+			} else if req.URL.Path == "/api/v1/download" {
+				r.clientIPResolver.resolveForLimit(w, req)
 			}
 			time.Sleep(1234567 * time.Nanosecond)
 		}))
 		for _, tc := range []struct {
-			method, path string
-			status       int
+			method, path, ip string
+			status           int
 		}{
-			{http.MethodPost, testPathAPIUpload, http.StatusServiceUnavailable},
-			{http.MethodGet, "/api/v1/download", http.StatusOK},
+			// Alternate a resolved IP, an upload error and an implicit 200.
+			{http.MethodGet, "/api/v1/download", "192.0.2.1", http.StatusOK},
+			{http.MethodPost, testPathAPIUpload, "192.0.2.2", http.StatusServiceUnavailable},
+			{http.MethodGet, "/api/v1/other", "192.0.2.3", http.StatusOK},
 		} {
 			level.Set(slog.LevelWarn)
 			out.Reset()
 			req := httptest.NewRequest(tc.method, tc.path+"?private=1", nil)
-			req.RemoteAddr = "192.0.2.1:8080"
+			req.RemoteAddr = tc.ip + ":8080"
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			var fields map[string]any
@@ -111,7 +116,7 @@ func TestAccessLogAtCompletion(t *testing.T) {
 			if rec.Code != tc.status || fields["status"] != float64(tc.status) ||
 				fields["level"] != "INFO" || fields["msg"] != "HTTP request" ||
 				fields["method"] != tc.method || fields["path"] != tc.path ||
-				fields["ip"] != "192.0.2.1" || fields["duration_ms"] != 1.234 {
+				fields["ip"] != tc.ip || fields["duration_ms"] != 1.234 {
 				t.Fatalf("status %d, log %s", rec.Code, out.Bytes())
 			}
 		}
@@ -240,7 +245,9 @@ func TestShouldSkipRequestLog(t *testing.T) {
 	}
 }
 
-func TestShouldLogRequest(t *testing.T) {
+func TestAccessLogPolicy(t *testing.T) {
+	var out bytes.Buffer
+	useAccessLogger(t, slog.NewJSONHandler(&out, nil))
 	tests := []struct {
 		name     string
 		path     string
@@ -249,17 +256,26 @@ func TestShouldLogRequest(t *testing.T) {
 		want     bool
 	}{
 		{name: "ping stays skipped", path: "/api/v1/ping", status: http.StatusOK, duration: 10 * time.Millisecond, want: false},
+		{name: "non-API stays skipped", path: "/index.html", status: http.StatusOK, want: false},
 		{name: "download logs", path: "/api/v1/download", status: http.StatusOK, duration: 10 * time.Millisecond, want: true},
 		{name: "upload success stays quiet", path: testPathAPIUpload, status: http.StatusOK, duration: 10 * time.Millisecond, want: false},
 		{name: "upload failure logs", path: testPathAPIUpload, status: http.StatusServiceUnavailable, duration: 10 * time.Millisecond, want: true},
-		{name: "slow upload logs", path: testPathAPIUpload, status: http.StatusOK, duration: uploadRequestLogMinDuration + time.Millisecond, want: true},
+		{name: "upload at threshold logs", path: testPathAPIUpload, status: http.StatusOK, duration: uploadRequestLogMinDuration, want: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := shouldLogRequest(tt.path, tt.status, tt.duration); got != tt.want {
-				t.Fatalf("shouldLogRequest(%q, %d, %s) = %t, want %t", tt.path, tt.status, tt.duration, got, tt.want)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				out.Reset()
+				h := (&Router{}).LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					time.Sleep(tt.duration)
+					w.WriteHeader(tt.status)
+				}))
+				h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tt.path, nil))
+				if got := out.Len() > 0; got != tt.want {
+					t.Fatalf("logged %t, want %t, output %q", got, tt.want, out.String())
+				}
+			})
 		})
 	}
 }

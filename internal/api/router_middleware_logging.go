@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,10 +17,15 @@ type responseWriter struct {
 }
 
 type accessLogWriter struct {
+	// Bring the wrapper to 64 bytes on 64-bit systems to reduce false
+	// sharing when adjacent pooled writers serve concurrent requests.
+	_ [16]byte
 	responseWriter
 	resolver *ClientIPResolver
 	clientIP string
 }
+
+var accessLogWriters = sync.Pool{New: func() any { return new(accessLogWriter) }}
 
 // Resolve independently for every limit check. Only the access log can reuse
 // the result, and only if it uses the same proxy trust configuration.
@@ -50,32 +56,6 @@ func shouldSkipRequestLog(path string) bool {
 	return strings.HasSuffix(path, "/ping")
 }
 
-func shouldLogRequest(path string, status int, duration time.Duration) bool {
-	if !strings.HasPrefix(path, "/api/") || shouldSkipRequestLog(path) {
-		return false
-	}
-	if strings.HasSuffix(path, "/upload") {
-		return status >= http.StatusBadRequest || duration >= uploadRequestLogMinDuration
-	}
-	return true
-}
-
-func (r *Router) serveForAccessLog(w http.ResponseWriter, req *http.Request, next http.Handler) (int, string) {
-	// Successful short uploads are quiet. Keep their wrapper small and
-	// resolve again only if the request actually needs a log entry.
-	if strings.HasSuffix(req.URL.Path, "/upload") {
-		rw := &responseWriter{ResponseWriter: w, statusCode: http.StatusOK}
-		next.ServeHTTP(rw, req)
-		return rw.statusCode, ""
-	}
-	rw := &accessLogWriter{
-		responseWriter: responseWriter{ResponseWriter: w, statusCode: http.StatusOK},
-		resolver:       r.clientIPResolver,
-	}
-	next.ServeHTTP(rw, req)
-	return rw.statusCode, rw.clientIP
-}
-
 func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		path := req.URL.Path
@@ -85,10 +65,25 @@ func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 		}
 
 		start := time.Now()
-		status, ip := r.serveForAccessLog(w, req, next)
+		rw := accessLogWriters.Get().(*accessLogWriter)
+		rw.ResponseWriter = w
+		rw.statusCode = http.StatusOK
+		upload := strings.HasSuffix(path, "/upload")
+		if upload {
+			// Short successful uploads need no address for the access log.
+			next.ServeHTTP(&rw.responseWriter, req)
+		} else {
+			rw.resolver = r.clientIPResolver
+			next.ServeHTTP(rw, req)
+		}
 		duration := time.Since(start)
 
-		if !shouldLogRequest(path, status, duration) {
+		// Copy the log fields before releasing all request-specific references.
+		status, ip := rw.statusCode, rw.clientIP
+		*rw = accessLogWriter{}
+		accessLogWriters.Put(rw)
+
+		if upload && status < http.StatusBadRequest && duration < uploadRequestLogMinDuration {
 			return
 		}
 		// Check the level at completion, before any fallback IP lookup.

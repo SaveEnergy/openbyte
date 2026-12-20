@@ -136,6 +136,9 @@ Measure end-to-end latency separately with a browser.
 `BenchmarkLoggingMiddleware` isolates access logging around a handler that
 only writes a status. It covers text formatting with output discarded,
 disabled logging and a short successful upload that stays quiet.
+The middleware reuses response writer wrappers across requests.
+It clears the writer, resolver and client address before returning a
+wrapper to the pool. A cold pool can still allocate.
 `BenchmarkRateLimitedAccessLog` adds the results rate limiter and compares
 direct IPv4 with a trusted proxy chain. The access log can reuse the address
 that the same resolver picked for the limit check.
