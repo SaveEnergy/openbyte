@@ -4,8 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,6 +28,18 @@ type accessLogWriter struct {
 }
 
 var accessLogWriters = sync.Pool{New: func() any { return new(accessLogWriter) }}
+
+// Only preformat constant fields for the server's original logger. A replacement
+// handler must still receive every attribute on each record.
+var (
+	serverLogger     = slog.Default()
+	downloadOKLogger = serverLogger.With(
+		slog.String("method", http.MethodGet),
+		slog.String("path", apiV1Prefix+"/download"),
+		slog.Int("status", http.StatusOK),
+	)
+	accessLogPC atomic.Uintptr
+)
 
 // Resolve independently for every limit check. Only the access log can reuse
 // the result, and only if it uses the same proxy trust configuration.
@@ -95,12 +109,35 @@ func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 		if ip == "" {
 			ip = r.clientIPResolver.FromRequest(req)
 		}
-		logger.LogAttrs(ctx, slog.LevelInfo, "HTTP request",
-			slog.String("method", req.Method),
-			slog.String("path", path),
-			slog.Int("status", status),
-			slog.Float64("duration_ms", float64(duration.Microseconds())/1000),
-			slog.String("ip", ip),
-		)
+		writeAccessLog(logger, req.Method, path, status, duration, ip)
 	})
+}
+
+func writeAccessLog(logger *slog.Logger, method, path string, status int, duration time.Duration, ip string) {
+	ctx := context.Background()
+	// Match LogAttrs' level check after the address lookup.
+	if !logger.Enabled(ctx, slog.LevelInfo) {
+		return
+	}
+
+	// This call site is fixed. Keep source reporting without walking the
+	// stack for each request. Concurrent first calls capture the same PC.
+	pc := accessLogPC.Load()
+	if pc == 0 {
+		var pcs [1]uintptr
+		runtime.Callers(2, pcs[:]) // skip Callers and writeAccessLog
+		pc = pcs[0]
+		accessLogPC.Store(pc)
+	}
+	record := slog.NewRecord(time.Now(), slog.LevelInfo, "HTTP request", pc)
+	if logger == serverLogger && status == http.StatusOK && path == apiV1Prefix+"/download" && method == http.MethodGet {
+		logger = downloadOKLogger
+	} else {
+		record.AddAttrs(slog.String("method", method), slog.String("path", path), slog.Int("status", status))
+	}
+	record.AddAttrs(
+		slog.Float64("duration_ms", float64(duration.Microseconds())/1000),
+		slog.String("ip", ip),
+	)
+	_ = logger.Handler().Handle(ctx, record)
 }

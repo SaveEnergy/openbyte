@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -79,10 +80,42 @@ func useAccessLogger(t testing.TB, h slog.Handler) {
 	slog.SetDefault(slog.New(h))
 }
 
+func TestDownloadAccessLogOutput(t *testing.T) {
+	var out bytes.Buffer
+	old := log.Writer()
+	t.Cleanup(func() { log.SetOutput(old) })
+	log.SetOutput(&out)
+	synctest.Test(t, func(t *testing.T) {
+		var code int
+		h := (&Router{}).LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(1234 * time.Microsecond)
+			w.WriteHeader(code)
+		}))
+		for _, tc := range []struct {
+			method string
+			status int
+			want   string
+		}{
+			{http.MethodGet, 200, "method=GET path=/api/v1/download status=200"},
+			{http.MethodHead, 200, "method=HEAD path=/api/v1/download status=200"},
+			{http.MethodGet, 400, "method=GET path=/api/v1/download status=400"},
+		} {
+			out.Reset()
+			code = tc.status
+			req := httptest.NewRequest(tc.method, "/api/v1/download?private=1", nil)
+			h.ServeHTTP(httptest.NewRecorder(), req)
+			want := "INFO HTTP request " + tc.want + " duration_ms=1.234 ip=192.0.2.1\n"
+			if !strings.HasSuffix(out.String(), want) {
+				t.Fatalf("access log %q, want suffix %q", out.String(), want)
+			}
+		}
+	})
+}
+
 func TestAccessLogAtCompletion(t *testing.T) {
 	var out bytes.Buffer
 	var level slog.LevelVar
-	useAccessLogger(t, slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: &level}))
+	useAccessLogger(t, slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: &level, AddSource: true}))
 	synctest.Test(t, func(t *testing.T) {
 		r := &Router{clientIPResolver: NewClientIPResolver(nil)}
 		h := r.LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -112,6 +145,11 @@ func TestAccessLogAtCompletion(t *testing.T) {
 			var fields map[string]any
 			if err := json.Unmarshal(out.Bytes(), &fields); err != nil {
 				t.Fatal(err)
+			}
+			source, _ := fields["source"].(map[string]any)
+			file, _ := source["file"].(string)
+			if !strings.HasSuffix(file, "router_middleware_logging.go") {
+				t.Fatalf("missing access log source in %s", out.Bytes())
 			}
 			if rec.Code != tc.status || fields["status"] != float64(tc.status) ||
 				fields["level"] != "INFO" || fields["msg"] != "HTTP request" ||
@@ -194,6 +232,22 @@ func BenchmarkRateLimitedAccessLog(b *testing.B) {
 				b.Fatalf("served %d of %d requests", served, b.N)
 			}
 		})
+	}
+}
+
+func BenchmarkDefaultDownloadLog(b *testing.B) {
+	old := log.Writer()
+	b.Cleanup(func() { log.SetOutput(old) })
+	// Exercise the standard logger's formatting even with output discarded.
+	log.SetOutput(struct{ io.Writer }{io.Discard})
+	h := (&Router{}).LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/download", nil)
+	w := &deadlineResponseWriter{header: make(http.Header)}
+	b.ReportAllocs()
+	for b.Loop() {
+		h.ServeHTTP(w, req)
 	}
 }
 

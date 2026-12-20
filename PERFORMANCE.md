@@ -140,6 +140,10 @@ limits. Query parsing runs once per download stream, before the first write.
 `BenchmarkLoggingMiddleware` isolates access logging around a handler that
 only writes a status. It covers text formatting with output discarded,
 disabled logging and a short successful upload that stays quiet.
+`BenchmarkDefaultDownloadLog` measures a successful download with the
+server's default logger. It preformats the fixed method, path and status
+while each request supplies its own duration and client address.
+Access records reuse the source location of the middleware's single log call.
 The middleware reuses response writer wrappers across requests.
 It clears the writer, resolver and client address before returning a
 wrapper to the pool. A cold pool can still allocate.
