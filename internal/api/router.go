@@ -8,7 +8,6 @@ import (
 
 	"github.com/saveenergy/openbyte/internal/config"
 	"github.com/saveenergy/openbyte/internal/results"
-	"github.com/saveenergy/openbyte/web"
 )
 
 type Router struct {
@@ -37,7 +36,7 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 	if serverName == "" {
 		serverName = config.DefaultServerName
 	}
-	webFS := http.FileSystem(http.FS(web.Assets))
+	var webFS http.FileSystem
 	if cfg.WebRoot != "" {
 		webFS = http.Dir(cfg.WebRoot)
 	}

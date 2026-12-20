@@ -47,6 +47,18 @@ Use even run counts for equal numbers of first positions.
 
 ### Single endpoint and experimental modes
 
+Run the page-load comparison against an embedded build with `WEB_ROOT`
+unset. Each run uses a fresh Chromium context and two navigations. It reports
+elapsed time until GO is enabled, same-origin transfer bytes and cache hits.
+Chromium emulates 45 ms latency, 16 Mbps download and 8 Mbps upload by default.
+The upload blob probe uses the production payload builder and reports
+`prepareMs` separately from transfer speed after a 1 MiB probe.
+
+```bash
+# Start the embedded server in a separate terminal with make run.
+MODE=page-load RUNS=5 LATENCY_MS=45 scripts/perf/browser_throughput.mjs
+```
+
 ```bash
 # Start the server in another terminal.
 make dev

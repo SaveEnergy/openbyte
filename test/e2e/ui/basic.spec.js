@@ -49,7 +49,7 @@ test.describe("openByte UI", () => {
       timeout: 60_000,
     });
     const downloadMbps = await page.evaluate(async () => {
-      const { state } = await import("/state.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
       return state.downloadResult;
     });
     expect(Number.isFinite(downloadMbps)).toBeTruthy();
@@ -287,7 +287,7 @@ test.describe("openByte UI", () => {
       .poll(
         () =>
           page.evaluate(async () => {
-            const { state } = await import("/state.js");
+            const { state } = await import(new URL("state.js", document.scripts[0].src));
             return {
               phase: state.phase,
               downloadComplete: state.downloadResult > 0,
@@ -303,7 +303,7 @@ test.describe("openByte UI", () => {
     await expect(page.locator("#shareBtn")).toBeHidden();
 
     const cancelled = await page.evaluate(async () => {
-      const { state } = await import("/state.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
       return {
         phase: state.phase,
         isRunning: state.isRunning,

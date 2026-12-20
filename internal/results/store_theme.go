@@ -43,7 +43,7 @@ func (s *Store) LoadTheme(ctx context.Context) (*SavedTheme, error) {
 // SaveTheme commits artwork with the palette, without rewriting either image
 // for color-only edits. A nil theme restores all deployment defaults.
 func (s *Store) SaveTheme(ctx context.Context, theme *SavedTheme, replaceLogo bool) error {
-	return retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
+	return s.retryWrite(ctx, time.Now().Add(busyRetryBudget), func() error {
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err

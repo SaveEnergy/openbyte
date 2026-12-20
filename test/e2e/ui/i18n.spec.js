@@ -25,8 +25,8 @@ test.describe("English and German localization", () => {
     await page.goto("/");
     const audit = await page.evaluate(async () => {
       const [{ en }, { de }] = await Promise.all([
-        import("/locale-en.js"),
-        import("/locale-de.js"),
+        import(new URL("locale-en.js", document.scripts[0].src)),
+        import(new URL("locale-de.js", document.scripts[0].src)),
       ]);
       const placeholders = (value) =>
         [...value.matchAll(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g)]
@@ -209,7 +209,7 @@ test.describe("German UI", () => {
 
     const formatted = await page.evaluate(async () => {
       const { formatLatency, formatLoadedLatencyAdvisory, formatSpeed } =
-        await import("/presentation.js");
+        await import(new URL("presentation.js", document.scripts[0].src));
       return {
         mbps: formatSpeed(123.45),
         gbps: formatSpeed(1234.56),
@@ -282,7 +282,7 @@ test.describe("German UI", () => {
     await page.setViewportSize({ width: 320, height: 720 });
     await page.goto("/");
     await page.evaluate(async () => {
-      const { showError } = await import("/ui.js");
+      const { showError } = await import(new URL("ui.js", document.scripts[0].src));
       showError("server.overloaded");
     });
     await expect(page.locator("#errorToast")).toBeVisible();

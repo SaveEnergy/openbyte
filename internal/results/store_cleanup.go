@@ -15,7 +15,7 @@ const (
 func (s *Store) cleanup() {
 	ctx := context.Background()
 	cutoff := time.Now().UTC().Add(-retentionDays * 24 * time.Hour)
-	res, err := execWithBusyRetry(ctx, s.db, `DELETE FROM results WHERE created_at < ?`, cutoff)
+	res, err := s.execWrite(ctx, time.Now().Add(busyRetryBudget), `DELETE FROM results WHERE created_at < ?`, cutoff)
 	if err != nil {
 		slog.Warn("results cleanup (age) failed", "error", err)
 	} else {
@@ -24,9 +24,8 @@ func (s *Store) cleanup() {
 
 	// Trim to max count, keeping newest
 	if s.maxResults > 0 {
-		res, err = execWithBusyRetry(
-			ctx,
-			s.db,
+		res, err = s.execWrite(
+			ctx, time.Now().Add(busyRetryBudget),
 			`DELETE FROM results
 			WHERE id IN (
 				SELECT id FROM results

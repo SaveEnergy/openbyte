@@ -37,7 +37,7 @@ test.describe("browser speed-test runtime", () => {
     await page.goto("/");
 
     const result = await page.evaluate(async () => {
-      const { runAdaptiveHTTPTest } = await import("/speedtest-adaptive.js");
+      const { runAdaptiveHTTPTest } = await import(new URL("speedtest-adaptive.js", document.scripts[0].src));
       const windows = [];
       let maxWindows;
       const controller = new AbortController();

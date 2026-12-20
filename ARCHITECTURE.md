@@ -32,6 +32,12 @@ the UI obtains the configured server name from its same-origin
 - Adaptive ramping saturates the link, then measures using the selected stream count.
 - Client IP discovery stays eager on page load. `/api/v1/ping` alone allows cross-origin reads so the UI can probe dedicated IPv4/IPv6 hostnames; all other API routes are same-origin.
 - Static serving derives its allowed paths from `web/embed.go`; `WEB_ROOT` can override those files but cannot expose additional paths.
+- Embedded pages link to JavaScript, CSS and WOFF2 files under a common
+  content revision. Relative imports, worker modules and fonts follow that
+  revision. Only a matching revision receives a year of immutable caching.
+  Earlier tabs can still fetch modules after a rollout with `no-store`.
+  HTML, branding and admin routes stay fresh. Development overrides use
+  unversioned paths.
 - The unlinked theme editor uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
   copy of the page. Visitors never load the editor. Classic requests no
@@ -44,6 +50,9 @@ the UI obtains the configured server name from its same-origin
 - Routing uses stdlib `net/http.ServeMux` method patterns.
 - Download/upload handlers enforce bounded concurrency, per-IP limits, configured maximum duration, body deadlines, and body draining on error paths; download chunk requests are also range-checked. Upload bodies are read until EOF or the configured deadline and do not have a byte limit.
 - Results use pure-Go SQLite (`modernc.org/sqlite`) with WAL mode, 90-day retention, max-count cleanup, and cancellation-aware lock retries.
+- Each store queues local result saves, theme transactions and pruning
+  before they take a pooled connection. Readers stay independent. A writer
+  releases its slot before backing off on an external database lock.
 - `internal/results/store_retry.go` owns the shared SQLite busy-retry policy for reads, inserts, migrations, and cleanup. A save keeps the same busy deadline across ID collisions; exhausted retries retain the SQLite cause and expose `ErrStoreRetryable`.
 - The speed-test handler owns its fixed-size upload buffer pool. The upload reader borrows and returns one buffer per request; transfer loops do not allocate a buffer per read.
 - Uploads use one deadline timer to unblock stalled bodies, stopped when the request finishes. The earlier of the request deadline and configured duration wins; successful uploads need no waiting goroutine or child context.

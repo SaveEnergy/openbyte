@@ -22,6 +22,21 @@ or 64 MiB for normal measurement. If the first response outlasts the ramp,
 its full elapsed time guides sizing. Reported speed still uses only the
 portion of completed requests overlapping the post-warm-up measurement.
 
+Each upload worker grows a random source on demand up to 4 MiB, matching
+the server's download source. Larger bodies concatenate immutable Blob
+references plus a final slice. Streams share the same body for each window.
+The byte pattern repeats beyond 4 MiB, so use an uncompressed path without
+deduplicating intermediaries for representative speed tests. Payload setup
+finishes before the transfer window starts.
+
+## Page delivery
+
+The embedded UI versions the JavaScript, CSS and font graph together so
+returning visitors can reuse these files without network revalidation.
+The HTML entry points, branding and ping are still fetched on each visit.
+Use the [page-load harness](test/perf/README.md#single-endpoint-and-experimental-modes)
+against the embedded binary to compare first and repeat visits.
+
 ## Curated benchmarks
 
 ```bash
@@ -30,6 +45,11 @@ make perf-bench
 
 The suite covers transfer read/write loops, cached gzip assets, JSON handling,
 ping responses, complete upload-handler lifecycle, and SQLite result save/get.
+Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
+text assets. The gzip writer pool can reuse scratch space across iterations.
+`BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed
+database, including the wait for the last share ID. A standalone insert
+benchmark cannot show contention between writers.
 It intentionally excludes trivial predicates and has no pretend regression gate
 without a maintained baseline.
 

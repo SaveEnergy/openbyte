@@ -20,7 +20,9 @@ import {
   createEarlyStopDetector,
 } from "./speedtest-http-shared.js";
 
-let uploadPayloadCache = null;
+// Match the server's 4 MiB random source. Reusing an immutable Blob lets
+// browsers compose large POST bodies without allocating a full-size JS array.
+const RANDOM_SOURCE_BYTES = 4 * HTTP_CHUNK_BYTES;
 
 async function sendUploadRequest(blob, duration, signal) {
   return fetchWithTimeout(
@@ -37,26 +39,27 @@ async function sendUploadRequest(blob, duration, signal) {
   );
 }
 
-function createUploadPayloadBlob(blobSize) {
-  const chunks = [];
-  for (let i = 0; i < blobSize; i += TEST_CONFIG.UPLOAD_RANDOM_CHUNK_BYTES) {
-    const piece = new Uint8Array(
-      Math.min(TEST_CONFIG.UPLOAD_RANDOM_CHUNK_BYTES, blobSize - i),
-    );
-    crypto.getRandomValues(piece);
-    chunks.push(piece);
-  }
-  return new Blob(chunks);
-}
-
-function getUploadPayloadBlob(blobSize) {
-  if (!uploadPayloadCache || uploadPayloadCache.size !== blobSize) {
-    uploadPayloadCache = {
-      size: blobSize,
-      blob: createUploadPayloadBlob(blobSize),
-    };
-  }
-  return uploadPayloadCache.blob;
+// One source per test. Grow it only when the ramp calls for a larger body.
+// Slow links need just the initial probe, and all streams share one Blob.
+export function createUploadPayloadBuilder() {
+  let source = new Blob();
+  return (size) => {
+    const target = Math.min(size, RANDOM_SOURCE_BYTES);
+    if (source.size < target) {
+      const bytes = new Uint8Array(target - source.size);
+      const unit = TEST_CONFIG.UPLOAD_RANDOM_CHUNK_BYTES;
+      for (let i = 0; i < bytes.length; i += unit) {
+        crypto.getRandomValues(bytes.subarray(i, i + unit));
+      }
+      source = new Blob([source, bytes]);
+    }
+    if (size === source.size) return source;
+    if (size < source.size) return source.slice(0, size);
+    const parts = Array(Math.floor(size / source.size)).fill(source);
+    const tail = size % source.size;
+    if (tail) parts.push(source.slice(0, tail));
+    return new Blob(parts);
+  };
 }
 
 function roundPayloadSize(bytes) {
@@ -160,8 +163,8 @@ async function runUploadWindow(options) {
     signal,
     isRamp = false,
   } = options;
+  const blob = options.buildPayload(resolveUploadPayloadSize(options));
   const startTime = performance.now();
-  const blobSize = resolveUploadPayloadSize(options);
   const metricsState = {
     totalBytes: 0,
     allBytes: 0,
@@ -175,7 +178,6 @@ async function runUploadWindow(options) {
   const earlyStop = createEarlyStopDetector(() => warmUp.settled());
   const endTimeRef = { value: startTime + duration * 1000 };
   const measureContext = { earlyStop, endTimeRef };
-  const blob = getUploadPayloadBlob(blobSize);
   const streamContext = {
     blob,
     endTimeRef,
@@ -220,6 +222,7 @@ async function runUploadWindow(options) {
 }
 
 export async function runUploadTest(onProgress, signal, options = {}) {
+  const buildPayload = createUploadPayloadBuilder();
   return runAdaptiveHTTPTest({
     signal,
     config: options.config,
@@ -228,6 +231,7 @@ export async function runUploadTest(onProgress, signal, options = {}) {
     runWindow: (windowOptions) =>
       runUploadWindow({
         ...windowOptions,
+        buildPayload,
         onProgress,
         signal,
       }),

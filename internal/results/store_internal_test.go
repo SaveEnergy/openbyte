@@ -212,3 +212,49 @@ func (e *busyOnceExecer) ExecContext(_ context.Context, query string, _ ...any) 
 	}
 	return nil, nil
 }
+
+func TestQueuedWritesRespectCancellationAndAllowReads(t *testing.T) {
+	store, err := New(filepath.Join(t.TempDir(), "writer.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	id, err := store.Save(t.Context(), Result{DownloadMbps: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a local writer holding the slot. Neither waiting operation
+	// should borrow a database connection or block a reader.
+	store.writeSlot <- struct{}{}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 2)
+	go func() {
+		_, err := store.Save(ctx, Result{DownloadMbps: 200})
+		done <- err
+	}()
+	go func() {
+		done <- store.SaveTheme(ctx, &SavedTheme{Theme: Theme{Name: "classic"}}, false)
+	}()
+	readCtx, cancelRead := context.WithTimeout(t.Context(), time.Second)
+	defer cancelRead()
+	got, err := store.Get(readCtx, id)
+	if err != nil || got == nil || got.DownloadMbps != 100 {
+		t.Fatalf("read during queued writes: %v, %v", got, err)
+	}
+	for range 2 {
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("queued write error = %v", err)
+			}
+		case <-readCtx.Done():
+			t.Fatal("write ignored cancellation")
+		}
+	}
+	<-store.writeSlot
+	if _, err := store.Save(readCtx, Result{DownloadMbps: 300}); err != nil {
+		t.Fatalf("slot did not become available: %v", err)
+	}
+}

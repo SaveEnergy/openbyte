@@ -23,15 +23,18 @@ type staticGzipAsset struct {
 
 type staticAssetHandler struct {
 	webFS     http.FileSystem
+	release   *assetRelease
 	gzipMu    sync.Mutex
 	gzipCache map[string]staticGzipAsset
 }
 
 func newStaticAllowlistHandler(webFS http.FileSystem) http.Handler {
-	return &staticAssetHandler{
-		webFS:     webFS,
-		gzipCache: make(map[string]staticGzipAsset),
+	h := &staticAssetHandler{webFS: webFS, gzipCache: make(map[string]staticGzipAsset)}
+	if webFS == nil {
+		h.webFS = http.FS(web.Assets)
+		h.release = &embeddedRelease
 	}
+	return h
 }
 
 var embeddedStaticAssets = loadEmbeddedStaticAssets()
@@ -59,6 +62,24 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := path.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+	if rest, ok := strings.CutPrefix(name, "assets/"); ok {
+		revision, file, found := strings.Cut(rest, "/")
+		if h.release == nil || !found || !versionedAsset(file) || !isAllowedStaticAsset(file) {
+			http.NotFound(w, r)
+			return
+		}
+		if revision == h.release.revision {
+			w.Header().Set(headerCacheControl, "public, max-age=31536000, immutable")
+		} else if h.release.validRevision(revision) {
+			// A tab opened before a rollout may still need a worker or a
+			// dynamic import. Never cache new bytes under the old revision.
+			w.Header().Set(headerCacheControl, valueNoStore)
+		} else {
+			http.NotFound(w, r)
+			return
+		}
+		name = file
+	}
 	if name == "." || name == "/" {
 		name = "index.html"
 	}
@@ -68,6 +89,12 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(name, "..") || !isAllowedStaticAsset(name) {
 		http.NotFound(w, r)
 		return
+	}
+	if h.release != nil {
+		if page, ok := h.release.pages[name]; ok {
+			h.serveFile(w, r, name, bytes.NewReader(page), int64(len(page)), time.Time{})
+			return
+		}
 	}
 	f, err := h.webFS.Open(name)
 	if err != nil {
@@ -86,19 +113,23 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(name, "themes/") && stat.ModTime().IsZero() {
 		w.Header().Set(headerCacheControl, "public, max-age=86400")
 	}
+	h.serveFile(w, r, name, f, stat.Size(), stat.ModTime())
+}
+
+func (h *staticAssetHandler) serveFile(w http.ResponseWriter, r *http.Request, name string, f io.ReadSeeker, size int64, modTime time.Time) {
 	gzipCandidate := !strings.HasPrefix(name, "fonts/") && !strings.HasSuffix(name, ".webp")
 	if gzipCandidate {
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
 	acceptEncoding := strings.Join(r.Header.Values("Accept-Encoding"), ",")
 	if gzipCandidate && r.Header.Get("Range") == "" && acceptsGzip(acceptEncoding) {
-		compressed, compressErr := h.gzipAsset(f, name, stat.Size(), stat.ModTime())
+		compressed, compressErr := h.gzipAsset(f, name, size, modTime)
 		if compressErr == nil {
 			http.ServeContent(
 				&staticGzipResponseWriter{ResponseWriter: w},
 				r,
 				name,
-				stat.ModTime(),
+				modTime,
 				bytes.NewReader(compressed),
 			)
 			return
@@ -109,7 +140,7 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	http.ServeContent(w, r, name, stat.ModTime(), f)
+	http.ServeContent(w, r, name, modTime, f)
 }
 
 type staticGzipResponseWriter struct {
@@ -123,7 +154,7 @@ func (w *staticGzipResponseWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-func (h *staticAssetHandler) gzipAsset(f http.File, name string, size int64, modTime time.Time) ([]byte, error) {
+func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, modTime time.Time) ([]byte, error) {
 	h.gzipMu.Lock()
 	defer h.gzipMu.Unlock()
 	if cached, ok := h.gzipCache[name]; ok && cached.size == size && cached.modTime.Equal(modTime) {
@@ -138,9 +169,14 @@ func (h *staticAssetHandler) gzipAsset(f http.File, name string, size int64, mod
 	return compressed, nil
 }
 
+// Keep the compressor scratch space for the next cache miss. Output buffers
+// belong to the immutable asset snapshots and are never pooled.
+var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
+
 func gzipContent(f io.Reader) ([]byte, error) {
 	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
+	gz := gzipWriters.Get().(*gzip.Writer)
+	gz.Reset(&buf)
 	_, copyErr := io.Copy(gz, f)
 	closeErr := gz.Close()
 	if copyErr != nil {
@@ -149,6 +185,8 @@ func gzipContent(f io.Reader) ([]byte, error) {
 	if closeErr != nil {
 		return nil, closeErr
 	}
+	gz.Reset(io.Discard)
+	gzipWriters.Put(gz)
 	return buf.Bytes(), nil
 }
 

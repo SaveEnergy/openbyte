@@ -29,6 +29,7 @@ type Result struct {
 
 type Store struct {
 	db         *sql.DB
+	writeSlot  chan struct{}
 	maxResults int
 	stopCh     chan struct{}
 	wg         sync.WaitGroup
@@ -61,6 +62,7 @@ func New(dbPath string, maxResults int) (*Store, error) {
 
 	s := &Store{
 		db:         db,
+		writeSlot:  make(chan struct{}, 1),
 		maxResults: maxResults,
 		stopCh:     make(chan struct{}),
 	}

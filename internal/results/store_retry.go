@@ -34,6 +34,32 @@ func retryBusy(ctx context.Context, deadline time.Time, operation func() error) 
 	}
 }
 
+// SQLite WAL allows concurrent readers but only one writer. Queue local
+// writes before acquiring a pooled connection so they cannot make each
+// other sleep through a busy retry. External locks still use the same
+// budget and backoff. Release the slot before sleeping or retrying.
+func (s *Store) retryWrite(ctx context.Context, deadline time.Time, operation func() error) error {
+	return retryBusy(ctx, deadline, func() error {
+		select {
+		case s.writeSlot <- struct{}{}:
+			defer func() { <-s.writeSlot }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return operation()
+	})
+}
+
+func (s *Store) execWrite(ctx context.Context, deadline time.Time, query string, args ...any) (sql.Result, error) {
+	var result sql.Result
+	err := s.retryWrite(ctx, deadline, func() error {
+		var err error
+		result, err = s.db.ExecContext(ctx, query, args...)
+		return err
+	})
+	return result, err
+}
+
 func execWithBusyRetry(ctx context.Context, execer execContexter, query string, args ...any) (sql.Result, error) {
 	var res sql.Result
 	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {

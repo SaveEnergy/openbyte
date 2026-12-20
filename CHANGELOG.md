@@ -18,6 +18,9 @@ in Git history and pull requests, not release notes.
   the speed readings in view on short screens.
 - Slower uplinks now use smaller upload requests so long transfers during
   warm-up no longer leave the measurement without samples on common links.
+- Repeat visits reuse the embedded scripts, stylesheets and fonts. Large
+  uploads need less setup work, and simultaneous shares avoid SQLite
+  retries caused by other saves on the same server.
 
 ### Security
 

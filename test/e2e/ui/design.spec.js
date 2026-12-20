@@ -26,8 +26,8 @@ function contrast(first, second) {
 
 async function showSyntheticResult(page) {
   await page.evaluate(async () => {
-    const { state } = await import("/state.js");
-    const { showResults } = await import("/ui.js");
+    const { state } = await import(new URL("state.js", document.scripts[0].src));
+    const { showResults } = await import(new URL("ui.js", document.scripts[0].src));
     Object.assign(state, {
       phase: "results",
       downloadResult: 320,

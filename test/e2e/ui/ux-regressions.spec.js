@@ -37,8 +37,8 @@ test.describe("openByte UI regressions", () => {
     });
 
     const networkInfo = await page.evaluate(async () => {
-      const { state } = await import("/state.js");
-      const { checkServer, updateNetworkDisplay } = await import("/network.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
+      const { checkServer, updateNetworkDisplay } = await import(new URL("network.js", document.scripts[0].src));
       state.phase = "results";
       state.isRunning = false;
       state.networkInfo.ipv4 = "198.51.100.42";
@@ -77,15 +77,15 @@ test.describe("openByte UI regressions", () => {
     });
 
     await page.evaluate(async () => {
-      const { state } = await import("/state.js");
-      const { checkServer } = await import("/network.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
+      const { checkServer } = await import(new URL("network.js", document.scripts[0].src));
       state.phase = "idle";
       state.isRunning = false;
       globalThis.__inFlightReadiness = checkServer();
     });
     await expect.poll(() => probeStarted).toBe(true);
     await page.evaluate(async () => {
-      const { state } = await import("/state.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
       state.phase = "latency";
       state.isRunning = true;
     });
@@ -93,7 +93,7 @@ test.describe("openByte UI regressions", () => {
     await page.evaluate(() => globalThis.__inFlightReadiness);
 
     const readiness = await page.evaluate(async () => {
-      const { state } = await import("/state.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
       return state.serverOnline;
     });
     expect(readiness).toBe(false);
@@ -131,7 +131,7 @@ test.describe("openByte UI regressions", () => {
     await expect(page.locator("#testingState")).toBeVisible();
     await expect
       .poll(() =>
-        page.evaluate(async () => (await import("/state.js")).state.networkInfo.ipv6),
+        page.evaluate(async () => (await import(new URL("state.js", document.scripts[0].src))).state.networkInfo.ipv6),
       )
       .toBe("2001:db8::99");
     await page.locator("#cancelBtn").click();
@@ -192,7 +192,7 @@ test.describe("openByte UI regressions", () => {
 
     crossProbeRequests.length = 0;
     await page.evaluate(async () => {
-      const { detectNetworkInfo } = await import("/network.js");
+      const { detectNetworkInfo } = await import(new URL("network.js", document.scripts[0].src));
       await detectNetworkInfo();
     });
     expect(crossProbeRequests).toEqual([]);
@@ -226,7 +226,7 @@ test.describe("openByte UI regressions", () => {
   test("capped-ramp progress stays truthful", async ({ page }) => {
     await page.goto("/");
     const result = await page.evaluate(async () => {
-      const { runAdaptiveHTTPTest } = await import("/speedtest-adaptive.js");
+      const { runAdaptiveHTTPTest } = await import(new URL("speedtest-adaptive.js", document.scripts[0].src));
       const phases = [];
       await runAdaptiveHTTPTest({
         signal: new AbortController().signal,
@@ -295,7 +295,7 @@ test.describe("openByte UI regressions", () => {
     });
     await page.goto("/");
     await page.evaluate(async () => {
-      const { state } = await import("/state.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
       state.phase = "results";
       state.runGeneration = 1;
       state.downloadResult = 100;
@@ -342,10 +342,8 @@ test.describe("openByte UI regressions", () => {
     await page.goto("/");
 
     await page.evaluate(async () => {
-      const { state } = await import("/state.js");
-      const { saveAndEnableShare } = await import(
-        "/openbyte.js"
-      );
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
+      const { saveAndEnableShare } = await import(new URL("openbyte.js", document.scripts[0].src));
       state.phase = "results";
       state.runGeneration = 10;
       state.shareSavePromise = null;
@@ -353,10 +351,8 @@ test.describe("openByte UI regressions", () => {
     });
     await expect.poll(() => saveRequests).toBe(1);
     await page.evaluate(async () => {
-      const { state } = await import("/state.js");
-      const { saveAndEnableShare } = await import(
-        "/openbyte.js"
-      );
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
+      const { saveAndEnableShare } = await import(new URL("openbyte.js", document.scripts[0].src));
       state.runGeneration = 11;
       state.resultId = null;
       state.shareSavePromise = null;
@@ -368,7 +364,7 @@ test.describe("openByte UI regressions", () => {
     releaseFirst();
     const finalState = await page.evaluate(async () => {
       await globalThis.__oldShareSave;
-      const { state } = await import("/state.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
       return {
         resultId: state.resultId,
         saving: state.shareSavePromise !== null,
@@ -423,7 +419,7 @@ test.describe("openByte UI regressions", () => {
       .poll(() => page.evaluate(() => globalThis.__delayedAbort.released))
       .toBe(true);
     const restartedRun = await page.evaluate(async () => {
-      const { state } = await import("/state.js");
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
       return {
         phase: state.phase,
         isRunning: state.isRunning,

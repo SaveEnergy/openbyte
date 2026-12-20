@@ -44,18 +44,15 @@ func (s *Store) insertResultWithRetry(
 	now time.Time,
 	busyDeadline time.Time,
 ) error {
-	err := retryBusy(ctx, busyDeadline, func() error {
-		_, err := s.db.ExecContext(
-			ctx,
-			`INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms,
+	_, err := s.execWrite(
+		ctx, busyDeadline,
+		`INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms,
 				loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, r.DownloadMbps, r.UploadMbps, r.LatencyMs, r.JitterMs,
-			r.LoadedLatencyMs, r.BufferbloatGrade, r.IPv4, r.IPv6, r.ServerName,
-			now,
-		)
-		return err
-	})
+		id, r.DownloadMbps, r.UploadMbps, r.LatencyMs, r.JitterMs,
+		r.LoadedLatencyMs, r.BufferbloatGrade, r.IPv4, r.IPv6, r.ServerName,
+		now,
+	)
 	if err != nil {
 		return fmt.Errorf("insert result: %w", err)
 	}

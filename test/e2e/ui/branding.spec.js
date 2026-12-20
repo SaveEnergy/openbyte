@@ -243,7 +243,7 @@ test.describe("visual branding", () => {
       .toEqual(["#ffcc00", "#ffcc00", "#ffcc00", "#4f8cff"]);
 
     const sparklineColors = await page.evaluate(async () => {
-      const { resetSparkline, updateSpeed } = await import("/ui.js");
+      const { resetSparkline, updateSpeed } = await import(new URL("ui.js", document.scripts[0].src));
       const context = document.getElementById("speedSparkline").getContext("2d");
 
       resetSparkline();
@@ -332,7 +332,7 @@ test.describe("visual branding", () => {
         document.getElementById("idleState").classList.add("hidden");
         document.getElementById("testingState").classList.remove("hidden");
 
-        const { resetSparkline, updateSpeed } = await import("/ui.js");
+        const { resetSparkline, updateSpeed } = await import(new URL("ui.js", document.scripts[0].src));
         resetSparkline();
         updateSpeed(10, "download");
         updateSpeed(20, "download");

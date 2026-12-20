@@ -64,7 +64,7 @@ async function runUI(page, target, expectedProtocol) {
 
   // Read the same numeric values as Share. Display text is localized and rounded.
   const sample = await page.evaluate(async () => {
-    const { state } = await import("/state.js");
+    const { state } = await import(new URL("state.js", document.scripts[0].src));
     const display = (selector) => document.querySelector(selector).textContent.trim();
     return {
       downloadMbps: state.downloadResult,
@@ -78,14 +78,53 @@ async function runUI(page, target, expectedProtocol) {
   return validateSample({ protocol, ...sample }, expectedProtocol);
 }
 
+// A fresh context isolates each cold/warm pair. Count the navigation and
+// same-origin resources up to GO readiness, excluding optional probe hosts.
+async function compareVisits(browser) {
+  const latency = positiveInt(process.env.LATENCY_MS, 45);
+  for (let run = 1; run <= runs; run++) {
+    const ctx = await browser.newContext({ ignoreHTTPSErrors });
+    try {
+      const page = await ctx.newPage();
+      const session = await ctx.newCDPSession(page);
+      await session.send("Network.enable");
+      await session.send("Network.emulateNetworkConditions", {
+        offline: false, latency, downloadThroughput: 2_000_000, uploadThroughput: 1_000_000,
+      });
+      for (const visit of ["cold", "warm"]) {
+        const url = new URL(baseURL);
+        if (visit === "warm") url.searchParams.set("second", "1");
+        await page.goto(url.href);
+        await page.waitForFunction(() => document.getElementById("startBtn")?.disabled === false);
+        const metrics = await page.evaluate(() => {
+          const [nav] = performance.getEntriesByType("navigation");
+          const resources = performance.getEntriesByType("resource")
+            .filter((entry) => new URL(entry.name).origin === location.origin);
+          return {
+            readyMs: performance.now(),
+            transferBytes: resources.reduce((sum, entry) => sum + entry.transferSize, nav.transferSize),
+            cached: resources.filter((entry) => entry.transferSize === 0).length,
+          };
+        });
+        console.log(JSON.stringify({ mode, run, visit, latency, ...metrics }));
+      }
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
 async function runUploadBlobProbe(page, blobMB, streams) {
   return page.evaluate(
     async ({ blobMB, streams, duration }) => {
       const size = blobMB * 1024 * 1024;
-      const piece = new Uint8Array(65536);
-      crypto.getRandomValues(piece);
-      const parts = Array.from({ length: Math.ceil(size / piece.length) }, () => piece);
-      const blob = new Blob(parts, { type: "application/octet-stream" });
+      const { createUploadPayloadBuilder } = await import(new URL("speedtest-http-upload.js", document.scripts[0].src));
+      const build = createUploadPayloadBuilder();
+      // The first ramp window has already built a 1 MiB probe in a real test.
+      build(1024 * 1024);
+      const prepareStart = performance.now();
+      const blob = build(size);
+      const prepareMs = performance.now() - prepareStart;
       const endAt = performance.now() + duration * 1000;
       let total = 0;
       const worker = async () => {
@@ -103,7 +142,7 @@ async function runUploadBlobProbe(page, blobMB, streams) {
       const started = performance.now();
       await Promise.all(Array.from({ length: streams }, () => worker()));
       const seconds = (performance.now() - started) / 1000;
-      return { blobMB, streams, gbps: (total * 8) / seconds / 1e9 };
+      return { blobMB, streams, prepareMs, gbps: (total * 8) / seconds / 1e9 };
     },
     { blobMB, streams, duration: directionDuration },
   );
@@ -260,6 +299,8 @@ try {
       mode, chromium: browser.version(), runs, maxStreams, rampDuration, measureDuration,
     }));
     await compareTLS(context);
+  } else if (mode === "page-load") {
+    await compareVisits(browser);
   } else if (mode === "ui") {
     const page = await context.newPage();
     const rows = [];
