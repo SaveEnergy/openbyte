@@ -132,7 +132,7 @@ func TestEmbeddedStylesheet(t *testing.T) {
 }
 
 func TestEmbeddedAssetRelease(t *testing.T) {
-	h := newStaticAllowlistHandler(nil)
+	h := NewRouter(nil, nil).SetupRoutes()
 	url := embeddedRelease.url
 	for page, script := range map[string]string{
 		"/": "openbyte.js", "/results.html": "results.js", "/privacy": "preferences.js",
@@ -176,6 +176,19 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 		if rec := serveStaticRequest(h, "GET", "/assets/"+invalid+"/site.css", "", ""); rec.Code != 404 {
 			t.Errorf("malformed asset revision %q returned %d", invalid, rec.Code)
 		}
+	}
+	head := serveStaticRequest(h, "HEAD", url("site.css"), "gzip", "")
+	if head.Code != http.StatusOK || head.Body.Len() != 0 || head.Header().Get("Content-Encoding") != "gzip" ||
+		!strings.Contains(head.Header().Get(headerCacheControl), "immutable") {
+		t.Fatal("versioned HEAD should return the cached representation's headers only")
+	}
+	// ServeMux decodes the wildcard as one segment. The original handler
+	// cleans the decoded path, which here resolves to unversioned /site.css.
+	alias := serveStaticRequest(h, "GET", "/assets/%2e%2e/site.css", "", "")
+	plain := serveStaticRequest(h, "GET", "/site.css", "", "")
+	if alias.Code != http.StatusOK || alias.Header().Get(headerCacheControl) != plain.Header().Get(headerCacheControl) ||
+		!bytes.Equal(alias.Body.Bytes(), plain.Body.Bytes()) {
+		t.Fatal("escaped parent segment changed the unversioned stylesheet response")
 	}
 	for _, name := range []string{"privacy.html", "index.html", "admin/editor.js", "branding.css", "private.js", "themes/scenic.css"} {
 		if rec := serveStaticRequest(h, "GET", "/assets/"+embeddedRelease.revisions["openbyte.js"]+"/"+name, "", ""); rec.Code != 404 {

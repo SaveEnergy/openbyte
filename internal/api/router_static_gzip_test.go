@@ -249,7 +249,7 @@ func TestCachedAssetHeaders(t *testing.T) {
 }
 
 func TestWebRootGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
-	h := newStaticAllowlistHandler(http.FS(web.Assets)).(*staticAssetHandler)
+	h := newStaticAllowlistHandler(http.FS(web.Assets))
 	ready := serveStaticRequest(h, http.MethodGet, "/base.css", "gzip", "")
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
@@ -290,7 +290,7 @@ func TestStaticAssetHandlerRefreshesWebRootGzip(t *testing.T) {
 		t.Fatalf("write first asset: %v", err)
 	}
 
-	h := newStaticAllowlistHandler(http.Dir(webRoot)).(*staticAssetHandler)
+	h := newStaticAllowlistHandler(http.Dir(webRoot))
 	firstRec := serveStaticRequest(h, http.MethodGet, "/openbyte.js", "gzip", "")
 	if got := gunzipBody(t, firstRec.Body.Bytes()); !bytes.Equal(got, first) {
 		t.Fatal("first WEB_ROOT response differs from source")

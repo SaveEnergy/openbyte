@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -89,7 +90,7 @@ type staticAssetHandler struct {
 	gzipCache map[string]*staticGzipAsset
 }
 
-func newStaticAllowlistHandler(webFS http.FileSystem) http.Handler {
+func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
 	if webFS != nil {
 		return &staticAssetHandler{webFS: webFS, gzipCache: make(map[string]*staticGzipAsset)}
 	}
@@ -102,6 +103,30 @@ func newStaticAllowlistHandler(webFS http.FileSystem) http.Handler {
 		}
 	}
 	return &staticAssetHandler{embedded: assets}
+}
+
+// Exact file patterns avoid ServeMux's second lookup for a trailing slash.
+// Only public, versioned files get routes. WEB_ROOT has no embedded entries.
+func (h *staticAssetHandler) registerVersionedAssets(mux *http.ServeMux) {
+	for name, asset := range h.embedded {
+		if asset.revision == "" {
+			continue
+		}
+		file := (&url.URL{Path: name}).EscapedPath()
+		mux.HandleFunc("GET /assets/{revision}/"+file, func(w http.ResponseWriter, r *http.Request) {
+			if r.PathValue("revision") != asset.revision {
+				// Keep older revisions and escaped aliases on the normal lookup.
+				h.ServeHTTP(w, r)
+				return
+			}
+			asset.serveImmutable(w, r, name)
+		})
+	}
+}
+
+func (asset embeddedAsset) serveImmutable(w http.ResponseWriter, r *http.Request, name string) {
+	w.Header()[headerCacheControl] = []string{"public, max-age=31536000, immutable"}
+	asset.serve(w, r, name)
 }
 
 func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -129,15 +154,16 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if revision == asset.revision {
-			w.Header()[headerCacheControl] = []string{"public, max-age=31536000, immutable"}
-		} else if validRevision(revision) {
-			// A tab opened before a rollout may still need a worker or a
-			// dynamic import. Never cache new bytes under the old revision.
-			w.Header()[headerCacheControl] = []string{valueNoStore}
-		} else {
+			asset.serveImmutable(w, r, file)
+			return
+		}
+		if !validRevision(revision) {
 			http.NotFound(w, r)
 			return
 		}
+		// A tab opened before a rollout may still need a worker or a
+		// dynamic import. Never cache new bytes under the old revision.
+		w.Header()[headerCacheControl] = []string{valueNoStore}
 		asset.serve(w, r, file)
 		return
 	}

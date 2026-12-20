@@ -64,18 +64,33 @@ func BenchmarkEmbeddedAsset(b *testing.B) {
 // A repeat visit still fetches the HTML, live theme and metadata ping.
 // Run all three through the full middleware stack with warm server caches.
 func BenchmarkReturningVisit(b *testing.B) {
+	benchmarkPageRequests(b, []string{"/", brandingCSSPath, "/api/v1/ping?meta=1"}, valueNoStore)
+}
+
+// Exercise the full router for a mix of versioned text, font and image assets.
+func BenchmarkVersionedAssets(b *testing.B) {
+	url := embeddedRelease.url
+	benchmarkPageRequests(b, []string{
+		url("site.css"), url("openbyte.js"), url("state.js"),
+		url("fonts/dm-sans-latin.woff2"), url("fonts/jetbrains-mono-latin.woff2"),
+		url("themes/nebelwald.webp"), url("themes/mist.webp"), url("themes/fir.svg"),
+	}, "public, max-age=31536000, immutable")
+}
+
+func benchmarkPageRequests(b *testing.B, paths []string, cacheControl string) {
+	b.Helper()
 	h := NewRouter(nil, nil).SetupRoutes()
 	var requests []*http.Request
 	var w benchJSONWriter
-	for _, path := range []string{"/", brandingCSSPath, "/api/v1/ping?meta=1"} {
+	for _, path := range paths {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
 		requests = append(requests, req)
 		clear(w.hdr)
 		w.buf.Reset()
 		h.ServeHTTP(&w, req)
-		if w.buf.Len() == 0 || w.hdr.Get(headerCacheControl) != valueNoStore {
-			b.Fatalf("expected a fresh response for %s", path)
+		if w.buf.Len() == 0 || w.hdr.Get(headerCacheControl) != cacheControl {
+			b.Fatalf("expected a nonempty response with Cache-Control %q for %s", cacheControl, path)
 		}
 	}
 	b.ReportAllocs()
