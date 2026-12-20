@@ -96,10 +96,17 @@ Ordinary full responses write the selected bytes directly. Conditional
 and range requests still use `http.ServeContent`, as do development files
 that can change while the server is running.
 
-The home page preloads the metadata ping and the modules needed for startup.
-For Nebelwald and Feldberg, the embedded page response also advertises
-the current background image in a `Link` header.
-The normal readiness check consumes that ping and controls GO.
+The home page starts fetching `openbyte.js` in the head, just after the
+stylesheets. The module runs after parsing and imports the preloaded
+state module. The readiness check consumes the preloaded metadata ping
+and controls GO.
+
+The home page preloads DM Sans and lets CSS request JetBrains Mono.
+This keeps the main typeface available early while reducing competition
+for bandwidth during startup. The IP addresses may use a fallback font
+a little longer on a first visit. For Nebelwald and Feldberg, the embedded
+page response advertises the background image in a `Link` header.
+
 Latency sampling keeps all 24 probes and limits live display updates to
 one per 100 ms. Worker progress uses the chunk or POST completion timestamp.
 
@@ -109,7 +116,7 @@ against the embedded binary to compare first and repeat visits.
 On `/results/{id}` the embedded server sends a fetch preload for the
 validated ID. Browsers can start the result request in parallel with CSS
 and JavaScript. The normal fetch consumes that response within the
-document. Font preloads follow the script as on the home page.
+document. The results page keeps its font preloads after the script.
 Check both first contentful paint and result readiness. Background
 artwork may still be loading when the numbers appear.
 
