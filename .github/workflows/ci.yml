@@ -50,8 +50,11 @@ jobs:
         with:
           bun-version: "latest"
 
-      - name: Install JS devDependencies (Playwright + Redocly)
-        run: bun install --no-save
+      - name: Install locked JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Measurement and benchmark unit tests
+        run: make test-js
 
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
@@ -83,15 +86,15 @@ jobs:
         id: pw-cache
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+          key: chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.pw-version.outputs.version }}
 
-      - name: Install Playwright browsers
+      - name: Install Chromium headless shell
         if: (github.event_name != 'pull_request' || steps.web-changes.outputs.web == 'true') && steps.pw-cache.outputs.cache-hit != 'true'
-        run: bunx playwright install --with-deps
+        run: bunx playwright install chromium --only-shell --with-deps
 
       - name: Install Playwright system deps
         if: (github.event_name != 'pull_request' || steps.web-changes.outputs.web == 'true') && steps.pw-cache.outputs.cache-hit == 'true'
-        run: bunx playwright install-deps
+        run: bunx playwright install-deps chromium
 
       - name: Playwright e2e
         if: github.event_name != 'pull_request' || steps.web-changes.outputs.web == 'true'

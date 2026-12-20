@@ -28,6 +28,8 @@ if (
 
 module.exports = defineConfig({
   testDir: "test/e2e/ui",
+  // Independent browser contexts let workers split the slow transfer tests.
+  fullyParallel: true,
   timeout: 90_000,
   expect: {
     timeout: 15_000,

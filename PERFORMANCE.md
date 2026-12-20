@@ -3,6 +3,17 @@
 Measure the HTTP data path before changing it. The browser worker, reverse proxy,
 and protocol choice have much larger effects than nanosecond middleware changes.
 
+## Browser throughput
+
+`make perf-compare` builds the current checkout and runs the adaptive browser
+test against two isolated local TLS servers. It alternates which protocol goes
+first each round. The JSON Lines output includes the samples and the change in
+median Mbps from HTTP/1.1 to HTTP/2 for each direction.
+
+Use the [browser harness](test/perf/README.md) to repeat the comparison against
+two deployments from a separate client. Local runs share CPU and memory
+bandwidth between the server and Chromium.
+
 ## Curated benchmarks
 
 ```bash

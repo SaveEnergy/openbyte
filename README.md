@@ -193,21 +193,42 @@ The web UI displays both client IPv4 and IPv6 addresses using dedicated single-s
 
 See [Deployment Guide](DEPLOYMENT.md#ipv4-and-ipv6-discovery) for details.
 
-## Testing
+## Development
 
-### UI E2E (Playwright)
+Use Go 1.26.5+, Node.js 22+ and Bun. Building the standalone server only
+requires Go.
 
 ```bash
-bun install
-bunx playwright install chromium
-bunx playwright test
-# or
-make test-ui
+make setup
+make dev
 ```
 
-Playwright starts and owns a local server on `127.0.0.1:8080`; the port must be free.
-Its SQLite files live in the ignored `.playwright/data` directory, independently
-of development data and any inherited `DATA_DIR`.
+Open [127.0.0.1:8081](http://127.0.0.1:8081). Refresh after editing an
+existing web asset. Go edits and changes to the set of web files trigger a
+rebuild, keeping the previous server available until compilation succeeds.
+The browser talks directly to Go. The watcher adds no proxy or injected script.
+
+`make dev` sets `WEB_ROOT=./web` and uses `./data-dev` for SQLite even if
+`DATA_DIR` is set. Override the development defaults with `DEV_DATA_DIR`,
+`PORT` or `BIND_ADDRESS`. Use `make run` for the regular embedded server.
+
+### Testing
+
+| Command | What it runs |
+| --- | --- |
+| `make test-js` | Measurement and benchmark logic in Bun, without a browser or server |
+| `bun test --watch ./test/unit/web` | Rerun those tests on edits |
+| `make -j3 check` | Go formatting, vet, Go tests, JS unit tests and OpenAPI lint |
+| `make test-ui` | Full Playwright suite with headless Chromium |
+| `make test-race` | Go race detector |
+| `make perf-compare` | [Interleaved HTTP/1.1 and HTTP/2 measurements](test/perf/README.md) |
+
+`make setup` downloads Go modules, installs the locked JS dependencies and
+fetches Chromium's headless shell. If Linux browser libraries are missing,
+run `bunx playwright install-deps chromium`.
+
+Playwright owns `127.0.0.1:8080` and uses `.playwright/data` for SQLite.
+Leave that port free. The default development server can stay running.
 
 ## Documentation
 
@@ -232,8 +253,8 @@ internal/
 docker/       # Docker + Compose configurations
 web/          # Web UI (embedded in binary)
   fonts/      # Self-hosted font files
-test/         # Go unit/API and Playwright tests
-scripts/      # Deployment and manual performance harnesses
+test/         # Go, Bun and Playwright tests
+scripts/      # Development, deployment and performance harnesses
 ```
 
 ## License

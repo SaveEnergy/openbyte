@@ -12,11 +12,47 @@ outputs with `benchstat` manually when an experiment has an explicit baseline.
 
 ## End-to-end browser measurements
 
-```bash
-make build
-WEB_ROOT=./web ./bin/openbyte
+Run `make setup` first. For a direct TLS comparison, leave loopback ports
+8445 (HTTP/1.1) and 8444 (HTTP/2) free. The local harness uses Bash and curl,
+builds the server once, and starts both instances with temporary databases
+and ephemeral certificates. Both instances use Go's defaults for transfer
+limits. The script stops them and removes their data on exit.
 
-# Real adaptive UI test with JSON output and median summaries.
+```bash
+# Short smoke test
+RUNS=1 MAX_STREAMS=1 MEASURE_DURATION=1 make perf-compare
+
+# Five pairs by default. Keep the JSON Lines for analysis.
+mkdir -p tmp
+make perf-compare > tmp/tls.jsonl
+```
+
+For comparisons over a real link, run the browser on a separate machine
+and supply two HTTPS endpoints with the desired protocol policies.
+
+```bash
+H1_URL=https://h1.example.org/ H2_URL=https://h2.example.org/ \
+  RUNS=6 scripts/perf/browser_throughput.mjs compare-tls
+```
+
+Each round runs both endpoints serially, alternating the starting protocol.
+The harness checks the first successful download and upload responses against
+the expected protocol. It reads unrounded Mbps from the completed UI state and
+rejects invalid or zero rates. The displayed values appear under `raw`.
+Each summary reports the median and range in Mbps and
+`changePct = 100 × (h2 median / h1 median − 1)`. Positive means higher
+throughput over HTTP/2. Keep the same `MAX_STREAMS` (default 8),
+`RAMP_DURATION` (1 second) and `MEASURE_DURATION` (3 seconds) across runs.
+Use even run counts for equal numbers of first positions.
+
+### Single endpoint and experimental modes
+
+```bash
+# Start the server in another terminal.
+make dev
+
+# Point the following experiments at the development server.
+export URL=http://127.0.0.1:8081/
 RUNS=5 scripts/perf/browser_throughput.mjs ui
 
 # Opt-in experiments.
@@ -26,20 +62,10 @@ MODE=download-shards SHARDS=1,2,4 scripts/perf/browser_throughput.mjs
 MODE=upload-shards SHARDS=1,2,4 scripts/perf/browser_throughput.mjs
 ```
 
-For direct TLS protocol comparisons:
-
-```bash
-PORT=8444 BIND_ADDRESS=127.0.0.1 TLS_AUTO_GEN=1 WEB_ROOT=./web ./bin/openbyte
-URL=https://localhost:8444/ IGNORE_HTTPS_ERRORS=1 RUNS=5 scripts/perf/browser_throughput.mjs ui
-
-PORT=8445 BIND_ADDRESS=127.0.0.1 TLS_AUTO_GEN=1 HTTP2_ENABLED=false WEB_ROOT=./web ./bin/openbyte
-URL=https://localhost:8445/ IGNORE_HTTPS_ERRORS=1 RUNS=5 scripts/perf/browser_throughput.mjs ui
-```
-
 The local h2 proxy remains available for request-stream experiments:
 
 ```bash
-go run scripts/perf/h2_reverse_proxy.go -target http://localhost:8080 -addr 127.0.0.1:8443
+go run scripts/perf/h2_reverse_proxy.go -target http://127.0.0.1:8081 -addr 127.0.0.1:8443
 URL=https://localhost:8443/ IGNORE_HTTPS_ERRORS=1 MODE=upload-stream scripts/perf/browser_throughput.mjs
 ```
 

@@ -96,6 +96,7 @@
 - **CI concurrency**: `cancel-in-progress` only for `pull_request`; `push`/`workflow_dispatch` queue on same `ref` (deploy not mid-aborted).
 - **Nightly**: one full `go test -race ./...` gate. Performance and leak profiling are explicit local investigations, not unattended pass/fail theater.
 - **`make perf-bench`**: runs the curated transfer/gzip/JSON/SQLite suite from **`test/perf/bench_packages.txt`**; explicit experiments save output and use `benchstat` manually. See **`test/perf/README.md`**.
+- **`make perf-compare`**: local Chromium comparison using isolated TLS servers on loopback ports 8445 (HTTP/1.1) and 8444 (HTTP/2). Use the two-hostname mode in **`test/perf/README.md`** for measurements on real links.
 
 ## Engineering Guardrails
 
@@ -115,6 +116,7 @@
 - `go test ./cmd/openbyte`
 - `go test ./test/unit/api ./test/unit/results`
 - `go test ./internal/results`
+- `make test-js`
 - `bun run lint:openapi`
 - UI E2E: `PLAYWRIGHT_WORKERS=1 bunx playwright test test/e2e/ui/basic.spec.js`
 
@@ -134,26 +136,26 @@
 ### Prerequisites
 
 - **Go 1.26.5+** (`go.mod` baseline; `go` auto-downloads the toolchain if the VM preinstall is older).
-- **Node.js 22** + **bun** (install via `npm install -g bun` if missing).
-- JS dev deps: `bun install` in repo root (Playwright + Redocly CLI).
-- Playwright browser: `bunx playwright install chromium --with-deps`.
+- **Node.js 22+** + **Bun** (install via `npm install -g bun` if missing).
+- `make setup` downloads Go modules, installs the locked JS dependencies and fetches Chromium's headless shell. Linux machines missing browser libraries can use `bunx playwright install-deps chromium`.
 
 ### Running the server (development)
 
 ```bash
-make build && WEB_ROOT=./web ./bin/openbyte
+make dev
 ```
 
-- `WEB_ROOT=./web` serves static files from disk instead of the embedded copy, enabling live edits without rebuilding.
-- Server listens on **:8080** (HTTP API + UI).
-- Web UI: `http://localhost:8080`.
+- `make dev` watches Go sources, serves existing assets from `./web` on refresh and rebuilds when asset paths change.
+- It defaults to `http://127.0.0.1:8081` and `./data-dev` (override via `DEV_DATA_DIR`). The regular `make run` server still defaults to port 8080.
 
 ### Common commands
 
 | Task                | Command                                                |
 | ------------------- | ------------------------------------------------------ |
 | Build               | `make build`                                           |
-| Run server (dev)    | `make run` (or `WEB_ROOT=./web ./bin/openbyte`)        |
+| Run server (dev)    | `make dev`                                             |
+| Local checks        | `make -j3 check`                                       |
+| JS unit tests       | `make test-js`                                         |
 | Lint (Go)           | `make ci-lint`                                         |
 | Lint (OpenAPI)      | `bun run lint:openapi`                                 |
 | Go test suite       | `go test ./...`                                        |

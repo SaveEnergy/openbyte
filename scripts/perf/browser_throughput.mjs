@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { chromium } from "@playwright/test";
+import { comparisonOrder, summarize, validateSample } from "./ui_samples.mjs";
 
 const mode = process.argv[2] || process.env.MODE || "ui";
 const runs = positiveInt(process.env.RUNS, 5);
@@ -22,46 +23,59 @@ function parseList(raw, fallback) {
     .filter((value) => value > 0);
 }
 
-function median(values) {
-  const sorted = values
-    .filter((value) => Number.isFinite(value))
-    .toSorted((a, b) => a - b);
-  if (sorted.length === 0) return 0;
-  return sorted[Math.floor(sorted.length / 2)];
-}
-
-function uiURL() {
-  const url = new URL(baseURL);
+function uiURL(target) {
+  const url = new URL(target);
   url.searchParams.set("maxStreams", String(maxStreams));
   url.searchParams.set("rampDuration", String(rampDuration));
   url.searchParams.set("measureDuration", String(measureDuration));
   return url.toString();
 }
 
-function toMbps(valueText, unitText) {
-  const value = Number.parseFloat(valueText || "0");
-  if (!Number.isFinite(value)) return 0;
-  return /gbps/i.test(unitText || "") ? value * 1000 : value;
+const uiTimeout = 150_000;
+
+async function transferProtocol(page, direction) {
+  const response = await page.waitForResponse(
+    (res) => res.ok() && new URL(res.url()).pathname === `/api/v1/${direction}`,
+    { timeout: uiTimeout },
+  );
+  const version = await response.httpVersion();
+  return version === "HTTP/2.0" ? "h2" : version.toLowerCase();
 }
 
-async function runUI(page) {
-  await page.goto(uiURL());
+async function completeTest(page) {
+  const results = page.locator("#resultsState");
+  const error = page.locator("#errorToast");
   await page.locator("#startBtn").click();
-  await page.locator("#resultsState").waitFor({ timeout: 120_000 });
-  const downloadValue = (await page.locator("#downloadResult").textContent()) || "0";
-  const downloadUnit =
-    (await page.locator(".result-primary .result-unit").textContent()) || "Mbps";
-  const uploadValue = (await page.locator("#uploadResult").textContent()) || "0";
-  const uploadUnit =
-    (await page.locator(".result-secondary .result-unit").textContent()) || "Mbps";
-  return {
-    downloadMbps: toMbps(downloadValue, downloadUnit),
-    uploadMbps: toMbps(uploadValue, uploadUnit),
-    raw: {
-      download: `${downloadValue.trim()} ${downloadUnit.trim()}`,
-      upload: `${uploadValue.trim()} ${uploadUnit.trim()}`,
-    },
-  };
+  await results.or(error).filter({ visible: true }).first().waitFor({ timeout: uiTimeout });
+  if (!(await results.isVisible())) throw new Error(await error.innerText());
+}
+
+async function runUI(page, target, expectedProtocol) {
+  await page.goto(uiURL(target));
+  // Check real worker responses, since a proxy can route ping separately.
+  const [protocol, uploadProtocol] = await Promise.all([
+    transferProtocol(page, "download"),
+    transferProtocol(page, "upload"),
+    completeTest(page),
+  ]);
+  if (protocol !== uploadProtocol) {
+    throw new Error(`Mixed protocols: download ${protocol}, upload ${uploadProtocol}`);
+  }
+
+  // Read the same numeric values as Share. Display text is localized and rounded.
+  const sample = await page.evaluate(async () => {
+    const { state } = await import("/state.js");
+    const display = (selector) => document.querySelector(selector).textContent.trim();
+    return {
+      downloadMbps: state.downloadResult,
+      uploadMbps: state.uploadResult,
+      raw: {
+        download: display("#downloadResult") + " " + display(".result-primary .result-unit"),
+        upload: display("#uploadResult") + " " + display(".result-secondary .result-unit"),
+      },
+    };
+  });
+  return validateSample({ protocol, ...sample }, expectedProtocol);
 }
 
 async function runUploadBlobProbe(page, blobMB, streams) {
@@ -216,32 +230,48 @@ async function runUploadShardProbe(context, shards) {
   }
 }
 
-function printSummary(label, rows, metric) {
-  const values = rows.map((row) => row[metric]);
-  const summary = {
-    label,
-    runs: rows.length,
-    median: Number(median(values).toFixed(2)),
-    min: Number(Math.min(...values).toFixed(2)),
-    max: Number(Math.max(...values).toFixed(2)),
-  };
-  console.log(JSON.stringify({ summary }));
+async function compareTLS(context) {
+  const targets = { "http/1.1": process.env.H1_URL, h2: process.env.H2_URL };
+  for (const target of Object.values(targets)) {
+    if (!target || new URL(target).protocol !== "https:") {
+      throw new Error("Set both H1_URL and H2_URL to HTTPS endpoints");
+    }
+  }
+  const page = await context.newPage();
+  const samples = { "http/1.1": [], h2: [] };
+  for (const { run, protocol } of comparisonOrder(runs)) {
+    const sample = await runUI(page, targets[protocol], protocol);
+    samples[protocol].push(sample);
+    console.log(JSON.stringify({ mode, run, ...sample }));
+  }
+  for (const metric of ["downloadMbps", "uploadMbps"]) {
+    const h1 = summarize(samples["http/1.1"], metric);
+    const h2 = summarize(samples.h2, metric);
+    const changePct = 100 * (h2.median / h1.median - 1);
+    console.log(JSON.stringify({ summary: { metric, h1, h2, changePct } }));
+  }
 }
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ ignoreHTTPSErrors });
 try {
-  if (mode === "ui") {
+  if (mode === "compare-tls") {
+    console.log(JSON.stringify({
+      mode, chromium: browser.version(), runs, maxStreams, rampDuration, measureDuration,
+    }));
+    await compareTLS(context);
+  } else if (mode === "ui") {
     const page = await context.newPage();
     const rows = [];
     for (let i = 0; i < runs; i++) {
-      const result = await runUI(page);
+      const result = await runUI(page, baseURL);
       const row = { mode, run: i + 1, ...result };
       rows.push(row);
       console.log(JSON.stringify(row));
     }
-    printSummary("download_mbps", rows, "downloadMbps");
-    printSummary("upload_mbps", rows, "uploadMbps");
+    for (const [label, metric] of [["download_mbps", "downloadMbps"], ["upload_mbps", "uploadMbps"]]) {
+      console.log(JSON.stringify({ summary: { label, ...summarize(rows, metric) } }));
+    }
     await page.close();
   } else if (mode === "upload-blobs") {
     const page = await context.newPage();
