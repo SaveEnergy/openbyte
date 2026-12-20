@@ -2,12 +2,9 @@
 
 const common = {
   "common.skipToMain": "Skip to main content",
-  "common.error": "Error",
-  "common.success": "Success",
   "preferences.title": "Preferences",
   "preferences.language": "Language",
   "preferences.appearance": "Appearance",
-  "preferences.motion": "Motion",
   "language.system": "System · {locale}",
   "theme.system": "System",
   "theme.light": "Light",
@@ -23,7 +20,30 @@ const common = {
 };
 
 const measurements = {
-  "meta.shared.title": "openByte — Shared Result",
+  "result.download": "Download",
+  "result.upload": "Upload",
+  "result.loadedLatencyAdvisory":
+    "Latency rises under load, so calls and games may lag while the connection is busy.",
+  "metric.idleLatency": "Idle",
+  "metric.jitter": "Jitter",
+  "metric.loadedLatency": "Under load",
+  "metric.bufferbloat": "Bufferbloat",
+  "metric.helpSummary": "What do these numbers mean?",
+  "metric.idleLatencyDescription":
+    "Round-trip time while the connection is quiet. Lower is better.",
+  "metric.jitterDescription":
+    "Variation between latency measurements. High jitter can disrupt calls and games.",
+  "metric.loadedLatencyDescription":
+    "Round-trip time while downloading or uploading. Lower means the connection stays responsive under load.",
+  "metric.bufferbloatDescription":
+    "How much latency rises under load, graded from A+ to F. Lower grades mean more lag when the connection is busy.",
+  "network.publicIpAtTest": "Public IP addresses for this test",
+};
+
+const speedTest = {
+  "common.error": "Error",
+  "common.success": "Success",
+  "preferences.motion": "Motion",
 
   "server.connecting": "Connecting…",
   "server.ready": "Ready",
@@ -47,36 +67,12 @@ const measurements = {
   "test.cancel": "Cancel",
 
   "result.heading": "Test complete",
-  "result.download": "Download",
-  "result.upload": "Upload",
-  "result.sharedHeading": "Test result",
-  "result.server": "Server",
-  "result.tested": "Tested at",
-  "result.loading": "Loading result…",
-  "result.loadedLatencyAdvisory":
-    "Latency rises under load, so calls and games may lag while the connection is busy.",
-  "metric.idleLatency": "Idle",
-  "metric.jitter": "Jitter",
-  "metric.loadedLatency": "Under load",
-  "metric.bufferbloat": "Bufferbloat",
-  "metric.helpSummary": "What do these numbers mean?",
-  "metric.idleLatencyDescription":
-    "Round-trip time while the connection is quiet. Lower is better.",
-  "metric.jitterDescription":
-    "Variation between latency measurements. High jitter can disrupt calls and games.",
-  "metric.loadedLatencyDescription":
-    "Round-trip time while downloading or uploading. Lower means the connection stays responsive under load.",
-  "metric.bufferbloatDescription":
-    "How much latency rises under load, graded from A+ to F. Lower grades mean more lag when the connection is busy.",
-  "network.publicIpAtTest": "Public IP addresses for this test",
   "history.heading": "Recent tests",
   "history.justNow": "just now",
 
   "action.testAgain": "Test again",
   "action.share": "Share",
   "share.notice": "Anyone with the link can see your results and public IP addresses.",
-  "action.runOwnTest": "Run your own test",
-  "action.runSpeedTest": "Run a speed test",
   "share.preparing": "Creating link…",
   "share.copied": "Link copied",
   "share.unavailable": "Unable to create share link right now",
@@ -100,6 +96,17 @@ const measurements = {
     "Server overloaded. Please try again in a moment.",
   "download.noStreams": "Download test failed. Please try again.",
   "upload.noStreams": "Upload test failed. Please try again.",
+};
+
+const sharedResult = {
+  "meta.shared.title": "openByte — Shared Result",
+  "result.sharedHeading": "Test result",
+  "result.server": "Server",
+  "result.tested": "Tested at",
+  "result.loading": "Loading result…",
+  "action.runOwnTest": "Run your own test",
+  "action.runSpeedTest": "Run a speed test",
+
   "error.resultNotFound": "Result not found or has expired.",
   "error.resultServer": "Server error while loading result.",
   "error.resultUnavailable": "Unable to load result.",
@@ -150,5 +157,7 @@ const privacy = {
 export const en = Object.freeze({
   ...common,
   ...(import.meta.catalog === "privacy" ? {} : measurements),
-  ...(import.meta.catalog === "measurements" ? {} : privacy),
+  ...(!import.meta.catalog || import.meta.catalog === "speedtest" ? speedTest : {}),
+  ...(!import.meta.catalog || import.meta.catalog === "results" ? sharedResult : {}),
+  ...(!import.meta.catalog || import.meta.catalog === "privacy" ? privacy : {}),
 });

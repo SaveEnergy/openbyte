@@ -41,14 +41,13 @@ func main() {
 			MinifyWhitespace:  true,
 			MinifySyntax:      true,
 		}
-		if entry == "openbyte.js" {
-			options.External = []string{"./state.js"}
-		}
-		// Exclude the other page's translations at build time. Direct imports
-		// have no catalog selection and keep every key for development.
+		// Direct imports have no catalog selection and keep every key.
 		switch entry {
-		case "openbyte.js", "results.js":
-			options.Define = map[string]string{"import.meta.catalog": `"measurements"`}
+		case "openbyte.js":
+			options.External = []string{"./state.js"}
+			options.Define = map[string]string{"import.meta.catalog": `"speedtest"`}
+		case "results.js":
+			options.Define = map[string]string{"import.meta.catalog": `"results"`}
 		case "privacy.js":
 			options.Define = map[string]string{"import.meta.catalog": `"privacy"`}
 		}

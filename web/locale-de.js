@@ -2,13 +2,10 @@
 
 const common = {
   "common.skipToMain": "Zum Hauptinhalt springen",
-  "common.error": "Fehler",
-  "common.success": "Erfolgreich",
   "preferences.title": "Einstellungen",
   "preferences.language": "Sprache",
   "preferences.appearance": "Darstellung",
   "language.system": "System · {locale}",
-  "preferences.motion": "Bewegung",
   "theme.system": "System",
   "theme.light": "Hell",
   "theme.dark": "Dunkel",
@@ -23,7 +20,30 @@ const common = {
 };
 
 const measurements = {
-  "meta.shared.title": "openByte — Geteiltes Testergebnis",
+  "result.download": "Download",
+  "result.upload": "Upload",
+  "result.loadedLatencyAdvisory":
+    "Die Latenz steigt unter Last. Anrufe und Spiele können dann stocken.",
+  "metric.idleLatency": "Leerlauf",
+  "metric.jitter": "Jitter",
+  "metric.loadedLatency": "Unter Last",
+  "metric.bufferbloat": "Bufferbloat",
+  "metric.helpSummary": "Was bedeuten die Werte?",
+  "metric.idleLatencyDescription":
+    "Zeit zum Server und zurück, wenn die Verbindung frei ist. Niedriger ist besser.",
+  "metric.jitterDescription":
+    "Schwankung zwischen Latenzmessungen. Hoher Jitter stört Anrufe und Spiele.",
+  "metric.loadedLatencyDescription":
+    "Zeit zum Server und zurück, während die Verbindung ausgelastet ist. Je niedriger, desto reaktionsschneller bleibt sie.",
+  "metric.bufferbloatDescription":
+    "Anstieg der Latenz unter Last, bewertet von A+ bis F. Niedrige Noten bedeuten mehr Verzögerung.",
+  "network.publicIpAtTest": "Öffentliche IP-Adressen beim Test",
+};
+
+const speedTest = {
+  "common.error": "Fehler",
+  "common.success": "Erfolgreich",
+  "preferences.motion": "Bewegung",
 
   "server.connecting": "Verbindung wird hergestellt…",
   "server.ready": "Bereit",
@@ -47,36 +67,12 @@ const measurements = {
   "test.cancel": "Abbrechen",
 
   "result.heading": "Test abgeschlossen",
-  "result.download": "Download",
-  "result.upload": "Upload",
-  "result.sharedHeading": "Testergebnis",
-  "result.server": "Server",
-  "result.tested": "Getestet am",
-  "result.loading": "Ergebnis wird geladen…",
-  "result.loadedLatencyAdvisory":
-    "Die Latenz steigt unter Last. Anrufe und Spiele können dann stocken.",
-  "metric.idleLatency": "Leerlauf",
-  "metric.jitter": "Jitter",
-  "metric.loadedLatency": "Unter Last",
-  "metric.bufferbloat": "Bufferbloat",
-  "metric.helpSummary": "Was bedeuten die Werte?",
-  "metric.idleLatencyDescription":
-    "Zeit zum Server und zurück, wenn die Verbindung frei ist. Niedriger ist besser.",
-  "metric.jitterDescription":
-    "Schwankung zwischen Latenzmessungen. Hoher Jitter stört Anrufe und Spiele.",
-  "metric.loadedLatencyDescription":
-    "Zeit zum Server und zurück, während die Verbindung ausgelastet ist. Je niedriger, desto reaktionsschneller bleibt sie.",
-  "metric.bufferbloatDescription":
-    "Anstieg der Latenz unter Last, bewertet von A+ bis F. Niedrige Noten bedeuten mehr Verzögerung.",
-  "network.publicIpAtTest": "Öffentliche IP-Adressen beim Test",
   "history.heading": "Letzte Tests",
   "history.justNow": "gerade eben",
 
   "action.testAgain": "Nochmal testen",
   "action.share": "Teilen",
   "share.notice": "Alle mit dem Link sehen Ihre Ergebnisse und öffentlichen IP-Adressen.",
-  "action.runOwnTest": "Eigenen Speedtest starten",
-  "action.runSpeedTest": "Speedtest starten",
   "share.preparing": "Link wird erstellt…",
   "share.copied": "Link kopiert",
   "share.unavailable":
@@ -102,6 +98,17 @@ const measurements = {
     "Der Server ist überlastet. Bitte in Kürze erneut versuchen.",
   "download.noStreams": "Download-Test fehlgeschlagen. Bitte erneut versuchen.",
   "upload.noStreams": "Upload-Test fehlgeschlagen. Bitte erneut versuchen.",
+};
+
+const sharedResult = {
+  "meta.shared.title": "openByte — Geteiltes Testergebnis",
+  "result.sharedHeading": "Testergebnis",
+  "result.server": "Server",
+  "result.tested": "Getestet am",
+  "result.loading": "Ergebnis wird geladen…",
+  "action.runOwnTest": "Eigenen Speedtest starten",
+  "action.runSpeedTest": "Speedtest starten",
+
   "error.resultNotFound":
     "Ergebnis nicht gefunden oder nicht mehr verfügbar.",
   "error.resultServer": "Serverfehler beim Laden des Ergebnisses.",
@@ -154,5 +161,7 @@ const privacy = {
 export const de = Object.freeze({
   ...common,
   ...(import.meta.catalog === "privacy" ? {} : measurements),
-  ...(import.meta.catalog === "measurements" ? {} : privacy),
+  ...(!import.meta.catalog || import.meta.catalog === "speedtest" ? speedTest : {}),
+  ...(!import.meta.catalog || import.meta.catalog === "results" ? sharedResult : {}),
+  ...(!import.meta.catalog || import.meta.catalog === "privacy" ? privacy : {}),
 });

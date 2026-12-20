@@ -52,18 +52,31 @@ test.describe("English and German localization", () => {
       const htmlKeys = new Set();
       const missingBundleKeys = [];
       const unexpectedBundleKeys = [];
-      for (const path of ["/index.html", "/results.html", "/privacy.html"]) {
+      // Include dynamic keys that the HTML scan cannot see.
+      const pageKeys = {
+        "/index.html": ["test.startShort", "announcement.complete", ...semanticErrorKeys],
+        "/results.html": ["meta.shared.title", "error.resultServer", "error.resultTimeout"],
+        "/privacy.html": ["privacy.scope.body"],
+      };
+      for (const path of Object.keys(pageKeys)) {
         const html = await (await fetch(path)).text();
         const document = new DOMParser().parseFromString(html, "text/html");
         const src = document.querySelector("script[type=module]").getAttribute("src");
         const bundle = await (await fetch(src)).text();
-        const excluded = path === "/privacy.html" ? "test.startShort" : "privacy.scope.body";
-        if (bundle.includes(excluded)) unexpectedBundleKeys.push([path, excluded]);
+        // A call site can still mention a key missing from the catalog.
+        const hasTranslation = (key) => bundle.includes(`${JSON.stringify(key)}:`);
+        for (const [owner, keys] of Object.entries(pageKeys)) {
+          for (const key of keys) {
+            const present = hasTranslation(key);
+            if (owner === path && !present) missingBundleKeys.push([path, key]);
+            if (owner !== path && present) unexpectedBundleKeys.push([path, key]);
+          }
+        }
         for (const element of document.querySelectorAll("*")) {
           for (const attribute of element.attributes) {
             if (attribute.name.startsWith("data-i18n")) {
               htmlKeys.add(attribute.value);
-              if (!bundle.includes(attribute.value)) {
+              if (!hasTranslation(attribute.value)) {
                 missingBundleKeys.push([path, attribute.value]);
               }
             }
