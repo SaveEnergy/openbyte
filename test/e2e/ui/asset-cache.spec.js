@@ -24,6 +24,12 @@ test("results and privacy each load one independently cached script", async ({ p
       .filter((entry) => entry.name.endsWith(".js"))
       .map((entry) => entry.name));
     expect(scripts).toEqual([response.url()]);
+    if (file === "results.js") {
+      const resources = await page.evaluate(resourceTimings);
+      expect(resources.filter((entry) => entry.path.endsWith("/site.css"))).toHaveLength(1);
+      expect(resources.filter((entry) => entry.path === "/branding.css")).toHaveLength(1);
+      expect(resources.filter((entry) => entry.path === "/api/v1" + path)).toHaveLength(1);
+    }
   }
 });
 

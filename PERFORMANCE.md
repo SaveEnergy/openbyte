@@ -125,10 +125,12 @@ one per 100 ms. Worker progress uses the chunk or POST completion timestamp.
 Use the [page-load harness](test/perf/README.md#single-endpoint-and-experimental-modes)
 against the embedded binary to compare first and repeat visits.
 
-On `/results/{id}` the embedded server sends a fetch preload for the
-validated ID. Browsers can start the result request in parallel with CSS
-and JavaScript. The normal fetch consumes that response within the
-document. The results page keeps its font preloads after the script.
+On `/results/{id}` the embedded server advertises the result API URL,
+`site.css`, `branding.css` and the results module in `Link` headers.
+Browsers can request all four before parsing the font preloads. The
+versioned URLs match the HTML. The normal fetch consumes the uncached
+result response within the document. The results page keeps its font
+preloads after the script.
 Check both first contentful paint and result readiness. Background
 artwork may still be loading when the numbers appear.
 
@@ -188,7 +190,7 @@ from network and TLS costs.
 server after a browser caches the site assets. It measures the home page,
 `/branding.css` and the metadata ping together through the full router.
 `BenchmarkSharedResultPage` measures the warm `/results/{id}` HTML response
-through the full router, including rate limiting and the preload header.
+through the full router, including rate limiting and the preload headers.
 The browser fetches the result data separately.
 `BenchmarkVersionedAssets` measures eight versioned requests through the
 same router with warm server caches, covering scripts, CSS, fonts and theme art.

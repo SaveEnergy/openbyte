@@ -45,10 +45,11 @@ Measurement pings return only the client IP.
   can still fetch modules after a rollout with `no-store`. HTML, branding
   and admin routes stay fresh. Development overrides use unversioned paths
   and native CSS imports.
-- Embedded shared-result pages advertise the validated result's same-origin
-  API URL in a fetch preload. HTML stays independent of the result. The
-  browser fetch still uses the rate-limited, uncached API and renders the
-  measurements only after they arrive.
+- Embedded shared-result pages preload the validated result's same-origin
+  API URL, both stylesheets and the results module through
+  HTTP Link headers. HTML stays independent of the result. The browser
+  still uses the rate-limited, uncached API and renders the measurements
+  only after they arrive.
 - The unlinked theme editor uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
   copy of the page. Visitors never load the editor. Published designs take

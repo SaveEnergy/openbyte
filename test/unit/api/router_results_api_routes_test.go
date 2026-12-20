@@ -33,9 +33,6 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 	if got := rec.Header().Get(cacheControlKey); got != noStoreHeader {
 		t.Fatalf(routerCacheControlFmt, got, noStoreHeader)
 	}
-	if got, want := rec.Header().Get("Link"), "</api/v1"+resultsPagePath+">; rel=preload; as=fetch; crossorigin"; got != want {
-		t.Fatalf("shared result preload = %q, want %q", got, want)
-	}
 	contentType := rec.Header().Get(routerContentTypeKey)
 	if !strings.Contains(contentType, routerContentTypeHTML) {
 		t.Fatalf(routerContentTypeWantFmt, contentType, routerContentTypeHTML)
@@ -63,6 +60,23 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 	}
 	if strings.Contains(string(decompressed), "abc12345") {
 		t.Fatal("result ID leaked into the reusable HTML body")
+	}
+	links := rec.Header().Values("Link")
+	if len(links) != 4 || links[0] != "</api/v1"+resultsPagePath+">; rel=preload; as=fetch; crossorigin" ||
+		links[2] != "</branding.css>; rel=preload; as=style" {
+		t.Fatalf("unexpected shared result preloads: %q", links)
+	}
+	// Each hint must use the exact revision referenced by the document.
+	for _, hint := range []struct{ link, file, rel string }{
+		{links[1], "site.css", "preload; as=style"},
+		{links[3], "results.js", "modulepreload"},
+	} {
+		target, rel, ok := strings.Cut(hint.link, ">; rel=")
+		url := strings.TrimPrefix(target, "<")
+		if !ok || rel != hint.rel || !strings.HasPrefix(url, "/assets/") ||
+			!strings.HasSuffix(url, "/"+hint.file) || !bytes.Contains(decompressed, []byte(`"`+url+`"`)) {
+			t.Fatalf("preload does not match shared result HTML: %q", hint.link)
+		}
 	}
 
 	// A byte range addresses the original HTML even when the client accepts gzip.

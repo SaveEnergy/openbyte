@@ -85,8 +85,11 @@ func (r *Router) SetupRoutes() http.Handler {
 	})
 
 	if r.resultsHandler != nil {
-		// Every share uses the same HTML. Only the preload depends on the ID.
+		// Every share uses the same HTML. Only the data URL depends on the ID.
 		page, embedded := staticHandler.embedded[resultsHTML]
+		styleLink := "<" + embeddedRelease.url("site.css") + ">; rel=preload; as=style"
+		const brandingLink = "<" + brandingCSSPath + ">; rel=preload; as=style"
+		moduleLink := "<" + embeddedRelease.url("results.js") + ">; rel=modulepreload"
 		resultsPageHandler := func(w http.ResponseWriter, req *http.Request) {
 			id := req.PathValue("id")
 			if !validResultID(id) {
@@ -100,7 +103,10 @@ func (r *Router) SetupRoutes() http.Handler {
 			}
 			if req.Method == http.MethodGet && !hasRange(req.Header) {
 				h := w.Header()
-				h["Link"] = append(h["Link"], "<"+apiV1Prefix+"/results/"+id+">; rel=preload; as=fetch; crossorigin")
+				// Start the render-blocking CSS and entry module alongside the
+				// result fetch, before the HTML parser discovers the fonts.
+				resultLink := "<" + apiV1Prefix + "/results/" + id + ">; rel=preload; as=fetch; crossorigin"
+				h["Link"] = append(h["Link"], resultLink, styleLink, brandingLink, moduleLink)
 			}
 			page.serve(w, req, resultsHTML, valueNoStore)
 		}
