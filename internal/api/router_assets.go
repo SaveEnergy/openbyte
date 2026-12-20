@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
-	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -19,7 +18,25 @@ type assetRelease struct {
 	files    map[string][]byte
 }
 
-var embeddedRelease = buildAssetRelease(web.Assets, slices.Sorted(maps.Keys(embeddedStaticAssets)))
+var embeddedRelease = buildAssetRelease(web.Assets, embeddedAssetNames())
+
+func embeddedAssetNames() []string {
+	var names []string
+	err := fs.WalkDir(web.Assets, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() {
+			names = append(names, name)
+		}
+		return nil
+	})
+	if err != nil {
+		panic("read embedded web assets: " + err.Error())
+	}
+	slices.Sort(names)
+	return names
+}
 
 func versionedAsset(name string) bool {
 	switch path.Ext(name) {
@@ -42,18 +59,17 @@ func (release *assetRelease) validRevision(revision string) bool {
 }
 
 func buildAssetRelease(files fs.FS, names []string) assetRelease {
-	read := func(name string) []byte {
+	release := assetRelease{files: make(map[string][]byte, len(names))}
+	hash := sha256.New()
+	var imports []string
+	for _, name := range names {
+		// Keep one immutable copy to write directly on full responses.
 		data, err := fs.ReadFile(files, name)
 		if err != nil {
 			panic(err)
 		}
-		return data
-	}
-	hash := sha256.New()
-	var imports []string
-	for _, name := range names {
+		release.files[name] = data
 		if versionedAsset(name) {
-			data := read(name)
 			digest := sha256.Sum256(data)
 			hash.Write([]byte(name))
 			hash.Write([]byte{0})
@@ -63,7 +79,7 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 			}
 		}
 	}
-	release := assetRelease{revision: hex.EncodeToString(hash.Sum(nil)[:12]), files: make(map[string][]byte)}
+	release.revision = hex.EncodeToString(hash.Sum(nil)[:12])
 	var links []string
 	for _, name := range names {
 		if !versionedAsset(name) {
@@ -80,9 +96,9 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 	replace := strings.NewReplacer(links...)
 	for _, name := range names {
 		if name == "site.css" {
-			release.files[name] = []byte(strings.NewReplacer(imports...).Replace(string(read(name))))
+			release.files[name] = []byte(strings.NewReplacer(imports...).Replace(string(release.files[name])))
 		} else if path.Ext(name) == ".html" {
-			release.files[name] = []byte(replace.Replace(string(read(name))))
+			release.files[name] = []byte(replace.Replace(string(release.files[name])))
 		}
 	}
 	return release

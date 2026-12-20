@@ -11,7 +11,7 @@ import (
 // across the public text assets, including the modules loaded by the worker.
 func BenchmarkStaticColdGzip(b *testing.B) {
 	var requests []*http.Request
-	for name := range embeddedStaticAssets {
+	for name := range embeddedRelease.files {
 		if !strings.HasSuffix(name, ".js") && !strings.HasSuffix(name, ".css") && !strings.HasSuffix(name, ".html") {
 			continue
 		}

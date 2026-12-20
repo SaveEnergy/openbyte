@@ -22,8 +22,18 @@ The fastest completed probe bounds the idle latency used for sizing.
 The estimate can raise the sizing rate up to eight times the best observed
 ramp rate. The worker divides that rate across streams, budgeting a sixth
 of a window per body up to 500 ms. Sizes round up in 1 KiB steps below
-64 KiB and 64 KiB steps above it. Ramps and short tests cap each body at
-1 MiB. Normal measurement caps it at 64 MiB.
+64 KiB and 64 KiB steps above it.
+
+On fast HTTP/1.1 links a fixed 1 MiB ramp can require hundreds of POSTs
+per second. During ramps and measurements shorter than three seconds,
+bodies above 1 MiB must fit in a quarter of the usual time budget at the
+observed rate, including response wait. The first stream uses the last
+acknowledged POST. Parallel streams divide the best completed ramp rate
+by the new stream count. This permits up to 8 MiB on fast HTTP/1.1 links.
+HTTP/2 and unknown protocols keep the 1 MiB ceiling because larger requests
+can distort adaptive stream selection. Normal measurement caps each body at
+64 MiB. If a proxy rejects a larger body with HTTP 413, the worker falls
+back to 1 MiB for that run.
 
 Stream selection and reported Mbps still include the response wait.
 The result counts only the portion of completed requests overlapping
@@ -49,6 +59,12 @@ Keep imports in cascade order and in the same directory so relative font
 URLs resolve in both the embedded and `WEB_ROOT` builds. The HTML entry
 points, branding and ping are still fetched on each visit.
 
+The server retains one immutable copy of the public assets (about 1 MiB
+in the current build). Each embedded text file gets a lazy gzip cache.
+Ordinary full responses write the selected bytes directly. Conditional
+and range requests still use `http.ServeContent`, as do development files
+that can change while the server is running.
+
 The home page preloads the metadata ping and the modules needed for startup.
 For Nebelwald and Feldberg, the embedded page response also advertises
 the current background image in a `Link` header.
@@ -67,6 +83,9 @@ ping responses, complete upload-handler lifecycle, and SQLite result save/get.
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
 text assets. The pool reuses each gzip writer and its 32 KiB copy buffer.
 Only requests for the same file wait for its compression to finish.
+`BenchmarkEmbeddedAsset` measures warm embedded responses using a reusable
+request and response buffer. It isolates handler time and allocations
+from network and TLS costs.
 `BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed
 database, including the wait for the last share ID. A standalone insert
 benchmark cannot show contention between writers.

@@ -69,6 +69,8 @@ MODE=page-load RUNS=5 LATENCY_MS=100 DOWNLOAD_KBPS=4000 scripts/perf/browser_thr
 To measure upload startup, run the production upload module in a throttled
 Chromium page. Each run reports the first positive progress callback, bytes
 acknowledged, ramp time, selected streams, total time and measured Mbps.
+`rampPosts` and `totalPosts` count upload requests in Chromium resource
+timings. Use `UPLOAD_KBPS=0` for an unthrottled run without emulated latency.
 This isolates the upload logic from worker startup and UI rendering.
 The default is one stream. Increase `MAX_STREAMS` to exercise adaptive
 selection under the same bandwidth and latency limits.
@@ -76,6 +78,11 @@ selection under the same bandwidth and latency limits.
 ```bash
 MODE=upload-start UPLOAD_KBPS=128 LATENCY_MS=20 RUNS=3 scripts/perf/browser_throughput.mjs
 MODE=upload-start UPLOAD_KBPS=1000000 LATENCY_MS=100 MAX_STREAMS=6 RUNS=3 scripts/perf/browser_throughput.mjs
+MODE=upload-start UPLOAD_KBPS=0 MAX_STREAMS=6 RUNS=4 scripts/perf/browser_throughput.mjs
+
+# Test the one-second window on a link where POST response time matters.
+URL='http://127.0.0.1:8080/?measureDuration=1' MODE=upload-start \
+  UPLOAD_KBPS=1000000 LATENCY_MS=10 MAX_STREAMS=1 RUNS=4 scripts/perf/browser_throughput.mjs
 ```
 
 ```bash

@@ -8,11 +8,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/saveenergy/openbyte/web"
 )
 
 func TestAcceptsGzip(t *testing.T) {
@@ -172,8 +175,39 @@ func TestStaticAssetHandlerSkipsFontGzip(t *testing.T) {
 	}
 }
 
-func TestGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
-	h := newStaticAllowlistHandler(nil).(*staticAssetHandler)
+func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
+	// The filesystem handler uses ServeContent even for full responses.
+	// Compare files whose bytes are identical in both modes.
+	embedded := newStaticAllowlistHandler(nil)
+	files := newStaticAllowlistHandler(http.FS(web.Assets))
+	for _, path := range []string{"/openbyte.js", "/fonts/dm-sans-latin.woff2"} {
+		for _, tc := range []struct{ method, encoding, header, value string }{
+			{"GET", "gzip, br", "", ""},
+			{"HEAD", "gzip", "", ""},
+			{"GET", "gzip;q=0, *;q=1", "", ""},
+			{"GET", "gzip", "If-None-Match", "*"},
+			{"GET", "gzip", "If-Match", `"absent"`},
+			{"GET", "gzip", "Range", "bytes=10-20"},
+			{"GET", "gzip", "Range", "bytes=9999999-"},
+		} {
+			req := httptest.NewRequest(tc.method, path, nil)
+			req.Header.Set("Accept-Encoding", tc.encoding)
+			if tc.header != "" {
+				req.Header.Set(tc.header, tc.value)
+			}
+			got, want := httptest.NewRecorder(), httptest.NewRecorder()
+			embedded.ServeHTTP(got, req)
+			files.ServeHTTP(want, req)
+			if got.Code != want.Code || !reflect.DeepEqual(got.Header(), want.Header()) || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) {
+				t.Errorf("%s %+v got %d %v (%d bytes), want %d %v (%d bytes)", path, tc,
+					got.Code, got.Header(), got.Body.Len(), want.Code, want.Header(), want.Body.Len())
+			}
+		}
+	}
+}
+
+func TestWebRootGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
+	h := newStaticAllowlistHandler(http.FS(web.Assets)).(*staticAssetHandler)
 	ready := serveStaticRequest(h, http.MethodGet, "/base.css", "gzip", "")
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)

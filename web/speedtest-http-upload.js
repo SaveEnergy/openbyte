@@ -24,6 +24,7 @@ import {
 // browsers compose large POST bodies without allocating a full-size JS array.
 const RANDOM_SOURCE_BYTES = 4 * HTTP_CHUNK_BYTES;
 const PROBE_BYTES = 4 * 1024;
+const HTTP1_RAMP_MAX_BYTES = 8 * HTTP_CHUNK_BYTES;
 
 function sendUploadRequest(blob, duration, signal) {
   return fetchWithTimeout(
@@ -63,16 +64,21 @@ export function createUploadPayloadBuilder() {
   };
 }
 
-function payloadForRate(bytesPerMs, duration, isRamp) {
+function payloadForRate(probe, bytesPerMs, observedBytesPerMs, duration, isRamp) {
   // Budget a sixth of the window per body to leave room for warm-up.
   const targetMs = Math.min(
     (duration * 1000) / 6,
     TEST_CONFIG.UPLOAD_TARGET_REQUEST_MS,
   );
-  const maxBytes =
-    isRamp || duration < TEST_CONFIG.ADAPTIVE_FAST_MEASURE_SECONDS
-      ? HTTP_CHUNK_BYTES
-      : TEST_CONFIG.UPLOAD_MAX_PAYLOAD_BYTES;
+  let maxBytes = probe.maxBytes;
+  if (isRamp || duration < TEST_CONFIG.ADAPTIVE_FAST_MEASURE_SECONDS) {
+    // Let fast streams batch more than 1 MiB only when the acknowledged
+    // rate, including response time, can carry it in a quarter of the
+    // usual time budget. Keep enough samples for adaptive stream selection.
+    // A stale idle RTT estimate alone must never raise this ceiling.
+    const budget = observedBytesPerMs * (targetMs / 4);
+    maxBytes = Math.min(maxBytes, probe.rampMaxBytes, Math.max(HTTP_CHUNK_BYTES, budget));
+  }
   const bytes = Math.min(maxBytes, bytesPerMs * targetMs);
   // A 64 KiB minimum takes more than four seconds on a 128 kbit/s uplink.
   const unit = bytes < 64 * 1024 ? 1024 : 64 * 1024;
@@ -87,7 +93,7 @@ function resolveUploadPayloadSize({ bestMbps, streams, duration, isRamp, probe }
   const observed = bestMbps * 125; // Mbps to bytes/ms
   const estimate = probe.transferMs > 0 ? probe.bytes / probe.transferMs : 0;
   const rate = Math.max(observed, Math.min(estimate, observed * 8));
-  return payloadForRate(rate / streams, duration, isRamp);
+  return payloadForRate(probe, rate / streams, observed / streams, duration, isRamp);
 }
 
 function recordProbe(probe, bytes, elapsedMs, duration) {
@@ -96,7 +102,8 @@ function recordProbe(probe, bytes, elapsedMs, duration) {
   const transferMs = Math.max(1, elapsedMs - probe.idleLatencyMs);
   probe.bytes += bytes;
   probe.transferMs += transferMs;
-  const size = payloadForRate(bytes / transferMs, duration, true);
+  const observed = bytes / Math.max(1, elapsedMs);
+  const size = payloadForRate(probe, bytes / transferMs, observed, duration, true);
   // Timer noise dominates tiny requests. Grow from 4 KiB through at
   // most 64 KiB before attempting a full 1 MiB ramp request.
   return Math.min(size, bytes * 16);
@@ -120,6 +127,7 @@ async function readUploadResponseBytes(res, fallbackBytes) {
 async function runSingleUploadStream(index, options) {
   const {
     probe,
+    probing,
     endTimeRef,
     duration,
     signal,
@@ -149,7 +157,7 @@ async function runSingleUploadStream(index, options) {
           onProgress,
           measureContext,
         );
-        if (probe && uploadedBytes > 0) {
+        if (probing && uploadedBytes > 0) {
           const next = recordProbe(
             probe, uploadedBytes, requestEnd - requestStart, duration,
           );
@@ -162,6 +170,13 @@ async function runSingleUploadStream(index, options) {
       }
 
       await res.text().catch(() => {});
+      if (res.status === 413 && blob.size > HTTP_CHUNK_BYTES) {
+        // A proxy can accept the initial probe but reject larger batches.
+        // Retry at the original size and keep that limit across windows.
+        probe.maxBytes = HTTP_CHUNK_BYTES;
+        blob = blob.slice(0, HTTP_CHUNK_BYTES);
+        continue;
+      }
       if (res.status === 503 || res.status === 429) {
         metricsState.sawOverload = true;
         await sleep(retryAfterMs(res, 500));
@@ -213,7 +228,8 @@ async function runUploadWindow(options) {
   const streamContext = {
     blob,
     buildPayload: options.buildPayload,
-    probe: probing ? options.probe : null,
+    probe: options.probe,
+    probing,
     endTimeRef,
     duration,
     signal,
@@ -259,6 +275,12 @@ export async function runUploadTest(onProgress, signal, options = {}) {
   const buildPayload = createUploadPayloadBuilder();
   const probe = {
     idleLatencyMs: options.config?.idleLatencyMs ?? 0,
+    maxBytes: TEST_CONFIG.UPLOAD_MAX_PAYLOAD_BYTES,
+    // Larger probes can change stream selection on multiplexed links.
+    // Keep the original cap unless the browser confirmed HTTP/1.1.
+    rampMaxBytes: options.config?.nextHopProtocol === "http/1.1"
+      ? HTTP1_RAMP_MAX_BYTES
+      : HTTP_CHUNK_BYTES,
     bytes: 0,
     transferMs: 0,
   };

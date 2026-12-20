@@ -140,16 +140,18 @@ async function compareVisits(browser) {
 // Run the production upload module in the throttled page target. Chromium
 // applies this CDP bandwidth limit to the page, not a separate worker target.
 async function measureUploadStart(page) {
-  const uploadKbps = positiveInt(process.env.UPLOAD_KBPS, 1000);
-  const latency = positiveInt(process.env.LATENCY_MS, 20);
+  const uploadKbps = process.env.UPLOAD_KBPS === "0" ? 0 : positiveInt(process.env.UPLOAD_KBPS, 1000);
+  const latency = uploadKbps ? positiveInt(process.env.LATENCY_MS, 20) : 0;
   const url = new URL(baseURL);
   url.searchParams.set("maxStreams", positiveInt(process.env.MAX_STREAMS, 1));
   await page.goto(url.href);
-  const session = await page.context().newCDPSession(page);
-  await session.send("Network.enable");
-  await session.send("Network.emulateNetworkConditions", {
-    offline: false, latency, downloadThroughput: 2_000_000, uploadThroughput: uploadKbps * 125,
-  });
+  if (uploadKbps) {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Network.enable");
+    await session.send("Network.emulateNetworkConditions", {
+      offline: false, latency, downloadThroughput: 2_000_000, uploadThroughput: uploadKbps * 125,
+    });
+  }
   for (let run = 1; run <= runs; run++) {
     const sample = await page.evaluate(async (idleLatencyMs) => {
       const base = document.scripts[0].src;
@@ -159,6 +161,10 @@ async function measureUploadStart(page) {
         ...resolveAdaptiveConfig(), idleLatencyMs,
         nextHopProtocol: performance.getEntriesByType("navigation")[0].nextHopProtocol,
       };
+      // Count completed POSTs without intercepting fetch on the timed path.
+      // A fast ramp can fill Chromium's default resource buffer in one second.
+      performance.clearResourceTimings();
+      performance.setResourceTimingBufferSize(20000);
       let firstProgressMs, firstBytes, rampMs, streams;
       const start = performance.now();
       const uploadMbps = await runUploadTest((bytes) => {
@@ -176,7 +182,10 @@ async function measureUploadStart(page) {
       if (!firstBytes || !Number.isFinite(uploadMbps) || uploadMbps <= 0) {
         throw new Error("No usable upload measurement");
       }
-      return { firstProgressMs, firstBytes, rampMs, streams, totalMs: performance.now() - start, uploadMbps };
+      const totalMs = performance.now() - start;
+      const posts = performance.getEntriesByName(location.origin + "/api/v1/upload", "resource");
+      const rampPosts = posts.filter((entry) => entry.startTime < start + rampMs).length;
+      return { firstProgressMs, firstBytes, rampMs, streams, totalMs, uploadMbps, rampPosts, totalPosts: posts.length };
     }, latency);
     console.log(JSON.stringify({ mode, run, uploadKbps, latency, ...sample }));
   }

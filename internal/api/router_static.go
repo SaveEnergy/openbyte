@@ -4,15 +4,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
-	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/saveenergy/openbyte/web"
 )
 
 type staticGzipAsset struct {
@@ -22,39 +20,36 @@ type staticGzipAsset struct {
 	data    []byte
 }
 
+type embeddedAsset struct {
+	data        []byte
+	contentType string
+	compressed  func() ([]byte, error)
+}
+
 type staticAssetHandler struct {
+	embedded map[string]embeddedAsset
+
+	// Only development files can change under a running server.
 	webFS     http.FileSystem
-	release   *assetRelease
 	gzipMu    sync.Mutex
 	gzipCache map[string]*staticGzipAsset
 }
 
 func newStaticAllowlistHandler(webFS http.FileSystem) http.Handler {
-	h := &staticAssetHandler{webFS: webFS, gzipCache: make(map[string]*staticGzipAsset)}
-	if webFS == nil {
-		h.webFS = http.FS(web.Assets)
-		h.release = &embeddedRelease
+	if webFS != nil {
+		return &staticAssetHandler{webFS: webFS, gzipCache: make(map[string]*staticGzipAsset)}
 	}
-	return h
-}
-
-var embeddedStaticAssets = loadEmbeddedStaticAssets()
-
-func loadEmbeddedStaticAssets() map[string]bool {
-	assets := make(map[string]bool)
-	err := fs.WalkDir(web.Assets, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	assets := make(map[string]embeddedAsset, len(embeddedRelease.files))
+	for name, data := range embeddedRelease.files {
+		asset := embeddedAsset{data: data, contentType: mime.TypeByExtension(path.Ext(name))}
+		if compressibleAsset(name) {
+			asset.compressed = sync.OnceValues(func() ([]byte, error) {
+				return gzipContent(bytes.NewReader(data))
+			})
 		}
-		if !entry.IsDir() {
-			assets[name] = true
-		}
-		return nil
-	})
-	if err != nil {
-		panic("read embedded web assets: " + err.Error())
+		assets[name] = asset
 	}
-	return assets
+	return &staticAssetHandler{embedded: assets}
 }
 
 func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -65,13 +60,13 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := path.Clean(strings.TrimPrefix(r.URL.Path, "/"))
 	if rest, ok := strings.CutPrefix(name, "assets/"); ok {
 		revision, file, found := strings.Cut(rest, "/")
-		if h.release == nil || !found || !versionedAsset(file) || !isAllowedStaticAsset(file) {
+		if h.embedded == nil || !found || !versionedAsset(file) || !isAllowedStaticAsset(file) {
 			http.NotFound(w, r)
 			return
 		}
-		if revision == h.release.revision {
+		if revision == embeddedRelease.revision {
 			w.Header().Set(headerCacheControl, "public, max-age=31536000, immutable")
-		} else if h.release.validRevision(revision) {
+		} else if embeddedRelease.validRevision(revision) {
 			// A tab opened before a rollout may still need a worker or a
 			// dynamic import. Never cache new bytes under the old revision.
 			w.Header().Set(headerCacheControl, valueNoStore)
@@ -91,11 +86,12 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if h.release != nil {
-		if data, ok := h.release.files[name]; ok {
-			h.serveFile(w, r, name, bytes.NewReader(data), int64(len(data)), time.Time{})
-			return
+	if h.embedded != nil {
+		if strings.HasPrefix(name, "themes/") {
+			w.Header().Set(headerCacheControl, "public, max-age=86400")
 		}
+		h.embedded[name].serve(w, r, name)
+		return
 	}
 	f, err := h.webFS.Open(name)
 	if err != nil {
@@ -108,40 +104,55 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-
-	// Theme artwork is bundled with the binary. Let repeat visits reuse it,
-	// while WEB_ROOT edits remain visible on refresh.
-	if strings.HasPrefix(name, "themes/") && stat.ModTime().IsZero() {
-		w.Header().Set(headerCacheControl, "public, max-age=86400")
-	}
-	h.serveFile(w, r, name, f, stat.Size(), stat.ModTime())
-}
-
-func (h *staticAssetHandler) serveFile(w http.ResponseWriter, r *http.Request, name string, f io.ReadSeeker, size int64, modTime time.Time) {
-	gzipCandidate := !strings.HasPrefix(name, "fonts/") && !strings.HasSuffix(name, ".webp")
-	if gzipCandidate {
-		w.Header().Add("Vary", "Accept-Encoding")
-	}
-	acceptEncoding := strings.Join(r.Header.Values("Accept-Encoding"), ",")
-	if gzipCandidate && r.Header.Get("Range") == "" && acceptsGzip(acceptEncoding) {
-		compressed, compressErr := h.gzipAsset(f, name, size, modTime)
-		if compressErr == nil {
-			http.ServeContent(
-				&staticGzipResponseWriter{ResponseWriter: w},
-				r,
-				name,
-				modTime,
-				bytes.NewReader(compressed),
-			)
+	if compressibleAsset(name) && wantsGzip(w, r) {
+		data, err := h.gzipAsset(f, name, stat.Size(), stat.ModTime())
+		if err == nil {
+			http.ServeContent(&staticGzipResponseWriter{w}, r, name, stat.ModTime(), bytes.NewReader(data))
 			return
 		}
-		if _, seekErr := f.Seek(0, io.SeekStart); seekErr != nil {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
 	}
+	http.ServeContent(w, r, name, stat.ModTime(), f)
+}
 
-	http.ServeContent(w, r, name, modTime, f)
+func compressibleAsset(name string) bool {
+	return !strings.HasPrefix(name, "fonts/") && !strings.HasSuffix(name, ".webp")
+}
+
+func wantsGzip(w http.ResponseWriter, r *http.Request) bool {
+	w.Header().Add("Vary", "Accept-Encoding")
+	return r.Header.Get("Range") == "" && acceptsGzip(strings.Join(r.Header.Values("Accept-Encoding"), ","))
+}
+
+func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name string) {
+	data := asset.data
+	if asset.compressed != nil && wantsGzip(w, r) {
+		if compressed, err := asset.compressed(); err == nil {
+			data = compressed
+			w = &staticGzipResponseWriter{w}
+		}
+	}
+	// Keep net/http's precondition, range and content sniffing semantics.
+	// Ordinary full responses can skip ServeContent's temporary copy buffer.
+	if asset.contentType == "" || hasRangeOrCondition(r.Header) {
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+		return
+	}
+	w.Header().Set(headerContentType, asset.contentType)
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(data)
+	}
+}
+
+func hasRangeOrCondition(h http.Header) bool {
+	return h.Get("Range") != "" || h.Get("If-Match") != "" || h.Get("If-None-Match") != "" ||
+		h.Get("If-Modified-Since") != "" || h.Get("If-Unmodified-Since") != ""
 }
 
 type staticGzipResponseWriter struct {
@@ -180,9 +191,8 @@ func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, mod
 	return compressed, nil
 }
 
-// Embedded files lack WriteTo. Keep the copy buffer with the compressor
-// instead of allocating 32 KiB on every cache miss. Cached output stays
-// independent of both buffers.
+// Keep a copy buffer with the compressor for readers without WriteTo.
+// Cached output stays independent of both buffers.
 type gzipCompressor struct {
 	writer  *gzip.Writer
 	scratch [32 * 1024]byte
@@ -223,13 +233,13 @@ func encodingQuality(header, wanted string) (float64, bool) {
 	var quality float64
 	found := false
 	for part := range strings.SplitSeq(header, ",") {
-		fields := strings.Split(part, ";")
-		if !strings.EqualFold(strings.TrimSpace(fields[0]), wanted) {
+		encoding, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(encoding), wanted) {
 			continue
 		}
 		quality = 1
 		found = true
-		for _, param := range fields[1:] {
+		for param := range strings.SplitSeq(params, ";") {
 			key, value, ok := strings.Cut(param, "=")
 			if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") {
 				continue
@@ -246,7 +256,8 @@ func encodingQuality(header, wanted string) (float64, bool) {
 }
 
 func isAllowedStaticAsset(name string) bool {
-	return embeddedStaticAssets[name]
+	_, ok := embeddedRelease.files[name]
+	return ok
 }
 
 // Extension-less aliases for embedded HTML pages ("/privacy" -> privacy.html).

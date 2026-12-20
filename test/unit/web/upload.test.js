@@ -4,7 +4,10 @@ import { resolveAdaptiveConfig } from "../../../web/speedtest-adaptive.js";
 
 // A single serialized link with a fixed response delay. Advance the
 // clock by the size of the real Blob, including any overshoot past a window.
-async function simulateUpload(rampMbps, measureMbps, rttMs = 20, idleLatencyMs = rttMs) {
+async function simulateUpload(
+  rampMbps, measureMbps, rttMs = 20, idleLatencyMs = rttMs,
+  { limit = Infinity, protocol = "http/1.1", measureDuration } = {},
+) {
   let now = 1;
   let measuring = false;
   let firstProgressMs;
@@ -14,6 +17,10 @@ async function simulateUpload(rampMbps, measureMbps, rttMs = 20, idleLatencyMs =
   const post = spyOn(globalThis, "fetch").mockImplementation(async (_, { body }) => {
     const rate = measuring ? measureMbps : rampMbps;
     (measuring ? sizes : rampSizes).push(body.size);
+    if (body.size > limit) {
+      now += rttMs;
+      return new Response(null, { status: 413 });
+    }
     now += rttMs + body.size * 8 / rate / 1000;
     return Response.json({ bytes: body.size });
   });
@@ -22,7 +29,11 @@ async function simulateUpload(rampMbps, measureMbps, rttMs = 20, idleLatencyMs =
       if (bytes > 0) firstProgressMs ??= now - 1;
     };
     const mbps = await runUploadTest(progress, new AbortController().signal, {
-      config: { ...resolveAdaptiveConfig(), nextHopProtocol: "h2", maxStreams: 1, idleLatencyMs },
+      config: {
+        ...resolveAdaptiveConfig(), nextHopProtocol: protocol,
+        maxStreams: 1, idleLatencyMs,
+        ...(measureDuration && { measureDuration, measureDurationOverridden: true }),
+      },
       onMeasureStart: () => { measuring = true; },
     });
     return { mbps, sizes, rampSizes, firstProgressMs };
@@ -76,11 +87,39 @@ test("a slow ramp sizes the payload but never supplies the reported upload rate"
   }
 });
 
-test("fast uploads still use large reusable requests within the payload cap", async () => {
-  const { mbps, sizes } = await simulateUpload(25000, 25000);
-  expect(mbps).toBeGreaterThan(0);
+test("fast HTTP/1.1 uploads grow beyond the probe without a POST per MiB", async () => {
+  const { mbps, sizes, rampSizes } = await simulateUpload(25000, 25000, 1);
+  const mib = 1024 * 1024;
+  expect(rampSizes.slice(0, 3)).toEqual([4096, 65536, mib]);
+  expect(Math.max(...rampSizes)).toBe(8 * mib);
+  expect(rampSizes.length).toBeLessThan(300);
+  expect(mbps).toBeGreaterThan(23000);
+  expect(mbps).toBeLessThanOrEqual(25000);
   expect(sizes[0]).toBeGreaterThan(8 * 1024 * 1024);
   expect(Math.max(...sizes)).toBeLessThanOrEqual(64 * 1024 * 1024);
+});
+
+test("HTTP/2 keeps small ramp probes before large measurement bodies", async () => {
+  const { rampSizes, sizes } = await simulateUpload(25000, 25000, 20, 20, { protocol: "h2" });
+  expect(Math.max(...rampSizes)).toBe(1024 * 1024);
+  expect(sizes[0]).toBeGreaterThan(8 * 1024 * 1024);
+});
+
+test("a short HTTP/1.1 measurement spends less time waiting for acknowledgements", async () => {
+  const { sizes, mbps } = await simulateUpload(1000, 1000, 10, 10, { measureDuration: 1 });
+  expect(sizes[0]).toBeGreaterThan(1024 * 1024);
+  expect(sizes[0]).toBeLessThanOrEqual(8 * 1024 * 1024);
+  // The result must still include the 10 ms response wait for each POST.
+  const bodyMs = sizes[0] * 8 / 1e6;
+  expect(mbps).toBeCloseTo(1000 * bodyMs / (bodyMs + 10), 5);
+});
+
+test("a proxy rejecting larger batches caps the rest of that run", async () => {
+  const mib = 1024 * 1024;
+  const { rampSizes, sizes, mbps } = await simulateUpload(1000, 1000, 5, 5, { limit: mib });
+  expect(rampSizes.filter((n) => n > mib)).toHaveLength(1);
+  expect(Math.max(...sizes)).toBe(mib);
+  expect(mbps).toBeCloseTo(mib * 8 / (5 + mib * 8 / 1e6) / 1000, 5);
 });
 
 test("one upload test reuses a bounded random source for exact-size bodies", async () => {

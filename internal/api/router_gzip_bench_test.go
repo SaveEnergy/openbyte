@@ -32,3 +32,31 @@ func BenchmarkStaticCachedGzipSmallAsset(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkEmbeddedAsset measures the warm production path. Reuse the
+// request and response buffer so the harness doesn't allocate the payload.
+func BenchmarkEmbeddedAsset(b *testing.B) {
+	h := staticCacheMiddleware(newStaticAllowlistHandler(nil))
+	prefix := "/assets/" + embeddedRelease.revision + "/"
+	for _, asset := range []struct{ name, path string }{
+		{"home", "/"},
+		{"site.css", prefix + "site.css"},
+		{"openbyte.js", prefix + "openbyte.js"},
+		{"dm-sans-latin.woff2", prefix + "fonts/dm-sans-latin.woff2"},
+		{"nebelwald.webp", "/themes/nebelwald.webp?dusk"},
+	} {
+		b.Run(asset.name, func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, asset.path, nil)
+			req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
+			var w benchJSONWriter
+			h.ServeHTTP(&w, req)
+			b.SetBytes(int64(w.buf.Len()))
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				h.ServeHTTP(&w, req)
+			}
+		})
+	}
+}
