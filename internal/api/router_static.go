@@ -88,7 +88,7 @@ func newCachedContent(data []byte, compressible bool) cachedContent {
 	c := cachedContent{identity: newAssetBody(data)}
 	if compressible {
 		c.compressed = sync.OnceValues(func() (assetBody, error) {
-			z, err := gzipContent(bytes.NewReader(data))
+			z, err := gzipBytes(data)
 			body := newAssetBody(z)
 			body.gzipped = true
 			body.varyEncoding = true
@@ -324,7 +324,7 @@ func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, mod
 		return cached.data, nil
 	}
 
-	compressed, err := gzipContent(f)
+	compressed, err := gzipFile(f)
 	if err != nil {
 		return nil, err
 	}
@@ -332,33 +332,62 @@ func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, mod
 	return compressed, nil
 }
 
-// Keep a copy buffer with the compressor for readers without WriteTo.
-// Cached output stays independent of both buffers.
+const gzipBufferSize = 32 * 1024
+
 type gzipCompressor struct {
 	writer  *gzip.Writer
-	scratch [32 * 1024]byte
+	out     bytes.Buffer
+	scratch []byte // Only WEB_ROOT needs an input buffer.
 }
 
 var gzipWriters = sync.Pool{New: func() any {
 	return &gzipCompressor{writer: gzip.NewWriter(io.Discard)}
 }}
 
-func gzipContent(f io.Reader) ([]byte, error) {
-	var buf bytes.Buffer
-	compressor := gzipWriters.Get().(*gzipCompressor)
-	gz := compressor.writer
-	gz.Reset(&buf)
-	_, copyErr := io.CopyBuffer(gz, f, compressor.scratch[:])
-	closeErr := gz.Close()
-	gz.Reset(io.Discard)
-	gzipWriters.Put(compressor)
-	if copyErr != nil {
-		return nil, copyErr
+func startGzip() *gzipCompressor {
+	c := gzipWriters.Get().(*gzipCompressor)
+	c.writer.Reset(&c.out)
+	return c
+}
+
+func gzipBytes(data []byte) ([]byte, error) {
+	c := startGzip()
+	_, err := c.writer.Write(data)
+	return c.finish(err)
+}
+
+func gzipFile(f io.Reader) ([]byte, error) {
+	c := startGzip()
+	if c.scratch == nil {
+		c.scratch = make([]byte, gzipBufferSize)
 	}
-	if closeErr != nil {
-		return nil, closeErr
+	// Hide os.File.WriteTo so its fallback can't bypass the pooled buffer.
+	_, err := io.CopyBuffer(c.writer, struct{ io.Reader }{f}, c.scratch)
+	return c.finish(err)
+}
+
+func (c *gzipCompressor) finish(err error) ([]byte, error) {
+	if closeErr := c.writer.Close(); err == nil {
+		err = closeErr
 	}
-	return buf.Bytes(), nil
+
+	// The cache owns the result. Hand off large buffers whole to keep
+	// them out of the pool and avoid copying a large file a second time.
+	var data []byte
+	if c.out.Cap() > gzipBufferSize {
+		data = c.out.Bytes()
+		c.out = bytes.Buffer{}
+	} else {
+		if err == nil {
+			data = bytes.Clone(c.out.Bytes())
+		}
+		c.out.Reset()
+	}
+	gzipWriters.Put(c)
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 func acceptsGzip(header string) bool {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/iotest"
 	"time"
 
 	"github.com/saveenergy/openbyte/web"
@@ -288,6 +290,39 @@ func TestWebRootGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("a cached stylesheet waited for an unrelated script")
+	}
+}
+
+func TestGzipCacheOwnsCompressedBytes(t *testing.T) {
+	// Keep older responses alive across cache replacements, including
+	// a file whose compressed form is too large for the pooled buffer.
+	large := make([]byte, 96<<10)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(large)
+	inputs := [][]byte{[]byte("first"), large, []byte("last")}
+	h := newStaticAllowlistHandler(http.Dir(t.TempDir()))
+	var files, embedded [][]byte
+	for i, data := range inputs {
+		version := time.Unix(int64(i), 0)
+		body, err := newCachedContent(data, true).compressed()
+		if err != nil {
+			t.Fatal(err)
+		}
+		embedded = append(embedded, body.data)
+
+		broken := io.MultiReader(bytes.NewReader(data), iotest.ErrReader(io.ErrUnexpectedEOF))
+		if got, err := h.gzipAsset(broken, "openbyte.js", int64(len(data)), version); err != io.ErrUnexpectedEOF || got != nil {
+			t.Fatalf("partial file produced %d bytes, err = %v", len(got), err)
+		}
+		got, err := h.gzipAsset(bytes.NewReader(data), "openbyte.js", int64(len(data)), version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, got)
+	}
+	for i, want := range inputs {
+		if !bytes.Equal(gunzipBody(t, files[i]), want) || !bytes.Equal(gunzipBody(t, embedded[i]), want) {
+			t.Fatalf("compressed response %d changed after reuse", i)
+		}
 	}
 }
 

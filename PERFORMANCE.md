@@ -156,8 +156,12 @@ direct IPv4 with a trusted proxy chain. The access log can reuse the address
 that the same resolver picked for the limit check.
 
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
-text assets. The pool reuses each gzip writer and its 32 KiB copy buffer.
-Only requests for the same file wait for its compression to finish.
+text assets. Embedded assets go directly to the gzip writer. Each pooled
+writer reuses up to 32 KiB of output capacity and hands larger buffers to
+the cache. Only `WEB_ROOT` files need a separate 32 KiB input buffer.
+`BenchmarkWebRootColdGzip` measures recompression of a changed script
+from an open file. Only requests for the same file wait for its compression
+to finish.
 `BenchmarkEmbeddedAsset` measures warm embedded responses using a reusable
 request and response buffer. It isolates handler time and allocations
 from network and TLS costs.
