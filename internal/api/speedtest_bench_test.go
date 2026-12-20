@@ -37,6 +37,37 @@ func BenchmarkUploadHandler(b *testing.B) {
 	}
 }
 
+// Isolate admission and the 503 response from upload body cleanup and logging.
+func BenchmarkTransferAtCapacity(b *testing.B) {
+	h := NewSpeedTestHandler(1, 300, 1, nil)
+	for _, tc := range []struct {
+		method, path string
+		serve        http.HandlerFunc
+	}{
+		{http.MethodGet, "/api/v1/download", h.Download},
+		{http.MethodPost, "/api/v1/upload", h.Upload},
+	} {
+		b.Run(tc.method, func(b *testing.B) {
+			download := tc.method == http.MethodGet
+			if !h.tryAcquireSpeedtestSlot("198.51.100.1", download) {
+				b.Fatal("failed to fill the transfer slot")
+			}
+			defer h.releaseSpeedtestSlot("198.51.100.1", download)
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			var w benchJSONWriter
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				tc.serve(&w, req)
+			}
+			if !bytes.Contains(w.buf.Bytes(), []byte("too many concurrent")) {
+				b.Fatalf("unexpected limit response %q", w.buf.Bytes())
+			}
+		})
+	}
+}
+
 func BenchmarkDownloadParams(b *testing.B) {
 	for _, tc := range []struct{ name, query string }{
 		{"Browser", "duration=3&chunk=1048576"},

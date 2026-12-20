@@ -221,6 +221,9 @@ func TestUploadAtCapacityDrainsBodyBefore503(t *testing.T) {
 	if rec.Code != statusServiceUnavailable {
 		t.Fatalf(speedtestStatusFmt, rec.Code, statusServiceUnavailable)
 	}
+	if rec.Header().Get(speedtestContentTypeKey) != jsonContentType || rec.Body.String() != `{"error":"too many concurrent uploads"}` {
+		t.Fatalf("unexpected upload limit response: %v %q", rec.Header(), rec.Body.String())
+	}
 	if tb.reads == 0 {
 		t.Fatal(speedtestExpectReqBodyDrained503)
 	}

@@ -7,6 +7,17 @@ import (
 	"github.com/saveenergy/openbyte/internal/httpbody"
 )
 
+// The two 503 responses are fixed. Keep their bodies read-only across requests.
+var (
+	uploadLimitJSON   = []byte(`{"error":"too many concurrent uploads"}`)
+	downloadLimitJSON = []byte(`{"error":"too many concurrent downloads"}`)
+)
+
+func respondTransferLimit(w http.ResponseWriter, payload []byte) {
+	setJSONContentType(w.Header())
+	writeJSONBody(w, payload, http.StatusServiceUnavailable)
+}
+
 func respondSpeedtestError(w http.ResponseWriter, msg string, code int) {
 	respondJSON(w, map[string]string{"error": msg}, code)
 }
@@ -14,7 +25,7 @@ func respondSpeedtestError(w http.ResponseWriter, msg string, code int) {
 func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
 	clientIP := h.clientIPResolver.resolveForLimit(w, r)
 	if !h.tryAcquireSpeedtestSlot(clientIP, true) {
-		respondSpeedtestError(w, "too many concurrent downloads", http.StatusServiceUnavailable)
+		respondTransferLimit(w, downloadLimitJSON)
 		return
 	}
 	defer h.releaseSpeedtestSlot(clientIP, true)
@@ -37,7 +48,7 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	clientIP := h.clientIPResolver.FromRequest(r)
 	if !h.tryAcquireSpeedtestSlot(clientIP, false) {
 		httpbody.DrainAndClose(w, r)
-		respondSpeedtestError(w, "too many concurrent uploads", http.StatusServiceUnavailable)
+		respondTransferLimit(w, uploadLimitJSON)
 		return
 	}
 	defer h.releaseSpeedtestSlot(clientIP, false)
