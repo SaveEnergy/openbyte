@@ -108,6 +108,59 @@ func TestClientIPResolverXFFOnlyTrustedNoXRealIPFallback(t *testing.T) {
 	}
 }
 
+func TestClientIPResolverHeaderPrecedence(t *testing.T) {
+	resolver := api.NewClientIPResolver(&config.Config{
+		TrustProxyHeaders: true,
+		TrustedProxyCIDRs: []string{trustedLoopbackCIDR},
+	})
+	for _, tc := range []struct {
+		forwarded, real []string
+		want            string
+	}{
+		{nil, nil, clientLoopbackIP},
+		{nil, []string{"", realIPHeaderValue}, clientLoopbackIP},
+		{nil, []string{realIPHeaderValue, forwardedClientIP}, realIPHeaderValue},
+		{[]string{"", forwardedClientIP}, []string{realIPHeaderValue}, realIPHeaderValue},
+		{[]string{" , invalid, ", forwardedClientIP}, []string{realIPHeaderValue}, clientLoopbackIP},
+		{[]string{forwardedClientIP, realClientIP}, []string{realIPHeaderValue}, forwardedClientIP},
+	} {
+		req := httptest.NewRequest(clientIPMethod, clientIPURL, nil)
+		req.RemoteAddr = localhostWithPort
+		for _, v := range tc.forwarded {
+			req.Header.Add(headerForwardedFor, v)
+		}
+		for _, v := range tc.real {
+			req.Header.Add(headerRealIP, v)
+		}
+		if got := resolver.FromRequest(req); got != tc.want {
+			t.Errorf("headers %v resolved to %q, want %q", req.Header, got, tc.want)
+		}
+	}
+}
+
+func TestClientIPResolverProxyPrefixes(t *testing.T) {
+	for _, tc := range []struct{ cidr, remote, want string }{
+		{"::ffff:127.0.0.99/120", localhostWithPort, forwardedClientIP},
+		{"::ffff:127.0.0.99/120", "[::ffff:127.0.1.1]:80", "127.0.1.1"},
+		{"::ffff:0:0/96", localhostWithPort, forwardedClientIP},
+		{"::ffff:0:0/95", localhostWithPort, clientLoopbackIP},
+		{"::/0", localhostWithPort, clientLoopbackIP},
+		{"::/0", "[2001:db8::1]:80", forwardedClientIP},
+		{"127.0.0.0/08", localhostWithPort, forwardedClientIP},
+	} {
+		resolver := api.NewClientIPResolver(&config.Config{
+			TrustProxyHeaders: true,
+			TrustedProxyCIDRs: []string{tc.cidr},
+		})
+		req := httptest.NewRequest(clientIPMethod, clientIPURL, nil)
+		req.RemoteAddr = tc.remote
+		req.Header.Set(headerRealIP, forwardedClientIP)
+		if got := resolver.FromRequest(req); got != tc.want {
+			t.Errorf("proxy CIDR %q, remote %q resolved to %q, want %q", tc.cidr, tc.remote, got, tc.want)
+		}
+	}
+}
+
 func TestClientIPResolverAddressForms(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.TrustProxyHeaders = true

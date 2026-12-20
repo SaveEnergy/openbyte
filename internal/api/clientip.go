@@ -14,7 +14,7 @@ const unknownClientIP = "unknown"
 
 type ClientIPResolver struct {
 	trustProxyHeaders bool
-	trustedProxyNets  []*net.IPNet
+	trustedProxyNets  []netip.Prefix
 }
 
 func NewClientIPResolver(cfg *config.Config) *ClientIPResolver {
@@ -54,20 +54,21 @@ func (r *ClientIPResolver) addrFromRequest(req *http.Request) (netip.Addr, strin
 		return remoteIP, literal
 	}
 
-	xff := req.Header.Get("X-Forwarded-For")
-	if clientIP := r.rightmostUntrustedIP(xff); clientIP.IsValid() {
-		return clientIP, ""
-	}
-	// When XFF contains only trusted hops, do not fall back to X-Real-IP:
-	// a proxy may not strip it, allowing an attacker to spoof (trusted XFF + fake X-Real-IP).
-	// Fall back to the direct connection (remoteAddr).
-	if xff != "" {
+	// Read the first value under the canonical key, as Header.Get does.
+	// This avoids normalizing the keys on every trusted request.
+	if xff := req.Header["X-Forwarded-For"]; len(xff) > 0 && xff[0] != "" {
+		if clientIP := r.rightmostUntrustedIP(xff[0]); clientIP.IsValid() {
+			return clientIP, ""
+		}
+		// A nonempty chain with only trusted or invalid hops must never
+		// fall back to a potentially spoofed X-Real-IP.
 		return remoteIP, literal
 	}
-	if clientIP := parseClientIP(req.Header.Get("X-Real-IP")); clientIP.IsValid() {
-		return clientIP, ""
+	if real := req.Header["X-Real-Ip"]; len(real) > 0 && real[0] != "" {
+		if clientIP := parseClientIP(real[0]); clientIP.IsValid() {
+			return clientIP, ""
+		}
 	}
-
 	return remoteIP, literal
 }
 
@@ -78,7 +79,7 @@ func (r *ClientIPResolver) rightmostUntrustedIP(xff string) netip.Addr {
 	// Parse from the right without strings.Split (avoids a slice alloc per request).
 	remainder := xff
 	for remainder != "" {
-		idx := strings.LastIndex(remainder, ",")
+		idx := strings.LastIndexByte(remainder, ',')
 		var part string
 		if idx == -1 {
 			part = remainder
@@ -95,20 +96,16 @@ func (r *ClientIPResolver) rightmostUntrustedIP(xff string) netip.Addr {
 }
 
 func (r *ClientIPResolver) isTrustedProxy(ip netip.Addr) bool {
-	if !ip.IsValid() || len(r.trustedProxyNets) == 0 {
-		return false
-	}
-	addr := ip.AsSlice()
 	for _, network := range r.trustedProxyNets {
-		if network.Contains(addr) {
+		if network.Contains(ip) {
 			return true
 		}
 	}
 	return false
 }
 
-func parseTrustedProxyCIDRs(cidrs []string) ([]*net.IPNet, []string) {
-	networks := make([]*net.IPNet, 0, len(cidrs))
+func parseTrustedProxyCIDRs(cidrs []string) ([]netip.Prefix, []string) {
+	networks := make([]netip.Prefix, 0, len(cidrs))
 	invalid := make([]string, 0)
 	for _, entry := range cidrs {
 		trimmed := strings.TrimSpace(entry)
@@ -121,9 +118,15 @@ func parseTrustedProxyCIDRs(cidrs []string) ([]*net.IPNet, []string) {
 			invalid = append(invalid, trimmed)
 			continue
 		}
-		if network != nil {
-			networks = append(networks, network)
+		// Keep the same CIDR syntax as config validation. Like IPNet.Contains,
+		// treat a masked IPv4-mapped network as its IPv4 equivalent.
+		addr, _ := netip.AddrFromSlice(network.IP)
+		ones, _ := network.Mask.Size()
+		if addr.Is4In6() {
+			addr = addr.Unmap()
+			ones -= 96
 		}
+		networks = append(networks, netip.PrefixFrom(addr, ones))
 	}
 	return networks, invalid
 }
@@ -137,6 +140,9 @@ func parseClientIP(value string) netip.Addr {
 // bare IPs, including unbracketed IPv6, to avoid allocating a parse error.
 func parseClientAddress(value string) (netip.Addr, string) {
 	addr := strings.TrimSpace(value)
+	if addr == "" {
+		return netip.Addr{}, ""
+	}
 	if strings.HasPrefix(addr, "[") && strings.HasSuffix(addr, "]") {
 		addr = addr[1 : len(addr)-1]
 	} else if strings.HasPrefix(addr, "[") || strings.Count(addr, ":") == 1 {
