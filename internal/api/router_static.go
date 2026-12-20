@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const immutableCache = "public, max-age=31536000, immutable"
+
 type staticGzipAsset struct {
 	mu      sync.Mutex
 	size    int64
@@ -24,9 +26,10 @@ type staticGzipAsset struct {
 // Cache the decimal length with the bytes of each representation. A request
 // must use the length of the selected body, including on HEAD.
 type assetBody struct {
-	data    []byte
-	length  string
-	gzipped bool
+	data         []byte
+	length       string
+	gzipped      bool
+	varyEncoding bool
 }
 
 func newAssetBody(data []byte) assetBody {
@@ -35,17 +38,45 @@ func newAssetBody(data []byte) assetBody {
 
 // Each full response owns one array. Cap every slice so Header.Add
 // cannot overwrite a neighboring field.
-func (body assetBody) setHeaders(h http.Header, contentType, key, value string) {
-	var fields []string
-	if body.gzipped {
-		fields = []string{contentType, body.length, value, "gzip"}
-		h["Content-Encoding"] = fields[3:4:4]
-	} else {
-		fields = []string{contentType, body.length, value}
+func (body assetBody) setHeaders(h http.Header, contentType, cacheControl string, ranges bool) {
+	n := 2 // Content-Type and Content-Length
+	if cacheControl != "" {
+		n++
 	}
-	h[headerContentType] = fields[0:1:1]
-	h["Content-Length"] = fields[1:2:2]
-	h[key] = fields[2:3:3]
+	if ranges {
+		n++
+	}
+	if body.gzipped {
+		n++
+	}
+	var vary []string
+	if body.varyEncoding {
+		vary = h["Vary"]
+		n += len(vary) + 1
+	}
+	fields := make([]string, n)
+	set := func(key, value string) {
+		fields[0] = value
+		h[key] = fields[:1:1]
+		fields = fields[1:]
+	}
+	set(headerContentType, contentType)
+	set("Content-Length", body.length)
+	if cacheControl != "" {
+		set(headerCacheControl, cacheControl)
+	}
+	if ranges {
+		set("Accept-Ranges", "bytes")
+	}
+	if body.gzipped {
+		set("Content-Encoding", "gzip")
+	}
+	if body.varyEncoding {
+		// Vary takes the remaining slots, including any earlier middleware values.
+		copy(fields, vary)
+		fields[len(vary)] = "Accept-Encoding"
+		h["Vary"] = fields
+	}
 }
 
 type cachedContent struct {
@@ -60,19 +91,23 @@ func newCachedContent(data []byte, compressible bool) cachedContent {
 			z, err := gzipContent(bytes.NewReader(data))
 			body := newAssetBody(z)
 			body.gzipped = true
+			body.varyEncoding = true
 			return body, err
 		})
 	}
 	return c
 }
 
-func (c cachedContent) selectBody(w http.ResponseWriter, r *http.Request) assetBody {
-	if c.compressed != nil && wantsGzip(w, r) {
+func (c cachedContent) selectBody(h http.Header, ranged bool) assetBody {
+	if c.compressed != nil && !ranged && requestAcceptsGzip(h) {
 		if body, err := c.compressed(); err == nil {
 			return body
 		}
 	}
-	return c.identity
+	// Even an identity response must vary when a compressed version exists.
+	identity := c.identity
+	identity.varyEncoding = c.compressed != nil
+	return identity
 }
 
 type embeddedAsset struct {
@@ -119,14 +154,9 @@ func (h *staticAssetHandler) registerVersionedAssets(mux *http.ServeMux) {
 				h.ServeHTTP(w, r)
 				return
 			}
-			asset.serveImmutable(w, r, name)
+			asset.serve(w, r, name, immutableCache)
 		})
 	}
-}
-
-func (asset embeddedAsset) serveImmutable(w http.ResponseWriter, r *http.Request, name string) {
-	w.Header()[headerCacheControl] = []string{"public, max-age=31536000, immutable"}
-	asset.serve(w, r, name)
 }
 
 func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +165,19 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := staticPageName(path.Clean(strings.TrimPrefix(r.URL.Path, "/")))
+	// Embedded assets already form the allowlist. Resolve the cache policy
+	// before writing headers so the response can allocate their values together.
+	if asset, ok := h.embedded[name]; ok && !strings.Contains(name, "..") {
+		var cacheControl string
+		switch {
+		case strings.HasSuffix(name, ".html"):
+			cacheControl = valueNoStore
+		case strings.HasPrefix(name, "themes/"):
+			cacheControl = "public, max-age=86400"
+		}
+		asset.serve(w, r, name, cacheControl)
+		return
+	}
 	cacheName := name
 	if strings.HasPrefix(name, "..") || strings.HasPrefix(name, "/") {
 		// Rooted and relative cleaning differ for paths that escape the
@@ -154,7 +197,7 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if revision == asset.revision {
-			asset.serveImmutable(w, r, file)
+			asset.serve(w, r, file, immutableCache)
 			return
 		}
 		if !validRevision(revision) {
@@ -163,19 +206,11 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// A tab opened before a rollout may still need a worker or a
 		// dynamic import. Never cache new bytes under the old revision.
-		w.Header()[headerCacheControl] = []string{valueNoStore}
-		asset.serve(w, r, file)
+		asset.serve(w, r, file, valueNoStore)
 		return
 	}
-	if strings.Contains(name, "..") || !isAllowedStaticAsset(name) {
+	if h.webFS == nil || strings.Contains(name, "..") || !isAllowedStaticAsset(name) {
 		http.NotFound(w, r)
-		return
-	}
-	if h.embedded != nil {
-		if strings.HasPrefix(name, "themes/") {
-			w.Header()[headerCacheControl] = []string{"public, max-age=86400"}
-		}
-		h.embedded[name].serve(w, r, name)
 		return
 	}
 	f, err := h.webFS.Open(name)
@@ -189,7 +224,11 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if compressibleAsset(name) && wantsGzip(w, r) {
+	vary := compressibleAsset(name)
+	if vary {
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
+	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) {
 		data, err := h.gzipAsset(f, name, stat.Size(), stat.ModTime())
 		if err == nil {
 			http.ServeContent(&staticGzipResponseWriter{w}, r, name, stat.ModTime(), bytes.NewReader(data))
@@ -207,33 +246,43 @@ func compressibleAsset(name string) bool {
 	return !strings.HasPrefix(name, "fonts/") && !strings.HasSuffix(name, ".webp")
 }
 
-func wantsGzip(w http.ResponseWriter, r *http.Request) bool {
-	h := w.Header()
-	h["Vary"] = append(h["Vary"], "Accept-Encoding")
-	return r.Header.Get("Range") == "" && acceptsGzip(strings.Join(r.Header["Accept-Encoding"], ","))
+func requestAcceptsGzip(h http.Header) bool {
+	return acceptsGzip(strings.Join(h["Accept-Encoding"], ","))
 }
 
-func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name string) {
-	body := asset.content.selectBody(w, r)
+func hasRange(h http.Header) bool {
+	values := h["Range"]
+	return len(values) > 0 && values[0] != ""
+}
+
+func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string) {
+	ranged := hasRange(r.Header)
+	body := asset.content.selectBody(r.Header, ranged)
 	// Keep net/http's precondition, range and content sniffing semantics.
 	// Ordinary full responses can skip ServeContent's temporary copy buffer.
-	if asset.contentType == "" || hasRangeOrCondition(r.Header) {
+	if asset.contentType == "" || ranged || hasCondition(r.Header) {
+		if cacheControl != "" {
+			w.Header()[headerCacheControl] = []string{cacheControl}
+		}
+		if body.varyEncoding {
+			w.Header().Add("Vary", "Accept-Encoding")
+		}
 		if body.gzipped {
 			w = &staticGzipResponseWriter{w}
 		}
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body.data))
 		return
 	}
-	body.setHeaders(w.Header(), asset.contentType, "Accept-Ranges", "bytes")
+	body.setHeaders(w.Header(), asset.contentType, cacheControl, true)
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(body.data)
 	}
 }
 
-func hasRangeOrCondition(h http.Header) bool {
+func hasCondition(h http.Header) bool {
 	// net/http already canonicalized these request header names.
-	for _, key := range [...]string{"Range", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since"} {
+	for _, key := range [...]string{"If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since"} {
 		if values := h[key]; len(values) > 0 && values[0] != "" {
 			return true
 		}

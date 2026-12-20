@@ -74,7 +74,7 @@ func writeCSSVariable(css *strings.Builder, indent, name, value string) {
 }
 
 func (r *Router) serveBrandingCSS(w http.ResponseWriter, req *http.Request) {
-	css := r.themes.active.Load().css.selectBody(w, req)
+	css := r.themes.active.Load().css.selectBody(req.Header, hasRange(req.Header))
 	writeBrandingAsset(w, req, css, brandingCSSContentType)
 }
 
@@ -98,7 +98,7 @@ func writeBrandingAsset(
 	body assetBody,
 	contentType string,
 ) {
-	body.setHeaders(w.Header(), contentType, headerCacheControl, valueNoStore)
+	body.setHeaders(w.Header(), contentType, valueNoStore, false)
 	w.WriteHeader(http.StatusOK)
 	if req.Method == http.MethodHead || len(body.data) == 0 {
 		return

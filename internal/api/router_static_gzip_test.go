@@ -212,7 +212,7 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 
 func TestCachedAssetHeaders(t *testing.T) {
 	h := NewRouter(nil, nil).SetupRoutes()
-	for _, path := range []string{"/", brandingCSSPath} {
+	for _, path := range []string{"/", brandingCSSPath, embeddedRelease.url("site.css"), "/openbyte.js"} {
 		t.Run(path, func(t *testing.T) {
 			get := serveStaticRequest(h, "GET", path, "gzip, deflate, br, zstd", "")
 			length := strconv.Itoa(get.Body.Len())
@@ -220,15 +220,27 @@ func TestCachedAssetHeaders(t *testing.T) {
 			if fields.Get("Content-Encoding") != "gzip" || fields.Get("Content-Length") != length {
 				t.Fatalf("incorrect compressed response: %v", fields)
 			}
-			// A middleware can append to a field or change a value in place.
-			fields.Add(headerContentType, "extra")
-			if fields.Get("Content-Length") != length {
-				t.Fatal("appending to Content-Type corrupted Content-Length")
+			// Middleware can append to any field or change a value in place.
+			// Neither operation should affect another field or another request.
+			want := fields.Clone()
+			keys := []string{headerContentType, "Content-Length", headerCacheControl, "Accept-Ranges", "Content-Encoding", "Vary"}
+			for _, key := range keys {
+				fields.Add(key, "extra")
 			}
-			fields.Values("Content-Length")[0] = "0"
+			for _, key := range keys {
+				if got := fields.Values(key); !reflect.DeepEqual(got, append(want.Values(key), "extra")) {
+					t.Fatalf("appending headers corrupted %s: %v", key, got)
+				}
+				fields.Values(key)[0] = "changed"
+			}
 			head := serveStaticRequest(h, "HEAD", path, "gzip", "")
-			if head.Header().Get("Content-Length") != length || head.Body.Len() != 0 {
-				t.Fatalf("HEAD did not retain the compressed length: %v", head.Header())
+			if head.Body.Len() != 0 {
+				t.Fatal("HEAD returned a body")
+			}
+			for _, key := range keys {
+				if got := head.Header().Values(key); !reflect.DeepEqual(got, want.Values(key)) {
+					t.Fatalf("HEAD %s = %v, want %v", key, got, want.Values(key))
+				}
 			}
 
 			req := httptest.NewRequest("GET", path, nil)
