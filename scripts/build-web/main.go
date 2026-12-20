@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/saveenergy/openbyte/web"
 )
 
 const out = "bin/web"
@@ -27,9 +28,9 @@ func main() {
 		files[filepath.Join("web", name)] = target
 	}
 
-	// Keep the application's state module shared with the browser harness.
+	// Minify state separately so direct imports and the page share one instance.
 	// The worker runs in a separate realm and needs no external imports.
-	for _, entry := range []string{"openbyte.js", "results.js", "preferences.js", "speedtest-worker.js"} {
+	for _, entry := range []string{"openbyte.js", "state.js", "results.js", "preferences.js", "speedtest-worker.js"} {
 		options := api.BuildOptions{
 			EntryPoints:       []string{filepath.Join("web", entry)},
 			Bundle:            true,
@@ -47,7 +48,13 @@ func main() {
 		if len(result.Errors) != 0 || len(result.OutputFiles) != 1 {
 			log.Fatalf("could not bundle %s", entry)
 		}
-		write(entry, result.OutputFiles[0].Contents)
+		data := result.OutputFiles[0].Contents
+		// These pages need only their own bundle. The home page, state and
+		// the worker must still resolve under the same revision.
+		if entry == "results.js" || entry == "preferences.js" {
+			data = append([]byte(web.StandaloneBundlePrefix), data...)
+		}
+		write(entry, data)
 	}
 
 	// Downloading the original module graph would defeat bundling. Only

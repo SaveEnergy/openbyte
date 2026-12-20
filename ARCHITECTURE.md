@@ -33,8 +33,10 @@ Measurement pings return only the client IP.
   with esbuild. A Go embed overlay replaces their contents and removes
   redundant module preloads without writing to `web/`. The server binary
   needs no JavaScript toolchain. Plain `go build` embeds the source graph.
-- Embedded JavaScript shares one content revision so relative imports and
-  workers resolve under the same URL prefix. Fonts and images have individual
+- The release build marks the self-contained results and privacy scripts
+  for independent caching. The home page, shared state and worker keep one
+  URL prefix so relative imports resolve consistently. Plain Go builds use
+  one revision for the source module graph. Fonts and images have individual
   revisions. At startup the server expands the flat imports in `web/site.css`,
   rewrites font links and hashes each finished stylesheet. Theme publication
   uses the same artwork URL for the CSS and the home page preload.

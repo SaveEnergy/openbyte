@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,20 +15,31 @@ import (
 func TestAssetReleaseTracksDependencies(t *testing.T) {
 	files := fstest.MapFS{
 		"index.html":       {Data: []byte(`<script src="main.js"></script><link rel="modulepreload" href="/dep.js"><link href="/site.css"><link href="/fonts/a.woff2"><link href="/branding.css">`)},
-		"main.js":          {Data: []byte(`import "./dep.js"`)},
+		"main.js":          {Data: []byte(`import "./dep.js"; new Worker(new URL("./worker.js", import.meta.url))`)},
 		"dep.js":           {Data: []byte("first")},
+		"worker.js":        {Data: []byte("self.onmessage = run")},
+		"results.js":       {Data: []byte(web.StandaloneBundlePrefix + "showResult()")},
+		"preferences.js":   {Data: []byte(web.StandaloneBundlePrefix + "initPreferences()")},
 		"site.css":         {Data: []byte(`@import "base.css";`)},
 		"base.css":         {Data: []byte(`@font-face {src: url("fonts/a.woff2")}`)},
 		"fonts/a.woff2":    {Data: []byte("font")},
 		"themes/mist.webp": {Data: []byte("art")},
 	}
-	names := []string{"base.css", "dep.js", "fonts/a.woff2", "index.html", "main.js", "site.css", "themes/mist.webp"}
+	names := slices.Sorted(maps.Keys(files))
 	before := buildAssetRelease(files, names)
+	if string(before.files["results.js"]) != "showResult()" || before.revisions["results.js"] != contentRevision([]byte("showResult()")) {
+		t.Fatal("standalone revisions must cover exactly the delivered script")
+	}
+	shared := []string{"dep.js", "main.js", "worker.js"}
 	for _, change := range []struct {
 		file        string
 		invalidates []string
 	}{
-		{"dep.js", []string{"dep.js", "main.js"}},
+		{"dep.js", shared},
+		{"main.js", shared},
+		{"worker.js", shared},
+		{"results.js", []string{"results.js"}},
+		{"preferences.js", []string{"preferences.js"}},
 		{"base.css", []string{"base.css", "site.css"}},
 		{"fonts/a.woff2", []string{"fonts/a.woff2", "base.css", "site.css"}},
 		{"themes/mist.webp", []string{"themes/mist.webp"}},
@@ -48,8 +60,10 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 					t.Errorf("unexpected cache invalidation for %s after changing %s", name, change.file)
 				}
 			}
-			if after.revisions["main.js"] != after.revisions["dep.js"] {
-				t.Fatal("relative import would use a different URL from its preload")
+			for _, name := range shared {
+				if after.revisions[name] != after.revisions["main.js"] {
+					t.Errorf("relative reference to %s must share the main script prefix", name)
+				}
 			}
 			page := string(after.files["index.html"])
 			for _, name := range []string{"main.js", "dep.js", "site.css", "fonts/a.woff2"} {
@@ -133,7 +147,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 			t.Errorf("%s range differs from original", file)
 		}
 	}
-	for _, file := range []string{"speedtest-worker.js", "themes/nebelwald.webp", "fonts/dm-sans-latin.woff2"} {
+	for _, file := range []string{"speedtest-worker.js", "results.js", "preferences.js", "themes/nebelwald.webp", "fonts/dm-sans-latin.woff2"} {
 		stale := serveStaticRequest(h, "GET", "/assets/"+embeddedRelease.revisions["site.css"]+"/"+file, "", "")
 		if stale.Code != 200 || stale.Header().Get(headerCacheControl) != valueNoStore {
 			t.Fatalf("mismatched revision for %s must stay usable and uncached", file)

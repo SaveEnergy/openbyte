@@ -60,21 +60,26 @@ finishes preparing the measurement payload before the measurement timer starts.
 ## Page delivery
 
 `make build` uses esbuild's Go API at build time. The home page requests
-the application bundle and a separate `state.js` shared with direct module
-imports. The results and privacy pages each request one script. A worker
-loads both transfer directions in one module after GO. The second worker
-can reuse that response from the browser cache.
+the application bundle and a separately minified `state.js` shared with
+direct module imports. The results and privacy pages each request one
+script. A worker loads both transfer directions in one module after GO.
+The second worker can reuse that response from the browser cache.
 
 The generated files and Go overlay live under `bin/web/`. Plain `go build`
 and `make dev` still use the original modules. Compare the same build path
 on both sides when measuring unrelated changes.
 
+The server hashes the results and privacy bundles individually. Updating
+just the results script leaves the home page scripts cached.
+Only mark a bundle as standalone in `scripts/build-web` if it resolves no
+relative imports or worker URLs. The home page shares its revision with
+the state module and worker. Unbundled builds keep a single script revision.
+
 Returning visitors can reuse fonts and scene artwork across script and
-style changes. Embedded JavaScript shares a revision with the worker.
-Each stylesheet gets its own revision after the server expands the local
-imports in `web/site.css` and inserts the versioned font URLs. Changing a
-font therefore also invalidates the stylesheets that reference it. HTML,
-branding and ping are still fetched on each visit.
+style changes. Each stylesheet gets its own revision after the server
+expands the local imports in `web/site.css` and inserts the versioned font
+URLs. Changing a font therefore also invalidates the stylesheets that
+reference it. HTML, branding and ping are still fetched on each visit.
 
 Keep the flat imports in cascade order and in the same directory. Use
 double-quoted URLs such as `url("fonts/dm-sans-latin.woff2")` and

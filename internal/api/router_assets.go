@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
@@ -77,6 +78,11 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 		release.files[name] = data
 		switch path.Ext(name) {
 		case ".js":
+			if bundle, ok := bytes.CutPrefix(data, []byte(web.StandaloneBundlePrefix)); ok {
+				release.files[name] = bundle
+				release.revisions[name] = contentRevision(bundle)
+				continue
+			}
 			digest := sha256.Sum256(data)
 			scripts.Write([]byte(name))
 			scripts.Write([]byte{0})
@@ -101,7 +107,9 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 	for _, name := range names {
 		switch path.Ext(name) {
 		case ".js":
-			release.revisions[name] = scriptRevision
+			if release.revisions[name] == "" {
+				release.revisions[name] = scriptRevision
+			}
 		case ".css":
 			// Hash the delivered CSS, including expanded imports and font URLs.
 			data := []byte(release.cssURLs.Replace(string(release.files[name])))

@@ -1,4 +1,20 @@
+const { createHash } = require("node:crypto");
 const { test, expect } = require("@playwright/test");
+
+test("results and privacy each load one independently cached script", async ({ page }) => {
+  for (const [path, file] of [["/results/00000000", "results.js"], ["/privacy", "preferences.js"]]) {
+    const script = page.waitForResponse((response) => response.url().endsWith("/" + file));
+    await page.goto(path);
+    const response = await script;
+    const revision = createHash("sha256").update(await response.body()).digest("hex").slice(0, 24);
+    expect(new URL(response.url()).pathname).toBe(`/assets/${revision}/${file}`);
+    expect(response.headers()["cache-control"]).toContain("immutable");
+    const scripts = await page.evaluate(() => performance.getEntriesByType("resource")
+      .filter((entry) => entry.name.endsWith(".js"))
+      .map((entry) => entry.name));
+    expect(scripts).toEqual([response.url()]);
+  }
+});
 
 test("repeat visits reuse the embedded UI but still fetch branding and readiness", async ({ page }) => {
   const bootstrap = [];
