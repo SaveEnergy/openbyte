@@ -14,8 +14,8 @@ func TestStoreSaveAndGet(t *testing.T) {
 	r := results.Result{
 		DownloadMbps:     123.4,
 		UploadMbps:       56.7,
-		LatencyMs:        12.3,
-		JitterMs:         1.5,
+		LatencyMs:        12.345678901234567,
+		JitterMs:         0.000000000123456789,
 		LoadedLatencyMs:  25.0,
 		BufferbloatGrade: "A",
 		IPv4:             "1.2.3.4",
@@ -38,17 +38,12 @@ func TestStoreSaveAndGet(t *testing.T) {
 	if got == nil {
 		t.Fatal(storeGetReturnedNilMsg)
 	}
-	if got.DownloadMbps != 123.4 {
-		t.Errorf(storeDownloadMbpsFmt, got.DownloadMbps)
+	if got.CreatedAt.IsZero() {
+		t.Fatal("missing creation time")
 	}
-	if got.UploadMbps != 56.7 {
-		t.Errorf(storeUploadMbpsFmt, got.UploadMbps)
-	}
-	if got.IPv4 != "1.2.3.4" {
-		t.Errorf(storeIPv4Fmt, got.IPv4)
-	}
-	if got.BufferbloatGrade != "A" {
-		t.Errorf(storeBufferbloatFmt, got.BufferbloatGrade)
+	r.ID, r.CreatedAt = id, got.CreatedAt
+	if *got != r {
+		t.Errorf("result changed on round trip: got %+v, want %+v", *got, r)
 	}
 }
 

@@ -41,19 +41,20 @@ func TestHandlerRoundTrip(t *testing.T) {
 func TestHandlerGetInvalidID(t *testing.T) {
 	h := newResultsAPI(tempStore(t, 100))
 	for _, tt := range []struct {
-		name   string
-		id     string
-		status int
+		name    string
+		id      string
+		status  int
+		message string
 	}{
-		{"too short", "abc", http.StatusBadRequest},
-		{"too long", "abcdefgh1234", http.StatusBadRequest},
-		{"special chars", "abc-_...", http.StatusBadRequest},
-		{"valid but missing", "abcd1234", http.StatusNotFound},
+		{"too short", "abc", http.StatusBadRequest, "invalid result ID"},
+		{"too long", "abcdefgh1234", http.StatusBadRequest, "invalid result ID"},
+		{"special chars", "abc-_...", http.StatusBadRequest, "invalid result ID"},
+		{"valid but missing", "abcd1234", http.StatusNotFound, "result not found"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, resultsPath+"/"+tt.id, nil))
-			checkResponse(t, rec, tt.status)
+			checkError(t, rec, tt.status, tt.message)
 		})
 	}
 }

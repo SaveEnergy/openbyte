@@ -3,7 +3,11 @@ package api
 import (
 	"bytes"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
+
+	"github.com/saveenergy/openbyte/internal/results"
 )
 
 // benchJSONWriter is a minimal [http.ResponseWriter] for BenchmarkRespondJSON
@@ -40,5 +44,49 @@ func BenchmarkRespondJSON(b *testing.B) {
 			delete(w.hdr, k)
 		}
 		respondJSON(&w, data, 200)
+	}
+}
+
+// Include SQLite and JSON encoding with a cancellable request, without
+// timing the router or writing an access log for every iteration.
+func BenchmarkGetResult(b *testing.B) {
+	for _, name := range []string{"hit", "miss"} {
+		b.Run(name, func(b *testing.B) {
+			store, err := results.New(filepath.Join(b.TempDir(), "results.db"), 10)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(store.Close)
+			id, status := "notFound", http.StatusNotFound
+			if name == "hit" {
+				status = http.StatusOK
+				id, err = store.Save(b.Context(), results.Result{
+					DownloadMbps: 500.5, UploadMbps: 100.2, LatencyMs: 8.1, JitterMs: 0.5,
+					LoadedLatencyMs: 15.3, BufferbloatGrade: "B", IPv4: "192.0.2.1",
+					IPv6: "2001:db8::1", ServerName: "bench",
+				})
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+			h := newResultHandler(store)
+			req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/v1/results/"+id, nil)
+			req.SetPathValue("id", id)
+			rec := httptest.NewRecorder()
+			h.get(rec, req)
+			if rec.Code != status {
+				b.Fatalf("status %d, want %d", rec.Code, status)
+			}
+			var w benchJSONWriter
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				h.get(&w, req)
+			}
+			if !bytes.Equal(w.buf.Bytes(), rec.Body.Bytes()) {
+				b.Fatal("result response changed during benchmark")
+			}
+		})
 	}
 }

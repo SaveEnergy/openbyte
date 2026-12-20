@@ -16,8 +16,13 @@ const insertResultSQL = `INSERT INTO results (id, download_mbps, upload_mbps, la
 	loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 
-const lookupResultSQL = `SELECT download_mbps, upload_mbps, latency_ms, jitter_ms,
-	loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at
+// modernc builds column names and declared types on every query, even for
+// prepared statements. Scan is positional, so use one-byte aliases. SQLite's
+// unary + keeps the numeric values unchanged but omits their declared types.
+// Keep TEXT and TIMESTAMP metadata for the driver's time conversions.
+const lookupResultSQL = `SELECT +download_mbps AS d, +upload_mbps AS u, +latency_ms AS l,
+	+jitter_ms AS j, +loaded_latency_ms AS b, bufferbloat_grade AS g,
+	ipv4 AS "4", ipv6 AS "6", server_name AS s, created_at AS t
 	FROM results WHERE id = ?`
 
 func (s *Store) Save(ctx context.Context, r Result) (string, error) {
@@ -74,6 +79,10 @@ func isUniqueViolation(err error) bool {
 }
 
 func isBusyError(err error) bool {
+	// A missing result needs neither a driver error lookup nor a message scan.
+	if err == sql.ErrNoRows {
+		return false
+	}
 	var sqliteErr *sqlite.Error
 	if errors.As(err, &sqliteErr) {
 		code := sqliteErr.Code()

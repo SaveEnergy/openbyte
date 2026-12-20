@@ -153,6 +153,9 @@ benchmark cannot show contention between writers.
 `BenchmarkStoreGetParallel` reads 256 different IDs from a file-backed
 database using the shared prepared statement. `BenchmarkStoreGetByID`
 isolates lookups of one ID in memory.
+`BenchmarkGetResult` measures the result handler on a hit and a miss with
+a file-backed database, a cancellable request and JSON encoding. It excludes
+the router and access log.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
 
