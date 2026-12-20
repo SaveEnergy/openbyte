@@ -1,10 +1,13 @@
 package api_test
 
 import (
+	"bytes"
 	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -62,6 +65,22 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 		t.Fatal("result ID leaked into the reusable HTML body")
 	}
 
+	// A byte range addresses the original HTML even when the client accepts gzip.
+	rangeReq := httptest.NewRequest(http.MethodGet, "/results/%61bc12345?source=share", nil)
+	rangeReq.Header.Set("Accept-Encoding", "gzip")
+	rangeReq.Header.Set("Range", "bytes=0-15")
+	originalURL := rangeReq.URL.String()
+	partial := httptest.NewRecorder()
+	h.ServeHTTP(partial, rangeReq)
+	if rangeReq.URL.String() != originalURL {
+		t.Fatal("serving the result page changed the request URL")
+	}
+	if partial.Code != http.StatusPartialContent || !bytes.Equal(partial.Body.Bytes(), decompressed[:16]) ||
+		partial.Header().Get("Link") != "" || partial.Header().Get("Content-Encoding") != "" ||
+		partial.Header().Get(cacheControlKey) != noStoreHeader {
+		t.Fatalf("unexpected result page range response: %d %v", partial.Code, partial.Header())
+	}
+
 	headReq := httptest.NewRequest(http.MethodHead, exampleBaseURL+resultsPagePath, nil)
 	headReq.Header.Set("Accept-Encoding", "gzip")
 	headRec := httptest.NewRecorder()
@@ -80,6 +99,23 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 	}
 	if got := headRec.Header().Get(cacheControlKey); got != noStoreHeader {
 		t.Fatalf("HEAD "+routerCacheControlFmt, got, noStoreHeader)
+	}
+}
+
+func TestResultsPageUsesCurrentWebRootFile(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.WebRoot = t.TempDir()
+	h := api.NewRouter(cfg, newTestResultsStore(t)).SetupRoutes()
+	for _, html := range []string{"original page", "edited page"} {
+		if err := os.WriteFile(filepath.Join(cfg.WebRoot, "results.html"), []byte(html), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, resultsPagePath, nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != html || rec.Header().Get("Link") != "" ||
+			rec.Header().Get(cacheControlKey) != noStoreHeader {
+			t.Fatalf("expected current WEB_ROOT page %q without preload, got %d %v %q", html, rec.Code, rec.Header(), rec.Body.String())
+		}
 	}
 }
 

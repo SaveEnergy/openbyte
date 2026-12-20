@@ -85,21 +85,24 @@ func (r *Router) SetupRoutes() http.Handler {
 	})
 
 	if r.resultsHandler != nil {
+		// Every share uses the same HTML. Only the preload depends on the ID.
+		page, embedded := staticHandler.embedded[resultsHTML]
 		resultsPageHandler := func(w http.ResponseWriter, req *http.Request) {
 			id := req.PathValue("id")
 			if !validResultID(id) {
 				http.NotFound(w, req)
 				return
 			}
-			// Start the existing same-origin fetch alongside the scripts. The
-			// page stays identical for every ID and the API remains no-store.
-			if r.webFS == nil && req.Method == http.MethodGet && req.Header.Get("Range") == "" {
-				w.Header().Add("Link", "<"+apiV1Prefix+"/results/"+id+">; rel=preload; as=fetch; crossorigin")
+			if !embedded {
+				// WEB_ROOT can change while the server is running.
+				staticHandler.serveAsset(w, req, resultsHTML)
+				return
 			}
-			staticReq := req.Clone(req.Context())
-			staticReq.URL.Path = "/" + resultsHTML
-			staticReq.URL.RawPath = ""
-			staticHandler.ServeHTTP(w, staticReq)
+			if req.Method == http.MethodGet && !hasRange(req.Header) {
+				h := w.Header()
+				h["Link"] = append(h["Link"], "<"+apiV1Prefix+"/results/"+id+">; rel=preload; as=fetch; crossorigin")
+			}
+			page.serve(w, req, resultsHTML, valueNoStore)
 		}
 		mux.HandleFunc("GET /results/{id}", r.applyRateLimit(resultsPageHandler))
 	}

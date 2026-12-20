@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/saveenergy/openbyte/internal/config"
+	"github.com/saveenergy/openbyte/internal/results"
 )
 
 // BenchmarkStaticCachedGzipSmallAsset serves a precompressed static-sized payload.
@@ -65,6 +69,38 @@ func BenchmarkEmbeddedAsset(b *testing.B) {
 // Run all three through the full middleware stack with warm server caches.
 func BenchmarkReturningVisit(b *testing.B) {
 	benchmarkPageRequests(b, []string{"/", brandingCSSPath, "/api/v1/ping?meta=1"}, valueNoStore)
+}
+
+// Measure the shared HTML route, including the limiter and fetch preload.
+// The browser retrieves the result data in a separate API request.
+func BenchmarkSharedResultPage(b *testing.B) {
+	store, err := results.New(filepath.Join(b.TempDir(), "results.db"), 10)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(store.Close)
+	cfg := config.DefaultConfig()
+	// Keep the real limiter in the benchmark without timing 429 responses.
+	cfg.GlobalRateLimit, cfg.RateLimitPerIP = 100_000_000, 100_000_000
+	h := NewRouter(cfg, store).SetupRoutes()
+	req := httptest.NewRequest(http.MethodGet, "/results/abc12345", nil)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+	req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	var w benchJSONWriter
+	h.ServeHTTP(&w, req)
+	b.ReportAllocs()
+	for b.Loop() {
+		clear(w.hdr)
+		w.buf.Reset()
+		h.ServeHTTP(&w, req)
+	}
+	if w.buf.Len() == 0 || w.hdr.Get("Link") == "" || w.hdr.Get("Content-Encoding") != "gzip" {
+		b.Fatalf("expected a gzip page with a result preload, got %v", w.hdr)
+	}
 }
 
 // Exercise the full router for a mix of versioned text, font and image assets.

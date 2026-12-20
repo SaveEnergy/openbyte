@@ -142,6 +142,9 @@ from network and TLS costs.
 `BenchmarkReturningVisit` runs the three requests that still reach the
 server after a browser caches the site assets. It measures the home page,
 `/branding.css` and the metadata ping together through the full router.
+`BenchmarkSharedResultPage` measures the warm `/results/{id}` HTML response
+through the full router, including rate limiting and the preload header.
+The browser fetches the result data separately.
 `BenchmarkVersionedAssets` measures eight versioned requests through the
 same router with warm server caches, covering scripts, CSS, fonts and theme art.
 `BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed

@@ -165,6 +165,12 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := staticPageName(path.Clean(strings.TrimPrefix(r.URL.Path, "/")))
+	h.serveAsset(w, r, name)
+}
+
+// serveAsset accepts a resolved filename so routes can serve a fixed page
+// without changing the request URL or copying the request and its headers.
+func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, name string) {
 	// Embedded assets already form the allowlist. Resolve the cache policy
 	// before writing headers so the response can allocate their values together.
 	if asset, ok := h.embedded[name]; ok && !strings.Contains(name, "..") {
