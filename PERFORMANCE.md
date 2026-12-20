@@ -133,6 +133,10 @@ response buffer to isolate request handling costs, including security
 headers and client IP resolution.
 Measure end-to-end latency separately with a browser.
 
+`BenchmarkLoggingMiddleware` isolates access logging around a handler that
+only writes a status. It covers text formatting with output discarded,
+disabled logging and a short successful upload that stays quiet.
+
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
 text assets. The pool reuses each gzip writer and its 32 KiB copy buffer.
 Only requests for the same file wait for its compression to finish.

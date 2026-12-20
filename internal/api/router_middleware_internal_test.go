@@ -1,9 +1,15 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -56,6 +62,81 @@ func TestLoggingMiddlewarePreservesResponseControllerDeadlines(t *testing.T) {
 	}
 	if !underlying.writeDeadline.Equal(writeDeadline) {
 		t.Fatalf("write deadline = %v, want %v", underlying.writeDeadline, writeDeadline)
+	}
+}
+
+func useAccessLogger(t testing.TB, h slog.Handler) {
+	t.Helper()
+	// SetDefault also redirects the standard logger and changes its flags.
+	old, output, flags := slog.Default(), log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		slog.SetDefault(old)
+		log.SetOutput(output)
+		log.SetFlags(flags)
+	})
+	slog.SetDefault(slog.New(h))
+}
+
+func TestAccessLogAtCompletion(t *testing.T) {
+	var out bytes.Buffer
+	var level slog.LevelVar
+	useAccessLogger(t, slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: &level}))
+	synctest.Test(t, func(t *testing.T) {
+		h := (&Router{}).LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			level.Set(slog.LevelInfo)
+			if req.Method == http.MethodPost {
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}
+			time.Sleep(1234567 * time.Nanosecond)
+		}))
+		for _, tc := range []struct {
+			method, path string
+			status       int
+		}{
+			{http.MethodPost, testPathAPIUpload, http.StatusServiceUnavailable},
+			{http.MethodGet, "/api/v1/download", http.StatusOK},
+		} {
+			level.Set(slog.LevelWarn)
+			out.Reset()
+			req := httptest.NewRequest(tc.method, tc.path+"?private=1", nil)
+			req.RemoteAddr = "192.0.2.1:8080"
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			var fields map[string]any
+			if err := json.Unmarshal(out.Bytes(), &fields); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != tc.status || fields["status"] != float64(tc.status) ||
+				fields["level"] != "INFO" || fields["msg"] != "HTTP request" ||
+				fields["method"] != tc.method || fields["path"] != tc.path ||
+				fields["ip"] != "192.0.2.1" || fields["duration_ms"] != 1.234 {
+				t.Fatalf("status %d, log %s", rec.Code, out.Bytes())
+			}
+		}
+	})
+}
+
+func BenchmarkLoggingMiddleware(b *testing.B) {
+	for _, tc := range []struct {
+		name, method, path string
+		handler            slog.Handler
+	}{
+		{"text", http.MethodGet, "/api/v1/download", slog.NewTextHandler(io.Discard, nil)},
+		{"disabled", http.MethodGet, "/api/v1/download", slog.DiscardHandler},
+		{"quietUpload", http.MethodPost, testPathAPIUpload, slog.NewTextHandler(io.Discard, nil)},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			useAccessLogger(b, tc.handler)
+			h := (&Router{}).LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			w := &deadlineResponseWriter{header: make(http.Header)}
+			b.ReportAllocs()
+			for b.Loop() {
+				h.ServeHTTP(w, req)
+			}
+		})
 	}
 }
 
