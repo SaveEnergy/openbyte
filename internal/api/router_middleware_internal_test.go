@@ -175,7 +175,7 @@ func TestRateLimitedAccessLogIP(t *testing.T) {
 	useAccessLogger(t, slog.NewJSONHandler(&out, nil))
 	cfg := &config.Config{
 		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
-		RateLimitPerIP: 1, GlobalRateLimit: 10,
+		RateLimitPerIP: 1, GlobalRateLimit: 2,
 	}
 	r := &Router{clientIPResolver: NewClientIPResolver(cfg), limiter: NewRateLimiter(cfg)}
 	limited := r.applyRateLimit(func(w http.ResponseWriter, _ *http.Request) {
@@ -192,6 +192,8 @@ func TestRateLimitedAccessLogIP(t *testing.T) {
 		// The outer logger has its own proxy trust policy.
 		{direct, "203.0.113.2", "192.0.2.1", http.StatusNoContent},
 		{r, "203.0.113.2", "203.0.113.2", http.StatusTooManyRequests},
+		// Global rejection still logs the current request's resolved address.
+		{r, "2001:DB8::3, 192.0.2.3", "2001:db8::3", http.StatusTooManyRequests},
 	} {
 		out.Reset()
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/results/ABC12345", nil)
@@ -209,6 +211,45 @@ func TestRateLimitedAccessLogIP(t *testing.T) {
 		if rec.Code != tc.status || entry.Status != tc.status || entry.IP != tc.wantIP {
 			t.Errorf("forwarded %q: status %d, log %s", tc.forwarded, rec.Code, out.Bytes())
 		}
+	}
+}
+
+func TestRateLimitGlobalRefillBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		rate int
+		wait time.Duration
+	}{
+		{120, time.Second},
+		{10, 6 * time.Second},
+		{7, time.Minute/7 + time.Nanosecond},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			cfg := &config.Config{RateLimitPerIP: tc.rate, GlobalRateLimit: tc.rate}
+			r := &Router{limiter: NewRateLimiter(cfg), clientIPResolver: NewClientIPResolver(cfg)}
+			h := r.applyRateLimit(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})
+			req := httptest.NewRequest(http.MethodGet, "/results/ABC12345", nil)
+			check := func(want int) {
+				t.Helper()
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != want {
+					t.Fatalf("rate %d: status %d, want %d", tc.rate, rec.Code, want)
+				}
+			}
+			// The refill clock starts before the last token is spent.
+			time.Sleep(500 * time.Millisecond)
+			for range tc.rate {
+				check(http.StatusNoContent)
+			}
+			req.RemoteAddr = "198.51.100.2:80"
+			check(http.StatusTooManyRequests)
+			time.Sleep(tc.wait - 500*time.Millisecond - time.Nanosecond)
+			check(http.StatusTooManyRequests)
+			time.Sleep(time.Nanosecond)
+			check(http.StatusNoContent)
+		})
 	}
 }
 
@@ -309,6 +350,32 @@ func BenchmarkRateLimitedAccessLog(b *testing.B) {
 				b.Fatalf("served %d of %d requests", served, b.N)
 			}
 		})
+	}
+}
+
+func BenchmarkRateLimitRejection(b *testing.B) {
+	cfg := &config.Config{
+		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
+		RateLimitPerIP: 1, GlobalRateLimit: 1,
+	}
+	r := &Router{limiter: NewRateLimiter(cfg), clientIPResolver: NewClientIPResolver(cfg)}
+	r.limiter.globalLastRefill = time.Now().Add(time.Hour)
+	r.limiter.Allow("198.51.100.1")
+	h := r.applyRateLimit(func(http.ResponseWriter, *http.Request) {
+		b.Fatal("unexpected admission")
+	})
+	req := httptest.NewRequest(http.MethodGet, "/results/ABC12345", nil)
+	req.RemoteAddr = "192.0.2.1:80"
+	req.Header.Set("X-Forwarded-For", "198.51.100.1, 2001:db8::1, 192.0.2.2")
+	var w benchJSONWriter
+	b.ReportAllocs()
+	for b.Loop() {
+		clear(w.hdr)
+		w.buf.Reset()
+		h.ServeHTTP(&w, req)
+	}
+	if !bytes.Equal(w.buf.Bytes(), rateLimitJSON) || w.hdr.Get(headerRetryAfter) != retryAfterSec {
+		b.Fatal("missing rate limit response")
 	}
 }
 

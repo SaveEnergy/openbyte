@@ -2,6 +2,7 @@ package api
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/config"
@@ -14,6 +15,7 @@ type RateLimiter struct {
 	mu               sync.Mutex
 	globalTokens     int
 	globalLastRefill time.Time
+	blockedUntil     atomic.Pointer[time.Time]
 	lastCleanup      time.Time
 	cleanupInterval  time.Duration
 	ipLimitTTL       time.Duration
@@ -75,6 +77,13 @@ func (rl *RateLimiter) Allow(ip string) bool {
 
 	rl.globalTokens--
 	limit.tokens--
+	if rl.globalTokens == 0 {
+		// Refill requires both a full second and at least one token.
+		// Round down so the shortcut can never delay a possible refill.
+		wait := max(time.Second, time.Minute/time.Duration(rl.globalRateLimit))
+		until := rl.globalLastRefill.Add(wait)
+		rl.blockedUntil.Store(&until)
+	}
 	return true
 }
 

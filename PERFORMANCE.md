@@ -173,6 +173,10 @@ wrapper to the pool. A cold pool can still allocate.
 direct IPv4, a single forwarded IPv4 address and a trusted proxy chain.
 The access log can reuse the address
 that the same resolver picked for the limit check.
+`BenchmarkRateLimitRejection` measures a shared page request behind a trusted
+proxy after the global bucket empties. Until the earliest possible refill,
+the middleware can send a 429 without resolving the address or locking the
+limiter. API access logs still resolve the client address when enabled.
 
 For a trusted proxy, the resolver can reuse a validated IPv4 address
 when it fills the entire header value. It never keeps a slice of a

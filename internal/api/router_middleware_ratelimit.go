@@ -1,13 +1,35 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
 
-// applyRateLimit wraps a handler with rate limit checking.
+// Skip proxy resolution and lock contention while no request can pass.
+// Only Allow can admit a request or change the token counts.
+func (rl *RateLimiter) allowRequest(resolver *ClientIPResolver, w http.ResponseWriter, req *http.Request) bool {
+	if until := rl.blockedUntil.Load(); until != nil {
+		if time.Until(*until) > 0 {
+			return false
+		}
+		// Another request may already have exhausted the next refill.
+		rl.blockedUntil.CompareAndSwap(until, nil)
+	}
+	return rl.Allow(resolver.resolveForLimit(w, req))
+}
+
+func respondRateLimited(w http.ResponseWriter) {
+	h := w.Header()
+	fields := [2]string{retryAfterSec, contentTypeJSON}
+	h[headerRetryAfter] = fields[:1:1]
+	h[headerContentType] = fields[1:]
+	writeJSONBody(w, rateLimitJSON, http.StatusTooManyRequests)
+}
+
 func (router *Router) applyRateLimit(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !router.limiter.Allow(router.clientIPResolver.resolveForLimit(w, r)) {
-			w.Header().Set(headerRetryAfter, retryAfterSec)
-			respondEncodedJSON(w, rateLimitJSON, http.StatusTooManyRequests)
+		if !router.limiter.allowRequest(router.clientIPResolver, w, r) {
+			respondRateLimited(w)
 			return
 		}
 		next(w, r)

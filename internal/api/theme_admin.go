@@ -51,10 +51,9 @@ func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
 	}
 	protect := func(next http.HandlerFunc) http.HandlerFunc {
 		return guard(func(w http.ResponseWriter, req *http.Request) {
-			if !limits.Allow(r.clientIPResolver.resolveForLimit(w, req)) {
+			if !limits.allowRequest(r.clientIPResolver, w, req) {
 				httpbody.Abort(w, req)
-				w.Header().Set(headerRetryAfter, retryAfterSec)
-				respondEncodedJSON(w, rateLimitJSON, http.StatusTooManyRequests)
+				respondRateLimited(w)
 				return
 			}
 			if origin.Check(req) != nil {
