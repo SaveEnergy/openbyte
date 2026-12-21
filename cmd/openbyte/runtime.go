@@ -25,8 +25,8 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 		return nil, nil, err
 	}
 
-	// Open SQLite and prepare assets while the caller fills the download buffer.
-	// Join both before using the store or returning a startup error.
+	// Restore the published theme as soon as SQLite opens, while the caller
+	// fills the download buffer. Join both jobs even on a store error.
 	var startup sync.WaitGroup
 	startup.Go(func() {
 		api.PrepareAssets()
@@ -38,9 +38,13 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 	})
 
 	var resultsStore *results.Store
+	var handlers api.StoreHandlers
 	var err error
 	startup.Go(func() {
 		resultsStore, err = results.New(cfg.DataDir+"/results.db", cfg.MaxStoredResults)
+		if err == nil {
+			handlers = api.PrepareStoreHandlers(cfg, resultsStore)
+		}
 	})
 	newRouter := api.PrepareRouter(cfg)
 	startup.Wait()
@@ -52,7 +56,7 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 		"path", cfg.DataDir+"/results.db",
 		"max_results", cfg.MaxStoredResults)
 
-	router := newRouter(resultsStore)
+	router := newRouter(handlers)
 	return router.SetupRoutes(), resultsStore, nil
 }
 

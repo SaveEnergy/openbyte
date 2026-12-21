@@ -58,10 +58,10 @@ func TestThemeLogoPublication(t *testing.T) {
 	if err := png.Encode(&original, image.NewNRGBA(image.Rect(0, 0, 4, 2))); err != nil {
 		t.Fatal(err)
 	}
-	if err := png.Encode(&light, image.NewNRGBA(image.Rect(0, 0, 5, 2))); err != nil {
+	if err := png.Encode(&light, image.NewNRGBA(image.Rect(0, 0, 256, 128))); err != nil {
 		t.Fatal(err)
 	}
-	if err := jpeg.Encode(&dark, image.NewNRGBA(image.Rect(0, 0, 6, 2)), nil); err != nil {
+	if err := jpeg.Encode(&dark, image.NewNRGBA(image.Rect(0, 0, 320, 96)), nil); err != nil {
 		t.Fatal(err)
 	}
 	cfg.BrandLogoPath = filepath.Join(t.TempDir(), "logo.png")
@@ -132,12 +132,13 @@ func TestInvalidLogoNeverPublishesPartialChanges(t *testing.T) {
 	original := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
 	encode := func(width int) []byte {
 		var buf bytes.Buffer
-		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, width, 3))); err != nil {
+		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, width, 96))); err != nil {
 			t.Fatal(err)
 		}
 		return buf.Bytes()
 	}
-	good := logoPart{"light", encode(8)}
+	good := logoPart{"light", encode(320)}
+	truncated := good.data[:len(good.data)-15]
 	single := logoTheme + `,"logo":"single"}`
 	pair := logoTheme + `,"logo":"pair"}`
 	if got := submitLogo(t, h, "invalid", single, good); got != 401 {
@@ -154,7 +155,9 @@ func TestInvalidLogoNeverPublishesPartialChanges(t *testing.T) {
 		{"oversized JSON", single + strings.Repeat(" ", 1024), []logoPart{good}, 413},
 		{"unknown field", single, []logoPart{good, {"other", good.data}}, 400},
 		{"duplicate field", single, []logoPart{good, good}, 400},
-		{"truncated PNG", single, []logoPart{{"light", good.data[:len(good.data)-15]}}, 400},
+		{"truncated PNG", single, []logoPart{{"light", truncated}}, 400},
+		{"truncated light", pair, []logoPart{{"light", truncated}, {"dark", good.data}}, 400},
+		{"truncated dark", pair, []logoPart{good, {"dark", truncated}}, 400},
 		{"too wide", single, []logoPart{{"light", encode(4097)}}, 400},
 		{"oversized image", single, []logoPart{{"light", make([]byte, (1<<20)+1)}}, 413},
 		{"missing dark", pair, []logoPart{good}, 400},

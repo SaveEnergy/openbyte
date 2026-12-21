@@ -26,27 +26,38 @@ type Router struct {
 }
 
 func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
-	return PrepareRouter(cfg)(resultsStore)
-}
-
-// PrepareRouter builds the transfer handler while the server opens SQLite.
-// Call the returned constructor once, after the store is ready.
-func PrepareRouter(cfg *config.Config) func(*results.Store) *Router {
 	if cfg == nil {
 		cfg = config.DefaultConfig()
 	}
+	return PrepareRouter(cfg)(PrepareStoreHandlers(cfg, resultsStore))
+}
+
+// StoreHandlers groups the two router dependencies that need an open store.
+type StoreHandlers struct {
+	themes  *siteThemes
+	results *resultHandler
+}
+
+// PrepareStoreHandlers restores the saved theme before routes become visible.
+func PrepareStoreHandlers(cfg *config.Config, store *results.Store) StoreHandlers {
+	return StoreHandlers{themes: newSiteThemes(cfg, store), results: newResultHandler(store)}
+}
+
+// PrepareRouter builds the transfer handler while the server opens SQLite.
+// Call the returned constructor once with the completed store handlers.
+func PrepareRouter(cfg *config.Config) func(StoreHandlers) *Router {
 	// Valid configuration is whole seconds. Invalid direct callers get the
 	// safest usable limit instead of widening a truncated value to 300 seconds.
 	maxDur := max(1, int(cfg.MaxTestDuration/time.Second))
 	resolver := NewClientIPResolver(cfg)
 	speedtest := NewSpeedTestHandler(cfg.MaxConcurrentTransfers, maxDur, cfg.MaxConcurrentPerIP, resolver)
 
-	return func(store *results.Store) *Router {
-		return newRouter(cfg, store, speedtest)
+	return func(handlers StoreHandlers) *Router {
+		return newRouter(cfg, handlers, speedtest)
 	}
 }
 
-func newRouter(cfg *config.Config, resultsStore *results.Store, speedtest *SpeedTestHandler) *Router {
+func newRouter(cfg *config.Config, handlers StoreHandlers, speedtest *SpeedTestHandler) *Router {
 	serverName := strings.TrimSpace(cfg.ServerName)
 	if serverName == "" {
 		serverName = config.DefaultServerName
@@ -67,11 +78,11 @@ func newRouter(cfg *config.Config, resultsStore *results.Store, speedtest *Speed
 			buf := make([]byte, pingSize)
 			return &buf
 		}},
-		themes:           newSiteThemes(cfg, resultsStore),
+		themes:           handlers.themes,
 		impressumURL:     cfg.ImpressumURL,
 		privacyURL:       cfg.PrivacyURL,
 		speedtest:        speedtest,
-		resultsHandler:   newResultHandler(resultsStore),
+		resultsHandler:   handlers.results,
 		limiter:          NewRateLimiter(cfg),
 		clientIPResolver: speedtest.clientIPResolver,
 		webFS:            webFS,

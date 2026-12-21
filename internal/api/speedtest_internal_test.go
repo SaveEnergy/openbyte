@@ -57,11 +57,12 @@ func TestDownloadSourceReadyOnReturn(t *testing.T) {
 
 	// Server startup must finish its own payload before attaching the store.
 	source.read.Store(0)
-	finish := PrepareRouter(nil)
+	cfg := config.DefaultConfig()
+	finish := PrepareRouter(cfg)
 	if n := source.read.Load(); n != speedtestRandomSize {
 		t.Fatalf("router prepared %d random bytes, want %d", n, speedtestRandomSize)
 	}
-	data := finish(nil).speedtest.randomData
+	data := finish(PrepareStoreHandlers(cfg, nil)).speedtest.randomData
 	if len(data) != speedtestRandomSize || &data[0] == &h.randomData[0] || source.read.Load() != speedtestRandomSize {
 		t.Fatal("attaching the store must reuse the router's private download source")
 	}

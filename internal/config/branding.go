@@ -11,7 +11,9 @@ import (
 	"io"
 	"math"
 	"os"
+	"runtime"
 	"strconv"
+	"sync"
 )
 
 const (
@@ -327,8 +329,62 @@ func readBrandLogo(path string) (BrandLogo, error) {
 // ParseBrandLogo validates both the header and the full raster before serving
 // any bytes. Callers must leave the accepted data immutable.
 func ParseBrandLogo(data []byte) (BrandLogo, error) {
+	d, err := inspectLogo(data)
+	if err != nil {
+		return BrandLogo{}, err
+	}
+	return d.decode()
+}
+
+// ParseBrandLogoPair validates both immutable images before either is published.
+// Check both headers first so a pair of large rasters never decodes in parallel.
+func ParseBrandLogoPair(light, dark []byte) (BrandLogo, BrandLogo, error) {
+	l, err := inspectLogo(light)
+	if err != nil {
+		return BrandLogo{}, BrandLogo{}, err
+	}
+	d, err := inspectLogo(dark)
+	if err != nil {
+		return BrandLogo{}, BrandLogo{}, err
+	}
+
+	// Small images finish too quickly to justify a worker. Cap concurrent
+	// decoding by pixel count because compressed size can hide a large raster.
+	const minWorkerPixels, maxParallelPixels = 20_000, 1_000_000
+	var lightLogo, darkLogo BrandLogo
+	if min(l.pixels, d.pixels) >= minWorkerPixels && l.pixels+d.pixels <= maxParallelPixels && runtime.GOMAXPROCS(0) > 1 {
+		var wg sync.WaitGroup
+		var workerLogo BrandLogo
+		var workerErr error
+		wg.Go(func() { workerLogo, workerErr = d.decode() })
+		lightLogo, err = l.decode()
+		wg.Wait()
+		if err == nil {
+			darkLogo, err = workerLogo, workerErr
+		}
+	} else {
+		lightLogo, err = l.decode()
+		if err == nil {
+			darkLogo, err = d.decode()
+		}
+	}
+	if err != nil {
+		return BrandLogo{}, BrandLogo{}, err
+	}
+	return lightLogo, darkLogo, nil
+}
+
+type logoDecoder struct {
+	data   []byte
+	src    *bytes.Reader
+	reader *bufio.Reader
+	format string
+	pixels int
+}
+
+func inspectLogo(data []byte) (logoDecoder, error) {
 	if len(data) == 0 || len(data) > MaxBrandLogoBytes {
-		return BrandLogo{}, fmt.Errorf("size must be 1-%d bytes", MaxBrandLogoBytes)
+		return logoDecoder{}, fmt.Errorf("size must be 1-%d bytes", MaxBrandLogoBytes)
 	}
 
 	// Both image decoders peek at the format. Reuse one small buffer for
@@ -337,23 +393,27 @@ func ParseBrandLogo(data []byte) (BrandLogo, error) {
 	reader := bufio.NewReaderSize(src, 512)
 	decoded, format, err := image.DecodeConfig(reader)
 	if err != nil || (format != "png" && format != "jpeg") {
-		return BrandLogo{}, fmt.Errorf("must be a PNG or JPEG image")
+		return logoDecoder{}, fmt.Errorf("must be a PNG or JPEG image")
 	}
 	if decoded.Width <= 0 || decoded.Height <= 0 ||
 		decoded.Width > maxBrandLogoWidth || decoded.Height > maxBrandLogoHeight ||
 		int64(decoded.Width)*int64(decoded.Height) > maxBrandLogoPixels {
-		return BrandLogo{}, fmt.Errorf(
+		return logoDecoder{}, fmt.Errorf(
 			"dimensions must be <= %dx%d and <= %d pixels",
 			maxBrandLogoWidth, maxBrandLogoHeight, maxBrandLogoPixels,
 		)
 	}
-	src.Reset(data)
-	reader.Reset(src)
-	if _, decodedFormat, decodeErr := image.Decode(reader); decodeErr != nil || decodedFormat != format {
+	return logoDecoder{data: data, src: src, reader: reader, format: format, pixels: decoded.Width * decoded.Height}, nil
+}
+
+func (d logoDecoder) decode() (BrandLogo, error) {
+	d.src.Reset(d.data)
+	d.reader.Reset(d.src)
+	if _, decodedFormat, decodeErr := image.Decode(d.reader); decodeErr != nil || decodedFormat != d.format {
 		return BrandLogo{}, fmt.Errorf("image data is malformed")
 	}
 
-	return BrandLogo{Data: data, ContentType: "image/" + format}, nil
+	return BrandLogo{Data: d.data, ContentType: "image/" + d.format}, nil
 }
 
 func validateBrandLogoFileInfo(info os.FileInfo) error {

@@ -123,6 +123,14 @@ At startup the server uses the open file's size to reserve space for each
 configured logo. It still checks for a byte beyond the 1 MiB limit in case
 the file grows. Header inspection and full PNG or JPEG decoding share a
 small read buffer.
+
+For a complete light and dark pair restored from SQLite or uploaded by an
+admin, the server checks both headers before decoding. With multiple Go
+execution slots it decodes the pair concurrently if each image has at least
+20,000 pixels and their sum is at most one million. Smaller images rarely
+justify a worker. Larger pairs decode sequentially to limit peak memory.
+Both images must pass full validation before publication.
+
 Each validated logo keeps its content type and decimal length with its
 image bytes. The two URLs used by `branding.js` select the light or dark
 image without parsing a query map. Other queries on paired logos keep
@@ -139,8 +147,9 @@ when they have room. Fields that need more space share one allocation
 with the other new header values. `BenchmarkEmbeddedFullHeaders` measures
 a gzip home page GET after middleware adds three values to each field.
 
-The server prepares the full 4 MiB download source while opening SQLite
-and preparing web assets. On multiple CPUs, 16 workers each fill a
+The server prepares the full 4 MiB download source while opening SQLite,
+restoring the saved theme and preparing web assets. Theme restoration starts
+as soon as SQLite opens. On multiple CPUs, 16 workers each fill a
 separate 256 KiB region using 32 KiB reads from `crypto/rand`. With one
 CPU the server keeps a single read. Startup waits for all three tasks
 before serving requests or reporting a store error.

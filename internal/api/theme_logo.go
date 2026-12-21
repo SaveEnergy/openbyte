@@ -73,6 +73,13 @@ func (s *siteThemes) resolveLogos(current *themeLogos, mode string, light, dark 
 			return nil, errInvalidLogo
 		}
 	case "pair":
+		if light != nil && dark != nil {
+			l, d, err := config.ParseBrandLogoPair(light, dark)
+			if err != nil {
+				return nil, err
+			}
+			return &themeLogos{light: newThemeLogo(l), dark: newThemeLogo(d)}, nil
+		}
 	default:
 		return nil, errInvalidLogo
 	}
