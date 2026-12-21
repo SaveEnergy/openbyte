@@ -111,7 +111,7 @@ func themeStylesheet(name string) themeStyle {
 		if err != nil {
 			return nil, err
 		}
-		return []byte(embeddedRelease.cssURLs.Replace(string(data))), nil
+		return embeddedRelease.rewriteCSS(data), nil
 	})
 	return func(embedded bool) ([]byte, error) {
 		if embedded {

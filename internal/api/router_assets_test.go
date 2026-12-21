@@ -86,14 +86,14 @@ func TestEmbeddedCSSURLs(t *testing.T) {
 		want := `url("` + embeddedRelease.url(file) + `")`
 		for _, path := range []string{file, "/" + file} {
 			for _, ref := range []string{`url("` + path + `")`, "url(" + path + ")"} {
-				if got := embeddedRelease.cssURLs.Replace(ref); got != want {
+				if got := string(embeddedRelease.rewriteCSS([]byte(ref))); got != want {
 					t.Errorf("%s became %s, want %s", ref, got, want)
 				}
 			}
 		}
 	}
 	const other = `url(/themes/nebelwald.webp?v=2),url(/themes/unknown.webp)`
-	if got := embeddedRelease.cssURLs.Replace(other); got != other {
+	if got := string(embeddedRelease.rewriteCSS([]byte(other))); got != other {
 		t.Errorf("unexpected rewritten URLs: %s", got)
 	}
 }

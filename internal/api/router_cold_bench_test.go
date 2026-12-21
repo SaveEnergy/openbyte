@@ -9,7 +9,31 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/saveenergy/openbyte/web"
 )
+
+func BenchmarkBuildAssetRelease(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		release := buildAssetRelease(web.Assets, embeddedAssetNames())
+		if len(release.files) != len(embeddedRelease.files) {
+			b.Fatal("incomplete embedded release")
+		}
+	}
+}
+
+// Construct fresh loaders to measure the first use of each stylesheet.
+func BenchmarkEmbeddedThemeStylesheets(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, name := range []string{"scenic", "nebelwald", "nebelwald-custom", "feldberg"} {
+			if css, err := themeStylesheet(name)(true); err != nil || len(css) == 0 {
+				b.Fatalf("loading %s: %v", name, err)
+			}
+		}
+	}
+}
 
 // A fresh handler for every iteration measures populating the gzip cache
 // across the public text assets, including the modules loaded by the worker.

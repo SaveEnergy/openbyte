@@ -70,6 +70,7 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 	// Fonts and theme images have no dependencies and can be cached separately.
 	scripts := sha256.New()
 	var imports, cssURLs []string
+	var cssSize int
 	for _, name := range names {
 		data, err := fs.ReadFile(files, name)
 		if err != nil {
@@ -89,6 +90,7 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 			scripts.Write(digest[:])
 		case ".css":
 			if name != "site.css" {
+				cssSize += len(data)
 				imports = append(imports, `@import "`+name+`";`, string(data))
 			}
 		case ".woff2", ".webp", ".svg":
@@ -102,11 +104,12 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 	}
 	release.cssURLs = strings.NewReplacer(cssURLs...)
 	if site, ok := release.files["site.css"]; ok {
-		release.files["site.css"] = []byte(strings.NewReplacer(imports...).Replace(string(site)))
+		release.files["site.css"] = expandCSS(strings.NewReplacer(imports...), site, cssSize)
 	}
 
 	scriptRevision := hex.EncodeToString(scripts.Sum(nil)[:revisionBytes])
-	var links []string
+	// Each versioned file has four href/src pairs, with and without a leading slash.
+	links := make([]string, 0, 8*len(names))
 	for _, name := range names {
 		switch path.Ext(name) {
 		case ".js":
@@ -115,7 +118,7 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 			}
 		case ".css":
 			// Hash the delivered CSS, including expanded imports and font URLs.
-			data := []byte(release.cssURLs.Replace(string(release.files[name])))
+			data := release.rewriteCSS(release.files[name])
 			release.files[name] = data
 			release.revisions[name] = contentRevision(data)
 		}
@@ -129,10 +132,31 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 		}
 	}
 	replace := strings.NewReplacer(links...)
+	// Reuse the workspace, keeping only a right-sized copy of each finished page.
+	var page bytes.Buffer
 	for _, name := range names {
 		if path.Ext(name) == ".html" {
-			release.files[name] = []byte(replace.Replace(string(release.files[name])))
+			page.Reset()
+			_, _ = replace.WriteString(&page, string(release.files[name]))
+			release.files[name] = bytes.Clone(page.Bytes())
 		}
 	}
 	return release
+}
+
+func expandCSS(r *strings.Replacer, data []byte, extra int) []byte {
+	var buf bytes.Buffer
+	buf.Grow(len(data) + extra)
+	_, _ = r.WriteString(&buf, string(data))
+	return buf.Bytes()
+}
+
+func (release *assetRelease) rewriteCSS(data []byte) []byte {
+	count := bytes.Count(data, []byte("url("))
+	if count == 0 {
+		return data
+	}
+	// Allow for a revision prefix and quotes around each unquoted URL.
+	const growth = len("/assets/") + 2*revisionBytes + len("/") + 2
+	return expandCSS(release.cssURLs, data, count*growth)
 }
