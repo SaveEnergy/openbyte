@@ -568,8 +568,8 @@ func TestWebRootConditionalGzip(t *testing.T) {
 		{"missing tag", mod, http.Header{"If-Match": {`"old"`}}, 412},
 		{"stale", mod, http.Header{"If-Modified-Since": {older}}, 200},
 		{"invalid", mod, http.Header{"If-Modified-Since": {"invalid"}}, 200},
-		{"unknown", time.Time{}, http.Header{"If-Modified-Since": {date}}, 200},
-		{"epoch", time.Unix(0, 0), http.Header{"If-Modified-Since": {date}}, 200},
+		{"unknown", time.Time{}, http.Header{"If-Modified-Since": {time.Time{}.Format(http.TimeFormat)}}, 200},
+		{"epoch", time.Unix(0, 0), http.Header{"If-Modified-Since": {time.Unix(0, 0).UTC().Format(http.TimeFormat)}}, 200},
 		{"tag overrides date", mod, http.Header{"If-None-Match": {`"old"`}, "If-Modified-Since": {date}}, 200},
 		{"match overrides date", mod, http.Header{"If-Match": {"*"}, "If-Unmodified-Since": {older}}, 200},
 	} {
@@ -591,6 +591,26 @@ func TestWebRootConditionalGzip(t *testing.T) {
 				}
 			} else if rec.Header().Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzipBody(t, rec.Body.Bytes()), data) {
 				t.Fatal("expected the current gzip representation")
+			}
+
+			// A range selects identity, but the same preconditions still win.
+			req.Header.Set("Range", "bytes=1-3")
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				req.Method = method
+				want, got := httptest.NewRecorder(), httptest.NewRecorder()
+				for _, w := range []*httptest.ResponseRecorder{want, got} {
+					w.Header().Set("Content-Type", "text/javascript")
+					w.Header().Set("Content-Length", "42")
+					if method == http.MethodHead {
+						w.Header().Set("ETag", `"live"`)
+					}
+				}
+				want.Header().Add("Vary", "Accept-Encoding")
+				http.ServeContent(want, req, name, tc.modTime, bytes.NewReader(data))
+				h.ServeHTTP(got, req)
+				if got.Code != want.Code || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) || !reflect.DeepEqual(got.Header(), want.Header()) {
+					t.Errorf("%s range got %d %v, want %d %v", method, got.Code, got.Header(), want.Code, want.Header())
+				}
 			}
 		})
 	}

@@ -272,6 +272,10 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 	if vary {
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
+	if modified := firstHeader(r.Header, "If-Modified-Since"); modified != "" && matchesWebRootDate(r.Header, modTime, modified) {
+		writeNotModified(w, modified)
+		return
+	}
 	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) {
 		match := firstHeader(r.Header, "If-Match")
 		none := firstHeader(r.Header, "If-None-Match")
@@ -430,6 +434,24 @@ func writeNotModified(w http.ResponseWriter, lastModified string) {
 	w.WriteHeader(http.StatusNotModified)
 }
 
+// ServeContent treats both zero time and the Unix epoch as unknown.
+func hasWebRootDate(modTime time.Time) bool {
+	return !modTime.IsZero() && !modTime.Equal(time.Unix(0, 0))
+}
+
+// Browsers usually echo Last-Modified exactly. Compare every byte with the
+// current file date before selecting an encoding or processing a range.
+// Leave competing validators to the normal precondition checks.
+func matchesWebRootDate(req http.Header, modTime time.Time, modified string) bool {
+	if len(modified) != len(http.TimeFormat) || !hasWebRootDate(modTime) ||
+		firstHeader(req, "If-Match") != "" || firstHeader(req, "If-None-Match") != "" ||
+		firstHeader(req, "If-Unmodified-Since") != "" {
+		return false
+	}
+	var buf [len(http.TimeFormat)]byte
+	return modified == string(modTime.UTC().AppendFormat(buf[:0], http.TimeFormat))
+}
+
 // Each entity tag takes precedence over its corresponding date. As in
 // ServeContent, check If-Unmodified-Since first and compare whole seconds.
 func webRootDateStatus(req http.Header, modTime time.Time, match, none string) (int, string) {
@@ -440,7 +462,7 @@ func webRootDateStatus(req http.Header, modTime time.Time, match, none string) (
 	if none == "" {
 		modified = firstHeader(req, "If-Modified-Since")
 	}
-	if (modified == "" && unmodified == "") || modTime.IsZero() || modTime.Equal(time.Unix(0, 0)) {
+	if (modified == "" && unmodified == "") || !hasWebRootDate(modTime) {
 		return http.StatusOK, ""
 	}
 	if unmodified != "" {
@@ -449,15 +471,8 @@ func webRootDateStatus(req http.Header, modTime time.Time, match, none string) (
 		}
 	}
 	if modified != "" {
-		// A browser usually sends our exact Last-Modified back. Only reuse
-		// the string after comparing every byte with the current file date.
-		var buf [len(http.TimeFormat)]byte
-		date := modTime.UTC().AppendFormat(buf[:0], http.TimeFormat)
-		if len(modified) == len(buf) && modified == string(date) {
-			return http.StatusNotModified, modified
-		}
 		if t, err := http.ParseTime(modified); err == nil && modTime.Unix() <= t.Unix() {
-			return http.StatusNotModified, string(date)
+			return http.StatusNotModified, modTime.UTC().Format(http.TimeFormat)
 		}
 	}
 	return http.StatusOK, ""
@@ -832,8 +847,7 @@ func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, mod
 		return gzipFileVersion{}, err
 	}
 	version := gzipFileVersion{data: compressed, length: strconv.Itoa(len(compressed))}
-	// Match ServeContent's treatment of unknown modification times.
-	if !modTime.IsZero() && !modTime.Equal(time.Unix(0, 0)) {
+	if hasWebRootDate(modTime) {
 		version.lastModified = modTime.UTC().Format(http.TimeFormat)
 	}
 	cached.size, cached.modTime, cached.version = size, modTime, version

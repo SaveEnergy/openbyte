@@ -108,20 +108,24 @@ func BenchmarkWebRootResponse(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	mod := info.ModTime().UTC()
+	date := mod.Format(http.TimeFormat)
 	for _, tc := range []struct {
-		name, header, value string
-		status              int
+		name, encoding, header, value string
+		status                        int
 	}{
-		{"unchanged", "If-Modified-Since", info.ModTime().UTC().Format(http.TimeFormat), http.StatusNotModified},
-		{"failed", "If-Match", `"old"`, http.StatusPreconditionFailed},
-		{"cached", "", "", http.StatusOK},
-		{"identity", "Accept-Encoding", "identity", http.StatusOK},
-		{"range", "Range", "bytes=0-4095", http.StatusPartialContent},
+		{"unchanged", "gzip", "If-Modified-Since", date, http.StatusNotModified},
+		{"unchangedIdentity", "identity", "If-Modified-Since", date, http.StatusNotModified},
+		{"staleIdentity", "identity", "If-Modified-Since", mod.Add(-time.Hour).Format(http.TimeFormat), http.StatusOK},
+		{"failed", "gzip", "If-Match", `"old"`, http.StatusPreconditionFailed},
+		{"cached", "gzip", "", "", http.StatusOK},
+		{"identity", "identity", "", "", http.StatusOK},
+		{"range", "gzip", "Range", "bytes=0-4095", http.StatusPartialContent},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			h := newStaticAllowlistHandler(http.Dir(root))
 			req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
-			req.Header.Set("Accept-Encoding", "gzip")
+			req.Header.Set("Accept-Encoding", tc.encoding)
 			if tc.header != "" {
 				req.Header.Set(tc.header, tc.value)
 			}
