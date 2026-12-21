@@ -5,8 +5,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -23,9 +25,16 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 		return nil, nil, err
 	}
 
-	// Build asset revisions while SQLite opens. Join even on a store error.
+	// Prepare embedded assets while SQLite opens. Join even on a store error.
 	var assets sync.WaitGroup
-	assets.Go(api.PrepareAssets)
+	assets.Go(func() {
+		api.PrepareAssets()
+		if cfg.WebRoot == "" && runtime.GOMAXPROCS(0) > 1 {
+			// The first lookup loads the system MIME database. Embedded routes
+			// need it at setup, while WEB_ROOT resolves types on demand.
+			_ = mime.TypeByExtension(".html")
+		}
+	})
 	defer assets.Wait()
 
 	resultsStore, err := results.New(cfg.DataDir+"/results.db", cfg.MaxStoredResults)

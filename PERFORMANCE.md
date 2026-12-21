@@ -135,6 +135,12 @@ when they have room. Fields that need more space share one allocation
 with the other new header values. `BenchmarkEmbeddedFullHeaders` measures
 a gzip home page GET after middleware adds three values to each field.
 
+When `GOMAXPROCS` exceeds one, the server starts loading the host's MIME
+database for embedded files while SQLite opens. This can reduce startup
+time on hosts with large MIME databases at the cost of some extra CPU.
+With one Go execution slot, file types are resolved during route setup.
+`WEB_ROOT` resolves them on demand.
+
 The router resolves the embedded home and privacy pages once at startup.
 A configured `PRIVACY_URL` still takes precedence over the bundled page.
 `BenchmarkPrivacyPage` measures a warm GET to `/privacy` through the full
