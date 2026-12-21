@@ -128,10 +128,14 @@ precedence over the bundled page. `BenchmarkPrivacyPage` measures a warm
 GET to `/privacy` through the full router. Embedded files have no modification
 time, so date validators alone still allow a direct write. The same applies
 to `If-Match: *` and to specific `If-None-Match` tags when the response has
-no ETag. Ranges, conditions that might change the status, and development
-files still use `http.ServeContent`. For embedded assets it checks the
-conditions before the first read or seek, so a 304 or 412 skips compression
-even on a cold cache. A successful HEAD still selects the same encoding and
+no ETag. For embedded files without a range or ETag, a specific `If-Match`
+without a wildcard can fail immediately with 412. After checking `If-Match`,
+the router can also answer `If-None-Match: *` with 304 when no representation
+headers need removal. The router groups preload links and cache headers in
+one allocation when middleware has not supplied links or Vary values.
+Ranges, more complex conditions and development files
+still use `http.ServeContent`. A 304 or 412 skips compression even on a
+cold cache. A successful HEAD still selects the same encoding and
 length as GET. When `ServeContent` sends a full embedded file after checking
 the conditions, it writes the selected bytes in chunks of at most 32 KiB
 without a temporary copy buffer. Conditional requests without a range

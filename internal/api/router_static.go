@@ -319,8 +319,12 @@ func firstHeader(h http.Header, name string) string {
 func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string, links ...string) {
 	ranged := hasRange(r.Header)
 	h := w.Header()
+	var status int
+	if asset.contentType != "" && !ranged {
+		status = embeddedStatus(r.Header, h)
+	}
 	// Full responses can skip ServeContent's temporary copy buffer.
-	if asset.contentType != "" && !ranged && !needsEmbeddedPreconditions(r.Header, h) {
+	if status == http.StatusOK {
 		body := asset.content.selectBody(r.Header, false)
 		body.setHeaders(h, asset.contentType, cacheControl, true, links...)
 		w.WriteHeader(http.StatusOK)
@@ -330,11 +334,12 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 		return
 	}
 
-	if len(links) != 0 {
-		h["Link"] = append(h["Link"], links...)
-	}
 	compressible := asset.content.compressed != nil
-	setEmbeddedCacheHeaders(h, cacheControl, compressible)
+	setEmbeddedCacheHeaders(h, cacheControl, compressible, links)
+	if status != 0 {
+		w.WriteHeader(status)
+		return
+	}
 	data := asset.content.identity.data
 	if !ranged {
 		// A multipart range can still be reading on a goroutine after
@@ -361,7 +366,22 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
-func setEmbeddedCacheHeaders(h http.Header, cacheControl string, vary bool) {
+func setEmbeddedCacheHeaders(h http.Header, cacheControl string, vary bool, links []string) {
+	if len(links) != 0 {
+		// Put preload links in the same response-local array as the cache
+		// headers. Preserve any middleware values and their spare capacity.
+		if cacheControl != "" && vary && len(h["Link"]) == 0 && len(h["Vary"]) == 0 {
+			fields := make([]string, 2+len(links))
+			fields[0], fields[1] = cacheControl, "Accept-Encoding"
+			copy(fields[2:], links)
+			h[headerCacheControl] = fields[:1:1]
+			h["Vary"] = fields[1:2:2]
+			h["Link"] = fields[2:]
+			return
+		}
+		h["Link"] = append(h["Link"], links...)
+	}
+
 	// Keep the two common values in one allocation owned by the response.
 	// Each slice has capacity one so appending to either field is safe.
 	if cacheControl != "" && vary && len(h["Vary"]) == 0 {
@@ -416,26 +436,43 @@ func copyEmbedded(w http.ResponseWriter, r, source io.Reader, data []byte, reade
 	return written, nil
 }
 
-func needsEmbeddedPreconditions(req, response http.Header) bool {
-	// The asset exists, so If-Match: * succeeds. Leave other tag checks
-	// to ServeContent unless there's no ETag and no possible wildcard.
+// embeddedStatus returns zero when ServeContent must decide the response.
+// Embedded files exist and have no modification date. Check If-Match first.
+func embeddedStatus(req, response http.Header) int {
 	match := firstHeader(req, "If-Match")
 	if match != "" && match != "*" {
-		return true
+		if !strings.Contains(match, "*") && firstHeader(response, "Etag") == "" {
+			return http.StatusPreconditionFailed
+		}
+		return 0
 	}
 	none := firstHeader(req, "If-None-Match")
+	if none == "*" {
+		// Leave removal of representation headers and ETag handling to
+		// ServeContent if middleware supplied any of these fields.
+		_, hasType := response[headerContentType]
+		_, hasLength := response["Content-Length"]
+		_, hasEncoding := response["Content-Encoding"]
+		if hasType || hasLength || hasEncoding || firstHeader(response, "Etag") != "" {
+			return 0
+		}
+		return http.StatusNotModified
+	}
 	if none != "" && (strings.Contains(none, "*") || firstHeader(response, "Etag") != "") {
-		return true
+		return 0
 	}
 	// Embedded files have zero modtime, so neither date can affect status.
 	if match == "" && none == "" &&
 		firstHeader(req, "If-Modified-Since") == "" && firstHeader(req, "If-Unmodified-Since") == "" {
-		return false
+		return http.StatusOK
 	}
 	// On conditional requests, preserve ServeContent's handling of type
 	// and length when middleware has already set representation headers.
 	_, hasType := response[headerContentType]
-	return hasType || firstHeader(response, "Content-Encoding") != ""
+	if hasType || firstHeader(response, "Content-Encoding") != "" {
+		return 0
+	}
+	return http.StatusOK
 }
 
 var conditionalResponses = sync.Pool{New: func() any { return new(conditionalResponse) }}

@@ -232,11 +232,15 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 			t.Errorf("appending Link changed Content-Type to %q", got)
 		}
 	}
-	for _, status := range []int{http.StatusOK, http.StatusNotModified} {
+	for _, status := range []int{http.StatusOK, http.StatusNotModified, http.StatusPreconditionFailed} {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		req.Header.Set("Accept-Encoding", "gzip")
-		if status == http.StatusNotModified {
+		if status != http.StatusOK {
 			req.Header.Set("If-None-Match", "*")
+		}
+		if status == http.StatusPreconditionFailed {
+			// A failed If-Match takes precedence over If-None-Match.
+			req.Header.Set("If-Match", `"old"`)
 		}
 		rec := httptest.NewRecorder()
 		const prior = "</other.css>; rel=preload; as=style"
@@ -244,9 +248,15 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 		rec.Header().Add("Vary", "Origin")
 		h.ServeHTTP(rec, req)
 		links := rec.Header().Values("Link")
-		if rec.Code != status || len(links) < 2 || links[0] != prior || links[1] != want ||
+		if rec.Code != status || (status != http.StatusOK && rec.Body.Len() != 0) ||
+			len(links) < 2 || links[0] != prior || links[1] != want ||
 			!slices.Equal(rec.Header().Values("Vary"), []string{"Origin", "Accept-Encoding"}) {
 			t.Errorf("expected %d with middleware headers and preloads, got %d %v", status, rec.Code, rec.Header())
+		}
+		rec.Header().Add("Link", "extra")
+		rec.Header().Add("Vary", "extra")
+		if rec.Header().Get(headerCacheControl) != valueNoStore || rec.Header().Get("Vary") != "Origin" {
+			t.Errorf("appending headers on %d corrupted another field: %v", status, rec.Header())
 		}
 	}
 	dev := NewRouter(nil, nil)
