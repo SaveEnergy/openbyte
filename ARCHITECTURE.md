@@ -34,8 +34,10 @@ Measurement pings return only the client IP.
   trims HTML indentation and removes redundant module preloads without
   writing to `web/`. The builder expands the flat imports in `web/site.css`,
   rewrites font links, hashes the finished stylesheets and inserts versioned
-  URLs into HTML. It embeds the resulting files alongside a private revision
-  manifest. Plain `go build` runs the same preparation at server startup.
+  URLs into HTML. The overlay generates one byte slice per public file from
+  the `web/embed.go` allowlist. The server shares these bytes read-only
+  and loads a private revision manifest. Plain `go build` prepares the
+  source files from `embed.FS` at server startup.
 - The release build marks the self-contained results and privacy scripts
   for independent caching. The home page, shared state and worker keep one
   URL prefix so relative imports resolve consistently. Plain Go builds use

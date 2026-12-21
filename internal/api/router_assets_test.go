@@ -42,9 +42,12 @@ func TestConcurrentAssetPreparation(t *testing.T) {
 func TestEmbeddedAssetRevisionsMatchContent(t *testing.T) {
 	want := buildAssetRelease(web.ReadAssets(web.Assets), nil)
 	got := embeddedRelease()
+	if len(got.files) != len(want.files) {
+		t.Fatalf("release contains %d files, want %d", len(got.files), len(want.files))
+	}
 	for name, data := range want.files {
-		if !bytes.Equal(got.files[name], data) {
-			t.Errorf("%s still needs rewriting", name)
+		if actual, ok := got.files[name]; !ok || !bytes.Equal(actual, data) {
+			t.Errorf("release content differs for %s", name)
 		}
 	}
 	for name, revision := range want.revisions {

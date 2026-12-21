@@ -23,7 +23,7 @@ func buildEmbeddedRelease() *assetRelease {
 	if err := json.Unmarshal(web.AssetRevisions, &revisions); err != nil {
 		panic("read embedded asset revisions: " + err.Error())
 	}
-	return buildAssetRelease(web.ReadAssets(web.Assets), revisions)
+	return buildAssetRelease(web.ReleaseFiles(), revisions)
 }
 
 func buildAssetRelease(files map[string][]byte, revisions web.Revisions) *assetRelease {

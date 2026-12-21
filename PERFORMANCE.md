@@ -70,7 +70,11 @@ the theme files used to generate `/branding.css` on every deployment.
 It expands the imports in `site.css` in cascade order, trims leading
 indentation from the three public HTML pages and inserts versioned links.
 The finished files, private revision manifest and Go overlay live under
-`bin/web/`. Plain `go build` prepares the original sources at startup.
+`bin/web/`. The overlay replaces `web/release_files.go` with generated
+`//go:embed` declarations for the public files. The server can serve those
+byte slices directly without copying the entire filesystem to the heap.
+Treat the bytes as read-only, including when slicing for range responses.
+Plain `go build` prepares the original sources at startup.
 `make dev` serves editable files directly from `web/`.
 Compare the same build path on both sides when measuring unrelated changes.
 
