@@ -252,6 +252,53 @@ func TestRateLimiterOverlappingDenials(t *testing.T) {
 	})
 }
 
+func TestRateLimiterDenialCollisions(t *testing.T) {
+	// Occupy the primary slots to find clients that also share an overflow
+	// slot, independent of the process hash seed.
+	var table ipDenials
+	for i := range table {
+		table[i].Store(&ipDenial{ip: "occupied"})
+	}
+	groups := make(map[*atomic.Pointer[ipDenial]][]string)
+	var ips []string
+	for i := 0; len(ips) < 4; i++ {
+		ip := fmt.Sprintf("2001:db8::%x", i+1)
+		slot := table.slot(ip, true)
+		ips = append(groups[slot], ip)
+		groups[slot] = ips
+	}
+	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 1, GlobalRateLimit: 1000})
+		for _, ip := range ips {
+			if !rl.Allow(ip) || rl.Allow(ip) || rl.Allow(ip) {
+				t.Fatalf("expected one admission for %s", ip)
+			}
+		}
+		slots := rl.denials.Load().slots.Load()
+		cached := 0
+		for _, ip := range ips {
+			if hit := slots.slot(ip, false).Load(); hit != nil && hit.ip == ip {
+				cached++
+			}
+		}
+		if cached != 2 {
+			t.Fatalf("cached %d clients, want one primary and one overflow", cached)
+		}
+		time.Sleep(time.Second) // The global bucket can refill before any client.
+		for _, ip := range ips {
+			if rl.Allow(ip) {
+				t.Fatalf("early admission for %s", ip)
+			}
+		}
+		time.Sleep(59 * time.Second)
+		for _, ip := range ips {
+			if !rl.Allow(ip) || rl.Allow(ip) {
+				t.Fatalf("incorrect refill for %s", ip)
+			}
+		}
+	})
+}
+
 func TestRateLimiterWarmBucketsRefreshIndependently(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 60, GlobalRateLimit: 120})
@@ -343,6 +390,40 @@ func BenchmarkRateLimiterDenialBurst(b *testing.B) {
 					}
 				}
 			}
+		})
+	}
+}
+
+func BenchmarkRateLimiterDeniedClients(b *testing.B) {
+	for _, n := range []int{8, 32, 64, 128, 256} {
+		b.Run(fmt.Sprintf("Clients%d", n), func(b *testing.B) {
+			rl := NewRateLimiter(&config.Config{RateLimitPerIP: 1, GlobalRateLimit: 1000})
+			// Keep the same exhausted clients for the entire timed interval.
+			future := time.Now().Add(time.Hour)
+			rl.globalLastRefill = future
+			ips := make([]string, n)
+			for i := range ips {
+				ips[i] = fmt.Sprintf("2001:db8::%x", i+1)
+				rl.ipLimits[ips[i]] = &IPLimit{lastRefill: future}
+				if rl.Allow(ips[i]) {
+					b.Fatal("expected initial denial")
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				i := 0
+				for pb.Next() {
+					if rl.Allow(ips[i]) {
+						b.Error("admitted an exhausted client")
+						return
+					}
+					i++
+					if i == n {
+						i = 0
+					}
+				}
+			})
 		})
 	}
 }

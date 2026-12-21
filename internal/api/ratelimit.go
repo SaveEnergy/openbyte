@@ -41,18 +41,38 @@ type denialCache struct {
 	slots  atomic.Pointer[ipDenials]
 }
 
-// A hash collision only costs a cache miss.
+// Each primary slot can grow one fixed-size overflow group. A second
+// collision only costs a cache miss.
 type ipDenials [64]atomic.Pointer[ipDenial]
 
+type denialGroup [16]atomic.Pointer[ipDenial]
+
 type ipDenial struct {
-	ip    string
-	until time.Time
+	ip       string
+	until    time.Time
+	overflow *denialGroup
 }
 
 var denialSeed = maphash.MakeSeed()
 
-func (d *ipDenials) slot(ip string) *atomic.Pointer[ipDenial] {
-	return &d[maphash.String(denialSeed, ip)%uint64(len(d))]
+// Only writers holding rl.mu may create a group. Readers must still check
+// the full address, even when the primary slot has no overflow group.
+func (d *ipDenials) slot(ip string, insert bool) *atomic.Pointer[ipDenial] {
+	h := maphash.String(denialSeed, ip)
+	slot := &d[h%uint64(len(d))]
+	hit := slot.Load()
+	if hit == nil || hit.ip == ip {
+		return slot
+	}
+	group := hit.overflow
+	if group == nil {
+		if !insert {
+			return slot
+		}
+		group = new(denialGroup)
+		slot.Store(&ipDenial{ip: hit.ip, until: hit.until, overflow: group})
+	}
+	return &group[(h/uint64(len(d)))%uint64(len(group))]
 }
 
 func NewRateLimiter(cfg *config.Config) *RateLimiter {
@@ -79,7 +99,7 @@ func (rl *RateLimiter) allowIP(ip string, partial bool) bool {
 	if d := rl.denials.Load(); d != nil {
 		hit := &d.first
 		if slots := d.slots.Load(); slots != nil {
-			hit = slots.slot(ip).Load()
+			hit = slots.slot(ip, false).Load()
 		} else if second := d.second.Load(); second != nil && hit.ip != ip {
 			hit = second
 		}
@@ -174,12 +194,18 @@ func (rl *RateLimiter) rememberDenial(key requestIP, limit *IPLimit, now time.Ti
 	var second *ipDenial
 	if d != nil {
 		if slots := d.slots.Load(); slots != nil {
-			slot := slots.slot(ip)
-			if prior := slot.Load(); prior != nil && now.Before(prior.until) {
+			slot := slots.slot(ip, true)
+			prior := slot.Load()
+			if prior != nil && now.Before(prior.until) {
 				return
 			}
 			if until := rl.denialUntil(limit); now.Before(until) {
-				slot.Store(&ipDenial{ip: key.owned(), until: until})
+				record := &ipDenial{ip: key.owned(), until: until}
+				if prior != nil {
+					// Refreshing a primary must not discard the other clients.
+					record.overflow = prior.overflow
+				}
+				slot.Store(record)
 			}
 			return
 		}
@@ -199,12 +225,11 @@ func (rl *RateLimiter) rememberDenial(key requestIP, limit *IPLimit, now time.Ti
 	ip = key.owned()
 	switch {
 	case firstActive && secondActive:
-		// Publish only after populating the table. On collision keep the
-		// existing denial and let the other client use the locked check.
+		// Publish only after populating the table and any overflow group.
 		slots := new(ipDenials)
-		slots.slot(ip).Store(&ipDenial{ip: ip, until: until})
-		slots.slot(second.ip).Store(second)
-		slots.slot(d.first.ip).Store(&d.first)
+		slots.slot(ip, true).Store(&ipDenial{ip: ip, until: until})
+		slots.slot(second.ip, true).Store(second)
+		slots.slot(d.first.ip, true).Store(&d.first)
 		d.slots.Store(slots)
 	case firstActive:
 		d.second.Store(&ipDenial{ip: ip, until: until})
