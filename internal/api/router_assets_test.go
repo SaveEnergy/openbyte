@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -39,8 +40,13 @@ func TestConcurrentAssetPreparation(t *testing.T) {
 	wg.Wait()
 }
 
+func prepareSourceRelease(source fs.FS) *assetRelease {
+	files := web.ReadAssets(source)
+	return buildAssetRelease(files, web.Prepare(files))
+}
+
 func TestEmbeddedAssetRevisionsMatchContent(t *testing.T) {
-	want := buildAssetRelease(web.ReadAssets(web.Assets), nil)
+	want := prepareSourceRelease(web.Assets)
 	got := embeddedRelease()
 	if len(got.files) != len(want.files) {
 		t.Fatalf("release contains %d files, want %d", len(got.files), len(want.files))
@@ -55,8 +61,10 @@ func TestEmbeddedAssetRevisionsMatchContent(t *testing.T) {
 			t.Errorf("%s revision = %q, want %q", name, got.revisions[name], revision)
 		}
 	}
-	if _, ok := got.files["revisions.json"]; ok {
-		t.Fatal("build metadata must not be a public asset")
+	for _, name := range []string{"release_files.go", "release_files.go.txt", "revisions.json"} {
+		if _, ok := got.files[name]; ok {
+			t.Errorf("build metadata %s must not be a public asset", name)
+		}
 	}
 }
 
@@ -64,6 +72,7 @@ func TestAssetManifestCannotAddRoutes(t *testing.T) {
 	files := map[string][]byte{"index.html": {}, "main.js": {}, "site.css": {}}
 	rev := contentRevision(nil)
 	for name, revisions := range map[string]web.Revisions{
+		"empty":     {},
 		"private":   {"main.js": rev, "site.css": rev, "admin/editor.js": rev},
 		"page":      {"main.js": rev, "site.css": rev, "index.html": rev},
 		"missing":   {"main.js": rev},
@@ -94,7 +103,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		"themes/mist.webp": {Data: []byte("art")},
 	}
 	names := slices.Sorted(maps.Keys(files))
-	before := buildAssetRelease(web.ReadAssets(files), nil)
+	before := prepareSourceRelease(files)
 	if string(before.files["results.js"]) != "showResult()" || before.revisions["results.js"] != contentRevision([]byte("showResult()")) {
 		t.Fatal("standalone revisions must cover exactly the delivered script")
 	}
@@ -115,7 +124,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		t.Run(change.file, func(t *testing.T) {
 			data := files[change.file].Data
 			files[change.file].Data = append(data, '!')
-			after := buildAssetRelease(web.ReadAssets(files), nil)
+			after := prepareSourceRelease(files)
 			files[change.file].Data = data
 			for _, name := range names {
 				if name == "index.html" {

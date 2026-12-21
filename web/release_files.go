@@ -1,8 +1,9 @@
 package web
 
-// ReleaseFiles returns the public files for server setup. Each call owns
-// its map, but the bytes are read-only. The release overlay replaces this
-// implementation with slices embedded directly in the binary.
-func ReleaseFiles() map[string][]byte {
-	return ReadAssets(Assets)
+// ReleaseFiles returns the prepared public files and their revisions. Each
+// call owns both maps. The release overlay embeds the prepared bytes directly,
+// so callers must treat the byte slices as read-only.
+func ReleaseFiles() (map[string][]byte, Revisions) {
+	files := ReadAssets(Assets)
+	return files, Prepare(files)
 }

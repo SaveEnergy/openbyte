@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"encoding/json"
 	"path"
 	"sync"
 
@@ -17,19 +16,12 @@ type assetRelease struct {
 var embeddedRelease = sync.OnceValue(buildEmbeddedRelease)
 
 func buildEmbeddedRelease() *assetRelease {
-	var revisions web.Revisions
-	if err := json.Unmarshal(web.AssetRevisions, &revisions); err != nil {
-		panic("read embedded asset revisions: " + err.Error())
-	}
-	return buildAssetRelease(web.ReleaseFiles(), revisions)
+	return buildAssetRelease(web.ReleaseFiles())
 }
 
 func buildAssetRelease(files map[string][]byte, revisions web.Revisions) *assetRelease {
-	if len(revisions) == 0 {
-		revisions = web.Prepare(files)
-	}
 	// Only the embedded public files may define versioned routes. Reject
-	// incomplete or extra manifest entries before registering any patterns.
+	// incomplete or extra revisions before registering any patterns.
 	versioned := 0
 	for name, data := range files {
 		switch path.Ext(name) {

@@ -69,10 +69,11 @@ The release build also strips CSS whitespace and comments, including in
 the theme files used to generate `/branding.css` on every deployment.
 It expands the imports in `site.css` in cascade order, trims leading
 indentation from the three public HTML pages and inserts versioned links.
-The finished files, private revision manifest and Go overlay live under
-`bin/web/`. The overlay replaces `web/release_files.go` with generated
-`//go:embed` declarations for the public files. The server can serve those
-byte slices directly without copying the entire filesystem to the heap.
+The finished files and Go overlay live under `bin/web/`. The overlay
+replaces `web/release_files.go` with generated `//go:embed` declarations
+and a map of versioned filenames to their revisions. At startup the server
+validates the map against the public files without decoding a JSON manifest.
+It serves the byte slices directly without copying the filesystem to the heap.
 Treat the bytes as read-only, including when slicing for range responses.
 Plain `go build` prepares the original sources at startup.
 `make dev` serves editable files directly from `web/`.

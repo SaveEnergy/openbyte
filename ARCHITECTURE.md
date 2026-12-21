@@ -35,15 +35,15 @@ Measurement pings return only the client IP.
   writing to `web/`. The builder expands the flat imports in `web/site.css`,
   rewrites font links, hashes the finished stylesheets and inserts versioned
   URLs into HTML. The overlay generates one byte slice per public file from
-  the `web/embed.go` allowlist. The server shares these bytes read-only
-  and loads a private revision manifest. Plain `go build` prepares the
-  source files from `embed.FS` at server startup.
+  the `web/embed.go` allowlist and compiles the corresponding revisions
+  into the binary. The server shares these bytes read-only. Plain `go build`
+  prepares the source files from `embed.FS` at server startup.
 - The release build marks the self-contained results and privacy scripts
   for independent caching. The home page, shared state and worker keep one
   URL prefix so relative imports resolve consistently. Plain Go builds use
   one revision for the source module graph. Fonts and images have individual
   revisions. While opening SQLite, the server checks the revision list
-  against the public embedded files. The manifest and private theme
+  against the public embedded files. Revisions and private theme
   stylesheets cannot add routes. Theme publication uses the same artwork URL for
   the CSS and the home page preload.
   Only matching revisions receive a year of immutable caching. Earlier tabs
