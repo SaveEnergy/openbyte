@@ -170,8 +170,13 @@ The middleware reuses response writer wrappers across requests.
 It clears the writer, resolver and client address before returning a
 wrapper to the pool. A cold pool can still allocate.
 `BenchmarkRateLimitedAccessLog` adds the results rate limiter and compares
-direct IPv4 with a trusted proxy chain. The access log can reuse the address
+direct IPv4, a single forwarded IPv4 address and a trusted proxy chain.
+The access log can reuse the address
 that the same resolver picked for the limit check.
+
+For a trusted proxy, the resolver can reuse a validated IPv4 address
+when it fills the entire header value. It never keeps a slice of a
+forwarding chain in a rate limit bucket.
 
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
 text assets. Up to two embedded assets or generated theme stylesheets can

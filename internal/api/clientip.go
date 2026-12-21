@@ -46,36 +46,43 @@ func (r *ClientIPResolver) FromRequest(req *http.Request) string {
 	return ip.String()
 }
 
-// Only return a reusable literal from the socket. Forwarded header
-// substrings could retain the entire header in a rate limit bucket.
+// Return the resolved address and, when available, its canonical IPv4 text.
 func (r *ClientIPResolver) addrFromRequest(req *http.Request) (netip.Addr, string) {
 	remoteIP, literal := parseClientAddress(req.RemoteAddr)
 	if r == nil || !r.trustProxyHeaders || !r.isTrustedProxy(remoteIP) {
 		return remoteIP, literal
 	}
 
-	// Read the first value under the canonical key, as Header.Get does.
-	// This avoids normalizing the keys on every trusted request.
+	// Read only the first value, as Header.Get does.
 	if xff := req.Header["X-Forwarded-For"]; len(xff) > 0 && xff[0] != "" {
-		if clientIP := r.rightmostUntrustedIP(xff[0]); clientIP.IsValid() {
-			return clientIP, ""
+		if ip, text := r.rightmostUntrustedIP(xff[0]); ip.IsValid() {
+			return ip, wholeHeaderIP(text, xff[0])
 		}
-		// A nonempty chain with only trusted or invalid hops must never
-		// fall back to a potentially spoofed X-Real-IP.
+		// A nonempty chain of trusted or invalid hops must never fall
+		// back to a potentially spoofed X-Real-IP.
 		return remoteIP, literal
 	}
 	if real := req.Header["X-Real-Ip"]; len(real) > 0 && real[0] != "" {
-		if clientIP := parseClientIP(real[0]); clientIP.IsValid() {
-			return clientIP, ""
+		if ip, text := parseClientAddress(real[0]); ip.IsValid() {
+			return ip, wholeHeaderIP(text, real[0])
 		}
 	}
 	return remoteIP, literal
 }
 
+// Reuse only a whole, validated IPv4 header value. A substring could
+// keep an arbitrarily long proxy chain alive in a rate limit bucket.
+func wholeHeaderIP(literal, header string) string {
+	if literal == header {
+		return literal
+	}
+	return ""
+}
+
 // rightmostUntrustedIP walks X-Forwarded-For entries from right to left,
 // skipping trusted proxy IPs. The first non-trusted entry is the real client.
 // This prevents spoofing via attacker-prepended XFF values.
-func (r *ClientIPResolver) rightmostUntrustedIP(xff string) netip.Addr {
+func (r *ClientIPResolver) rightmostUntrustedIP(xff string) (netip.Addr, string) {
 	// Parse from the right without strings.Split (avoids a slice alloc per request).
 	remainder := xff
 	for remainder != "" {
@@ -88,11 +95,11 @@ func (r *ClientIPResolver) rightmostUntrustedIP(xff string) netip.Addr {
 			part = remainder[idx+1:]
 			remainder = remainder[:idx]
 		}
-		if ip := parseClientIP(part); ip.IsValid() && !r.isTrustedProxy(ip) {
-			return ip
+		if ip, literal := parseClientAddress(part); ip.IsValid() && !r.isTrustedProxy(ip) {
+			return ip, literal
 		}
 	}
-	return netip.Addr{}
+	return netip.Addr{}, ""
 }
 
 func (r *ClientIPResolver) isTrustedProxy(ip netip.Addr) bool {
@@ -136,18 +143,32 @@ func parseClientIP(value string) netip.Addr {
 	return ip
 }
 
-// Accept a socket address or a bare proxy hop. Skip SplitHostPort for
-// bare IPs, including unbracketed IPv6, to avoid allocating a parse error.
+// Accept a socket address or a bare proxy hop. Keep unbracketed IPv6
+// intact and let netip validate every address we accept.
 func parseClientAddress(value string) (netip.Addr, string) {
 	addr := strings.TrimSpace(value)
 	if addr == "" {
 		return netip.Addr{}, ""
 	}
-	if strings.HasPrefix(addr, "[") && strings.HasSuffix(addr, "]") {
-		addr = addr[1 : len(addr)-1]
-	} else if strings.HasPrefix(addr, "[") || strings.Count(addr, ":") == 1 {
-		host, _, err := net.SplitHostPort(addr)
-		if err != nil {
+	if addr[0] == '[' {
+		if addr[len(addr)-1] == ']' {
+			addr = addr[1 : len(addr)-1]
+		} else {
+			host, _, err := net.SplitHostPort(addr)
+			if err != nil {
+				return netip.Addr{}, ""
+			}
+			addr = host
+		}
+	} else if host, port, found := strings.Cut(addr, ":"); !found {
+		// Without a colon only dotted IPv4 is possible. Skip allocating
+		// parse errors for common non-address tokens such as "unknown".
+		if len(addr) < 7 || len(addr) > 15 || addr[0] < '0' || addr[0] > '9' {
+			return netip.Addr{}, ""
+		}
+	} else if strings.IndexByte(port, ':') < 0 {
+		// As in SplitHostPort, reject stray brackets in the port.
+		if strings.IndexByte(port, '[') >= 0 || strings.IndexByte(port, ']') >= 0 {
 			return netip.Addr{}, ""
 		}
 		addr = host

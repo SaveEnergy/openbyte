@@ -249,10 +249,36 @@ func TestUploadAccessLogIP(t *testing.T) {
 	}
 }
 
+func TestForwardedLiteralRequiresWholeHeader(t *testing.T) {
+	resolver := NewClientIPResolver(&config.Config{
+		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
+	})
+	const client = "198.51.100.1"
+	for _, header := range []string{"X-Forwarded-For", "X-Real-IP"} {
+		values := []string{client, " " + client, client + ":80", "[" + client + "]", "::ffff:" + client}
+		if header == "X-Forwarded-For" {
+			values = append(values, client+", 192.0.2.2", strings.Repeat("unknown,", 1000)+client)
+		}
+		for _, value := range values {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(header, value)
+			ip, literal := resolver.addrFromRequest(req)
+			want := ""
+			if value == client {
+				want = client
+			}
+			if ip.String() != client || literal != want {
+				t.Errorf("%s %.40q resolved to %v, literal %q, want %s and %q", header, value, ip, literal, client, want)
+			}
+		}
+	}
+}
+
 func BenchmarkRateLimitedAccessLog(b *testing.B) {
 	useAccessLogger(b, slog.NewTextHandler(io.Discard, nil))
 	for _, tc := range []struct{ name, remote, forwarded string }{
 		{"direct", "198.51.100.1:80", ""},
+		{"singleIPv4", "192.0.2.1:80", "198.51.100.1"},
 		{"proxy", "192.0.2.1:80", "198.51.100.1, 2001:db8::1, 192.0.2.2"},
 	} {
 		b.Run(tc.name, func(b *testing.B) {

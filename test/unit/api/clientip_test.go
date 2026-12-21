@@ -170,6 +170,13 @@ func TestClientIPResolverAddressForms(t *testing.T) {
 		remote, forwarded, want string
 	}{
 		{" 192.0.2.1:80 ", forwardedClientIP, "192.0.2.1"},
+		{"0.0.0.0", forwardedClientIP, "0.0.0.0"},
+		{"255.255.255.255", forwardedClientIP, "255.255.255.255"},
+		{"127.0.0.1:80]", forwardedClientIP, "unknown"},
+		{"127.0.0.1:[80", forwardedClientIP, "unknown"},
+		{"127.0.0.1:80:90", forwardedClientIP, "unknown"},
+		{"127.0.0.1:http", forwardedClientIP, forwardedClientIP},
+		{localhostWithPort, "unknown, 203.0.113.10, 10.1.1.1:443", forwardedClientIP},
 		{"[192.0.2.1]", forwardedClientIP, "192.0.2.1"},
 		{"192.0.02.1:80", forwardedClientIP, "unknown"},
 		{"[::ffff:192.0.2.1]:80", forwardedClientIP, "192.0.2.1"},
