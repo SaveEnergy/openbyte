@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/config"
@@ -13,6 +14,7 @@ import (
 
 type Router struct {
 	pingMetadata     string
+	pingBuffers      *sync.Pool
 	themes           *siteThemes
 	impressumURL     string
 	privacyURL       string
@@ -39,12 +41,20 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 	}
 	// The name is constant for this router. Let encoding/json escape it once.
 	nameJSON, _ := json.Marshal(serverName)
+	metadata := `,"server_name":` + string(nameJSON)
+	// Allow for a full IPv6 address, the closing quote and the closing brace.
+	pingSize := len(pingPrefix) + 39 + len(metadata) + 2
+
 	var webFS http.FileSystem
 	if cfg.WebRoot != "" {
 		webFS = http.Dir(cfg.WebRoot)
 	}
 	return &Router{
-		pingMetadata:     `,"server_name":` + string(nameJSON),
+		pingMetadata: metadata,
+		pingBuffers: &sync.Pool{New: func() any {
+			buf := make([]byte, pingSize)
+			return &buf
+		}},
 		themes:           newSiteThemes(cfg, resultsStore),
 		impressumURL:     cfg.ImpressumURL,
 		privacyURL:       cfg.PrivacyURL,
@@ -163,10 +173,19 @@ func (r *Router) ping(w http.ResponseWriter, req *http.Request) {
 	}
 	h[headerCacheControl] = fields[:1:1]
 	h[headerContentType] = fields[1:2:2]
-	writeJSONBody(w, r.pingJSON(req), http.StatusOK)
+
+	// Keep the bytes private until Write returns and erase the client IP
+	// before allowing another request to reuse the buffer.
+	buf := r.pingBuffers.Get().(*[]byte)
+	payload := r.appendPingJSON((*buf)[:0], req)
+	writeJSONBody(w, payload, http.StatusOK)
+	clear(*buf)
+	r.pingBuffers.Put(buf)
 }
 
-func (r *Router) pingJSON(req *http.Request) []byte {
+const pingPrefix = `{"client_ip":"`
+
+func (r *Router) appendPingJSON(buf []byte, req *http.Request) []byte {
 	// The browser uses exactly meta=1. Preserve URL.Query's handling of
 	// escaped parameters and repeated keys for other clients.
 	var metadata string
@@ -174,18 +193,12 @@ func (r *Router) pingJSON(req *http.Request) []byte {
 		metadata = r.pingMetadata
 	}
 
-	const prefix = `{"client_ip":"`
-	// Reserve room for the longest address in this family, the closing
-	// quote, optional pre-encoded metadata and the closing brace.
-	ip, _ := r.clientIPResolver.addrFromRequest(req)
-	maxAddrLen := 15
-	if ip.Is6() {
-		maxAddrLen = 39
-	}
-	buf := make([]byte, 0, len(prefix)+maxAddrLen+len(metadata)+2)
-	buf = append(buf, prefix...)
-	// Only zone-free numeric addresses can go directly inside JSON quotes.
-	if ip.IsValid() && ip.Zone() == "" {
+	ip, literal := r.clientIPResolver.addrFromRequest(req)
+	buf = append(buf, pingPrefix...)
+	// The resolver only returns a literal for validated canonical IPv4.
+	if literal != "" {
+		buf = append(buf, literal...)
+	} else if ip.IsValid() && ip.Zone() == "" {
 		buf = ip.AppendTo(buf)
 	} else {
 		buf = append(buf, unknownClientIP...)

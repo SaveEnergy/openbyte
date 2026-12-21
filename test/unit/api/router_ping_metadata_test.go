@@ -38,8 +38,20 @@ func TestPingBootstrapIncludesServerName(t *testing.T) {
 	}
 }
 
+type interleavedPingWriter struct {
+	*httptest.ResponseRecorder
+	handler http.Handler
+}
+
+func (w interleavedPingWriter) Write(body []byte) (int, error) {
+	// Complete a different ping while the first response still needs its bytes.
+	w.handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, pingAPIPath, nil))
+	return w.ResponseRecorder.Write(body)
+}
+
 func TestPingJSONMatchesStandardEncoder(t *testing.T) {
 	const name = "München \"West\"\n<edge> & \\test\u2028\xff"
+	const fullIPv6 = "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"
 	cfg := config.DefaultConfig()
 	cfg.ServerName = "  " + name + "  "
 	cfg.TrustProxyHeaders = true
@@ -49,6 +61,7 @@ func TestPingJSONMatchesStandardEncoder(t *testing.T) {
 	for _, tc := range []struct {
 		query, forwarded, wantIP, wantName string
 	}{
+		{"meta=1", fullIPv6, fullIPv6, name},
 		{"meta=1", "203.0.113.1, 2001:0db8::1, 10.1.1.1", "2001:db8::1", name},
 		{"m%65ta=%31", "::ffff:192.0.2.3", "192.0.2.3", name},
 		{"x=1&meta=1&meta=0", "10.1.1.1", clientLoopbackIP, name},
@@ -60,7 +73,7 @@ func TestPingJSONMatchesStandardEncoder(t *testing.T) {
 		req.Header.Set(headerForwardedFor, tc.forwarded)
 		req.Header.Set(headerRealIP, realIPHeaderValue)
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
+		handler.ServeHTTP(interleavedPingWriter{rec, handler}, req)
 
 		want, err := json.Marshal(struct {
 			ClientIP   string `json:"client_ip"`
@@ -82,6 +95,9 @@ func TestPlainPing(t *testing.T) {
 		wantIP     string
 	}{
 		{"203.0.113.10:12345", "203.0.113.10"},
+		{"[::ffff:203.0.113.10]:12345", "203.0.113.10"},
+		{"203.0.113.010:12345", "unknown"},
+		{"203.0.113.10\":12345", "unknown"},
 		{"[2001:db8::1]:4242", "2001:db8::1"},
 		{"[fe80::1%eth0]:80", "unknown"},
 		{"invalid", "unknown"},

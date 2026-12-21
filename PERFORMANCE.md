@@ -146,7 +146,10 @@ ping responses, complete upload-handler lifecycle, and SQLite result save/get.
 trusted proxies sending `X-Forwarded-For`, `X-Real-IP` or neither header,
 and the browser's `?meta=1` bootstrap. It reuses the
 response buffer to isolate request handling costs, including security
-headers and client IP resolution.
+headers and client IP resolution. Each router pools JSON buffers sized
+for an IPv6 address and its escaped server name. The handler clears the
+buffer after writing each response. A cold pool or a concurrent burst
+can require new buffers.
 Measure end-to-end latency separately with a browser.
 
 `BenchmarkDownloadParams` compares the browser's plain decimal query with an
