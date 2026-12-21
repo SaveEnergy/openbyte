@@ -231,12 +231,21 @@ func TestEmbeddedConditionalGzip(t *testing.T) {
 	}
 	request("GET", "gzip", "If-None-Match", `"old", W/"live"`, http.StatusNotModified)
 	request("HEAD", "gzip", "If-Match", `"old"`, http.StatusPreconditionFailed)
+	partial := request("GET", "gzip", "Range", "bytes=3-12", http.StatusPartialContent)
+	if partial.Header().Get("Content-Encoding") != "" || !bytes.Equal(partial.Body.Bytes(), asset.content.identity.data[3:13]) {
+		t.Fatal("byte range inherited a pending gzip load")
+	}
+	partial.Header().Add(headerCacheControl, "private")
+	partial.Header().Add("Vary", "Origin")
+	if partial.Header().Get("Vary") != "Accept-Encoding" || partial.Header().Get(headerContentType) != asset.contentType {
+		t.Fatalf("appending range headers corrupted another field: %v", partial.Header())
+	}
 	identity := request("GET", "identity", "If-Match", `"live"`, http.StatusOK)
 	if identity.Header().Get("Content-Encoding") != "" || !bytes.Equal(identity.Body.Bytes(), asset.content.identity.data) {
 		t.Fatal("identity request inherited a pending gzip load")
 	}
 	if calls != 0 {
-		t.Fatalf("bodyless or identity responses requested gzip %d times", calls)
+		t.Fatalf("bodyless, range or identity responses requested gzip %d times", calls)
 	}
 
 	head := request("HEAD", "gzip", "If-Match", `"live"`, http.StatusOK)
@@ -349,6 +358,9 @@ func TestEmbeddedMultipartRange(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if got := part.Header.Get(headerContentType); got != h.embedded["openbyte.js"].contentType {
+			t.Fatalf("unexpected range part type %q", got)
+		}
 		if got, err := io.ReadAll(part); err != nil || !bytes.Equal(got, want) {
 			t.Fatalf("part = %q, want %q, err=%v", got, want, err)
 		}
@@ -388,6 +400,10 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 			{"GET", "gzip", "If-Modified-Since", date, http.Header{"Content-Type": nil}},
 			{"HEAD", "identity", "If-Match", "*", http.Header{"Content-Encoding": {"custom"}}},
 			{"GET", "gzip", "Range", "bytes=10-20", nil},
+			{"HEAD", "gzip", "Range", "bytes=10-20", nil},
+			{"GET", "gzip", "Range", "bytes=10-20", http.Header{"Content-Type": nil}},
+			{"GET", "gzip", "Range", "bytes=10-20", http.Header{"Content-Type": {"application/custom"}, "Vary": {"Origin"}}},
+			{"GET", "gzip", "Range", "bytes=10-20,9999999-", nil},
 			{"GET", "gzip", "Range", "bytes=123-", nil},
 			{"GET", "gzip", "Range", "bytes=-5000", nil},
 			{"GET", "gzip", "Range", "bytes=9999999-", nil},
@@ -397,15 +413,23 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 			if tc.header != "" {
 				req.Header.Set(tc.header, tc.value)
 			}
-			got, want := httptest.NewRecorder(), httptest.NewRecorder()
-			for key, values := range tc.preset {
-				got.Header()[key], want.Header()[key] = values, values
+			compare := func() {
+				t.Helper()
+				got, want := httptest.NewRecorder(), httptest.NewRecorder()
+				for key, values := range tc.preset {
+					got.Header()[key], want.Header()[key] = values, values
+				}
+				embedded.ServeHTTP(got, req)
+				files.ServeHTTP(want, req)
+				if got.Code != want.Code || !reflect.DeepEqual(got.Header(), want.Header()) || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) {
+					t.Errorf("%s %+v range %q got %d %v (%d bytes), want %d %v (%d bytes)", path, tc, req.Header.Get("Range"),
+						got.Code, got.Header(), got.Body.Len(), want.Code, want.Header(), want.Body.Len())
+				}
 			}
-			embedded.ServeHTTP(got, req)
-			files.ServeHTTP(want, req)
-			if got.Code != want.Code || !reflect.DeepEqual(got.Header(), want.Header()) || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) {
-				t.Errorf("%s %+v got %d %v (%d bytes), want %d %v (%d bytes)", path, tc,
-					got.Code, got.Header(), got.Body.Len(), want.Code, want.Header(), want.Body.Len())
+			compare()
+			if strings.HasPrefix(tc.header, "If-") {
+				req.Header.Set("Range", "bytes=1-7")
+				compare()
 			}
 		}
 	}

@@ -128,19 +128,21 @@ precedence over the bundled page. `BenchmarkPrivacyPage` measures a warm
 GET to `/privacy` through the full router. Embedded files have no modification
 time, so date validators alone still allow a direct write. The same applies
 to `If-Match: *` and to specific `If-None-Match` tags when the response has
-no ETag. For embedded files without a range or ETag, a specific `If-Match`
+no ETag. For embedded files without an ETag, a specific `If-Match`
 without a wildcard can fail immediately with 412. After checking `If-Match`,
 the router can also answer `If-None-Match: *` with 304 when no representation
 headers need removal. The router groups preload links and cache headers in
 one allocation when middleware has not supplied links or Vary values.
-Ranges, more complex conditions and development files
-still use `http.ServeContent`. A 304 or 412 skips compression even on a
+The router checks these preconditions before range selection. More complex
+conditions and development files still use `http.ServeContent`.
+A 304 or 412 skips compression even on a
 cold cache. A successful HEAD still selects the same encoding and
 length as GET. When `ServeContent` sends a full embedded file after checking
 the conditions, it writes the selected bytes in chunks of at most 32 KiB
-without a temporary copy buffer. Conditional requests without a range
-reuse a response wrapper and reader, cleared after each use. Range requests
-keep their own reader because multipart writes can outlive the handler.
+without a temporary copy buffer. Conditional requests and single ranges
+reuse a response wrapper and reader, cleared after each use. Comma-separated
+ranges and repeated Range fields keep a private reader because multipart
+writes can outlive the handler.
 `BenchmarkEmbeddedConditionalBody` measures full conditional responses
 with a middleware-supplied ETag that differs from the client's tag.
 `BenchmarkEmbeddedConditional` covers warm requests and
@@ -294,8 +296,10 @@ selected entry needs its quality weight parsed.
 request and response buffer. It isolates handler time and allocations
 from network and TLS costs.
 `BenchmarkEmbeddedRange` exercises versioned script, font and artwork
-requests through the router. Go's `http.ServeContent` still checks validators
-and selects the byte ranges. For single ranges the server writes directly
+requests through the router. After preconditions pass, the router supplies
+the embedded content type unless middleware has set or suppressed it.
+Go's `http.ServeContent` selects the byte ranges and handles `If-Range`.
+For single ranges the server writes directly
 from the uncompressed embedded bytes in chunks of at most 32 KiB. Multipart
 responses use the standard library's MIME stream.
 `BenchmarkReturningVisit` runs the three requests that still reach the

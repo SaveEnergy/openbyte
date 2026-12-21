@@ -317,14 +317,15 @@ func firstHeader(h http.Header, name string) string {
 }
 
 func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string, links ...string) {
-	ranged := hasRange(r.Header)
+	ranges := r.Header["Range"]
+	ranged := len(ranges) > 0 && ranges[0] != ""
 	h := w.Header()
 	var status int
-	if asset.contentType != "" && !ranged {
+	if asset.contentType != "" {
 		status = embeddedStatus(r.Header, h)
 	}
 	// Full responses can skip ServeContent's temporary copy buffer.
-	if status == http.StatusOK {
+	if status == http.StatusOK && !ranged {
 		body := asset.content.selectBody(r.Header, false)
 		body.setHeaders(h, asset.contentType, cacheControl, true, links...)
 		w.WriteHeader(http.StatusOK)
@@ -334,109 +335,90 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 		return
 	}
 
+	// A range that passed preconditions can use the cached type unless
+	// middleware set or explicitly suppressed it.
+	var contentType string
+	if status == http.StatusOK {
+		if _, set := h[headerContentType]; !set {
+			contentType = asset.contentType
+		}
+	}
 	compressible := asset.content.compressed != nil
-	setEmbeddedCacheHeaders(h, cacheControl, compressible, links)
-	if status != 0 {
+	setEmbeddedCacheHeaders(h, contentType, cacheControl, compressible, links)
+	if status == http.StatusNotModified || status == http.StatusPreconditionFailed {
 		w.WriteHeader(status)
 		return
 	}
-	data := asset.content.identity.data
-	if !ranged {
-		// A multipart range can still be reading on a goroutine after
-		// ServeContent returns. Only reuse state for non-range responses.
-		reply := conditionalResponses.Get().(*conditionalResponse)
-		reply.ResponseWriter = w
-		reply.data = data
-		if compressible && requestAcceptsGzip(r.Header) {
-			reply.load = asset.content.compressed
-		} else {
-			reply.selected.Reset(data)
-		}
-		http.ServeContent(reply, r, name, time.Time{}, reply)
+
+	// Multipart reads can outlive ServeContent. Keep a private reader for
+	// range lists and repeated Range fields, even if only one range is valid.
+	reusable := len(ranges) == 0 || len(ranges) == 1 && !strings.Contains(ranges[0], ",")
+	var reply *conditionalResponse
+	if reusable {
+		reply = conditionalResponses.Get().(*conditionalResponse)
+	} else {
+		reply = new(conditionalResponse)
+	}
+	reply.ResponseWriter = w
+	reply.data = asset.content.identity.data
+	if !ranged && compressible && requestAcceptsGzip(r.Header) {
+		reply.load = asset.content.compressed
+	} else {
+		reply.selected.Reset(reply.data)
+	}
+	http.ServeContent(reply, r, name, time.Time{}, reply)
+	if reusable {
 		*reply = conditionalResponse{}
 		conditionalResponses.Put(reply)
-		return
 	}
-	if r.Method == http.MethodGet {
-		reply := &embeddedIdentityResponse{ResponseWriter: w, data: data}
-		reply.reader.Reset(data)
-		http.ServeContent(reply, r, name, time.Time{}, &reply.reader)
-		return
-	}
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
-func setEmbeddedCacheHeaders(h http.Header, cacheControl string, vary bool, links []string) {
-	if len(links) != 0 {
-		// Put preload links in the same response-local array as the cache
-		// headers. Preserve any middleware values and their spare capacity.
-		if cacheControl != "" && vary && len(h["Link"]) == 0 && len(h["Vary"]) == 0 {
-			fields := make([]string, 2+len(links))
-			fields[0], fields[1] = cacheControl, "Accept-Encoding"
-			copy(fields[2:], links)
-			h[headerCacheControl] = fields[:1:1]
-			h["Vary"] = fields[1:2:2]
-			h["Link"] = fields[2:]
-			return
-		}
+func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, vary bool, links []string) {
+	// Append to existing fields so we can reuse any spare capacity.
+	if len(links) > 0 && len(h["Link"]) > 0 {
 		h["Link"] = append(h["Link"], links...)
+		links = nil
+	}
+	if vary && len(h["Vary"]) > 0 {
+		h["Vary"] = append(h["Vary"], "Accept-Encoding")
+		vary = false
 	}
 
-	// Keep the two common values in one allocation owned by the response.
-	// Each slice has capacity one so appending to either field is safe.
-	if cacheControl != "" && vary && len(h["Vary"]) == 0 {
-		fields := [2][1]string{{cacheControl}, {"Accept-Encoding"}}
-		h[headerCacheControl] = fields[0][:]
-		h["Vary"] = fields[1][:]
-		return
-	}
+	// Pack the remaining fields into one response-local array. Cap each
+	// slice so Header.Add cannot overwrite a neighboring field.
+	n := len(links)
 	if cacheControl != "" {
-		h[headerCacheControl] = []string{cacheControl}
+		n++
 	}
 	if vary {
-		h["Vary"] = append(h["Vary"], "Accept-Encoding")
+		n++
+	}
+	if contentType != "" {
+		n++
+	}
+	fields := make([]string, n)
+	set := func(key, value string) {
+		fields[0] = value
+		h[key] = fields[:1:1]
+		fields = fields[1:]
+	}
+	if cacheControl != "" {
+		set(headerCacheControl, cacheControl)
+	}
+	if vary {
+		set("Vary", "Accept-Encoding")
+	}
+	if contentType != "" {
+		set(headerContentType, contentType)
+	}
+	if len(links) > 0 {
+		copy(fields, links)
+		h["Link"] = fields
 	}
 }
 
-// ServeContent handles validators and range parsing before writing the
-// selected portion of the uncompressed file.
-type embeddedIdentityResponse struct {
-	http.ResponseWriter
-	data   []byte
-	reader bytes.Reader
-}
-
-func (w *embeddedIdentityResponse) ReadFrom(r io.Reader) (int64, error) {
-	return copyEmbedded(w.ResponseWriter, r, &w.reader, w.data, &w.reader)
-}
-
-// ServeContent wraps its source in a LimitedReader for CopyN. Only write
-// from the cached bytes if the source is ours and the entire span is valid.
-// Multipart responses arrive on a separate pipe with their own MIME framing.
-func copyEmbedded(w http.ResponseWriter, r, source io.Reader, data []byte, reader *bytes.Reader) (int64, error) {
-	limit, ok := r.(*io.LimitedReader)
-	if !ok || limit.R != source || limit.N <= 0 || limit.N > int64(reader.Len()) {
-		return io.Copy(w, r)
-	}
-	start := len(data) - reader.Len()
-	var written int64
-	for limit.N > 0 {
-		// Preserve CopyN's 32 KiB writes and stop on the first write error.
-		size := min(limit.N, 32<<10)
-		end := start + int(size)
-		limit.N -= size
-		_, _ = reader.Seek(size, io.SeekCurrent)
-		n, err := bytes.NewReader(data[start:end:end]).WriteTo(w)
-		written += n
-		if err != nil {
-			return written, err
-		}
-		start = end
-	}
-	return written, nil
-}
-
-// embeddedStatus returns zero when ServeContent must decide the response.
+// embeddedStatus evaluates preconditions before range selection. Zero
+// leaves the decision to ServeContent. A 200 still permits a byte range.
 // Embedded files exist and have no modification date. Check If-Match first.
 func embeddedStatus(req, response http.Header) int {
 	match := firstHeader(req, "If-Match")
@@ -507,8 +489,30 @@ func (w *conditionalResponse) Seek(offset int64, whence int) (int64, error) {
 	return w.reader().Seek(offset, whence)
 }
 
+// ServeContent wraps its source in a LimitedReader for CopyN. Only write
+// from the cached bytes if the source is ours and the entire span is valid.
+// Multipart responses arrive on a separate pipe with their own MIME framing.
 func (w *conditionalResponse) ReadFrom(r io.Reader) (int64, error) {
-	return copyEmbedded(w.ResponseWriter, r, w, w.data, &w.selected)
+	limit, ok := r.(*io.LimitedReader)
+	if !ok || limit.R != w || limit.N <= 0 || limit.N > int64(w.selected.Len()) {
+		return io.Copy(w.ResponseWriter, r)
+	}
+	start := len(w.data) - w.selected.Len()
+	var written int64
+	for limit.N > 0 {
+		// Preserve CopyN's 32 KiB writes and stop on the first write error.
+		size := min(limit.N, 32<<10)
+		end := start + int(size)
+		limit.N -= size
+		_, _ = w.selected.Seek(size, io.SeekCurrent)
+		n, err := bytes.NewReader(w.data[start:end:end]).WriteTo(w.ResponseWriter)
+		written += n
+		if err != nil {
+			return written, err
+		}
+		start = end
+	}
+	return written, nil
 }
 
 func (w *conditionalResponse) WriteHeader(status int) {
