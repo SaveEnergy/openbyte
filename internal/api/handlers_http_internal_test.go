@@ -1,10 +1,6 @@
 package api
 
-import (
-	"net/http"
-	"net/http/httptest"
-	"testing"
-)
+import "testing"
 
 func TestIsJSONContentType(t *testing.T) {
 	t.Parallel()
@@ -20,15 +16,12 @@ func TestIsJSONContentType(t *testing.T) {
 		{"application/jsonp", false},
 		{"application/problem+json", false},
 		{"application/json; charset", false},
+		{"application/json; charset=utf-8; charset=ascii", false},
 		{"text/plain", false},
 		{"", false},
 	}
 	for _, tt := range cases {
-		req := httptest.NewRequest(http.MethodPost, "/", nil)
-		if tt.ct != "" {
-			req.Header.Set("Content-Type", tt.ct)
-		}
-		if got := isJSONContentType(req); got != tt.want {
+		if got := isJSONContentType(tt.ct); got != tt.want {
 			t.Errorf("Content-Type %q: got %v, want %v", tt.ct, got, tt.want)
 		}
 	}

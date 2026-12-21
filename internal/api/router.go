@@ -211,7 +211,7 @@ func (r *Router) appendPingJSON(buf []byte, req *http.Request) []byte {
 func (r *Router) HealthCheck(w http.ResponseWriter, req *http.Request) {
 	setJSONContentType(w.Header())
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write([]byte(`{"status":"ok"}`)); err != nil {
+	if _, err := w.Write(healthJSON); err != nil {
 		slog.Warn("health: write response", "error", err)
 	}
 }

@@ -15,6 +15,39 @@ const maxResultBodyBytes = 4096
 
 var errExpectedSingleObject = errors.New("request body must contain a single JSON object")
 
+// Fixed errors contain no request data. Encode each once and keep its
+// body read-only so concurrent responses can share the bytes.
+type resultErrorResponse struct {
+	status int
+	body   []byte
+}
+
+func newResultError(status int, message string) resultErrorResponse {
+	// Marshal the string just as for a dynamic error, including HTML escaping.
+	body, _ := json.Marshal(errorResponse{Error: message})
+	return resultErrorResponse{status: status, body: body}
+}
+
+func (e resultErrorResponse) write(w http.ResponseWriter) {
+	setResultHeaders(w.Header())
+	writeJSONBody(w, e.body, e.status)
+}
+
+var (
+	unsupportedResultType = newResultError(http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+	resultTooLarge        = newResultError(http.StatusRequestEntityTooLarge, "request body too large")
+	singleObjectRequired  = newResultError(http.StatusBadRequest, errExpectedSingleObject.Error())
+	invalidResultBody     = newResultError(http.StatusBadRequest, "invalid request body")
+	negativeResultField   = newResultError(http.StatusBadRequest, "numeric fields must be >= 0")
+	resultOutOfRange      = newResultError(http.StatusBadRequest, "values out of reasonable range")
+	resultFieldTooLong    = newResultError(http.StatusBadRequest, "field too long")
+	invalidResultID       = newResultError(http.StatusBadRequest, "invalid result ID")
+	resultNotFound        = newResultError(http.StatusNotFound, "result not found")
+	storeUnavailable      = newResultError(http.StatusServiceUnavailable, "store temporarily unavailable")
+	saveResultFailed      = newResultError(http.StatusInternalServerError, "failed to save result")
+	readResultFailed      = newResultError(http.StatusInternalServerError, "internal error")
+)
+
 type resultHandler struct {
 	store *results.Store
 }
@@ -44,9 +77,9 @@ type saveResultResponse struct {
 }
 
 func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
-	if contentType := r.Header.Get("Content-Type"); contentType != "" && !isJSONContentType(r) {
+	if contentType := r.Header.Get(headerContentType); contentType != "" && !isJSONContentType(contentType) {
 		httpbody.DrainAndClose(w, r)
-		respondResultError(w, "Content-Type must be application/json", http.StatusUnsupportedMediaType)
+		unsupportedResultType.write(w)
 		return
 	}
 
@@ -55,32 +88,32 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 		var maxBytesErr *http.MaxBytesError
 		switch {
 		case errors.As(err, &maxBytesErr):
-			respondResultError(w, "request body too large", http.StatusRequestEntityTooLarge)
+			resultTooLarge.write(w)
 		case errors.Is(err, errExpectedSingleObject):
-			respondResultError(w, errExpectedSingleObject.Error(), http.StatusBadRequest)
+			singleObjectRequired.write(w)
 		default:
-			respondResultError(w, "invalid request body", http.StatusBadRequest)
+			invalidResultBody.write(w)
 		}
 		return
 	}
 	if req == nil {
-		respondResultError(w, errExpectedSingleObject.Error(), http.StatusBadRequest)
+		singleObjectRequired.write(w)
 		return
 	}
 
 	if req.DownloadMbps < 0 || req.UploadMbps < 0 || req.LatencyMs < 0 ||
 		req.JitterMs < 0 || req.LoadedLatencyMs < 0 {
-		respondResultError(w, "numeric fields must be >= 0", http.StatusBadRequest)
+		negativeResultField.write(w)
 		return
 	}
 	if req.DownloadMbps > 100000 || req.UploadMbps > 100000 ||
 		req.LatencyMs > 60000 || req.JitterMs > 60000 || req.LoadedLatencyMs > 60000 {
-		respondResultError(w, "values out of reasonable range", http.StatusBadRequest)
+		resultOutOfRange.write(w)
 		return
 	}
 	if len(req.ServerName) > 200 || len(req.IPv4) > 45 || len(req.IPv6) > 45 ||
 		len(req.BufferbloatGrade) > 5 {
-		respondResultError(w, "field too long", http.StatusBadRequest)
+		resultFieldTooLong.write(w)
 		return
 	}
 
@@ -97,7 +130,7 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		slog.Warn("results: save failed", "error", err)
-		respondStoreError(w, err, "failed to save result")
+		respondStoreError(w, err, saveResultFailed)
 		return
 	}
 
@@ -107,30 +140,33 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !validResultID(id) {
-		respondResultError(w, "invalid result ID", http.StatusBadRequest)
+		invalidResultID.write(w)
 		return
 	}
 
 	result, err := h.store.Get(r.Context(), id)
 	if err != nil {
-		respondStoreError(w, err, "internal error")
+		respondStoreError(w, err, readResultFailed)
 		return
 	}
 	if result == nil {
-		respondResultError(w, "result not found", http.StatusNotFound)
+		resultNotFound.write(w)
 		return
 	}
 
 	respondResultJSON(w, result, http.StatusOK)
 }
 
-func respondResultError(w http.ResponseWriter, msg string, code int) {
-	respondResultJSON(w, errorResponse{Error: msg}, code)
+func respondResultJSON(w http.ResponseWriter, payload any, code int) {
+	setResultHeaders(w.Header())
+	marshalAndWriteJSON(w, payload, code)
 }
 
-func respondResultJSON(w http.ResponseWriter, payload any, code int) {
-	w.Header().Set(headerCacheControl, valueNoStore)
-	respondJSON(w, payload, code)
+func setResultHeaders(h http.Header) {
+	// Allocate once per response. Header.Add must not overwrite the next field.
+	values := [...][1]string{{valueNoStore}, {contentTypeJSON}}
+	h[headerCacheControl] = values[0][:]
+	h[headerContentType] = values[1][:]
 }
 
 func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
@@ -175,10 +211,10 @@ func isAlnumByte(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-func respondStoreError(w http.ResponseWriter, err error, fallback string) {
+func respondStoreError(w http.ResponseWriter, err error, fallback resultErrorResponse) {
 	if errors.Is(err, results.ErrStoreRetryable) {
-		respondResultError(w, "store temporarily unavailable", http.StatusServiceUnavailable)
+		storeUnavailable.write(w)
 		return
 	}
-	respondResultError(w, fallback, http.StatusInternalServerError)
+	fallback.write(w)
 }

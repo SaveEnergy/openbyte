@@ -47,10 +47,11 @@ func BenchmarkRespondJSON(b *testing.B) {
 	}
 }
 
-// Include SQLite and JSON encoding with a cancellable request, without
+// Invalid IDs are rejected before the SQLite lookup.
+// Include SQLite on hits and misses with a cancellable request, without
 // timing the router or writing an access log for every iteration.
 func BenchmarkGetResult(b *testing.B) {
-	for _, name := range []string{"hit", "miss"} {
+	for _, name := range []string{"hit", "miss", "invalid"} {
 		b.Run(name, func(b *testing.B) {
 			store, err := results.New(filepath.Join(b.TempDir(), "results.db"), 10)
 			if err != nil {
@@ -58,7 +59,10 @@ func BenchmarkGetResult(b *testing.B) {
 			}
 			b.Cleanup(store.Close)
 			id, status := "notFound", http.StatusNotFound
-			if name == "hit" {
+			switch name {
+			case "invalid":
+				id, status = "short", http.StatusBadRequest
+			case "hit":
 				status = http.StatusOK
 				id, err = store.Save(b.Context(), results.Result{
 					DownloadMbps: 500.5, UploadMbps: 100.2, LatencyMs: 8.1, JitterMs: 0.5,

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/saveenergy/openbyte/internal/results"
@@ -28,10 +29,34 @@ func TestValidResultID(t *testing.T) {
 	}
 }
 
+func TestResultErrorResponseIsolation(t *testing.T) {
+	h := &resultHandler{}
+	reject := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/results", strings.NewReader(`{"upload_mbps":-1}`))
+		req.Header.Set(headerContentType, contentTypeJSON)
+		h.save(rec, req)
+		if rec.Code != http.StatusBadRequest || rec.Body.String() != `{"error":"numeric fields must be \u003e= 0"}` {
+			t.Fatalf("unexpected error response %d %q", rec.Code, rec.Body.String())
+		}
+		return rec
+	}
+	first := reject().Header()
+	first.Add(headerCacheControl, "private")
+	if first.Get(headerContentType) != contentTypeJSON {
+		t.Fatal("appending Cache-Control changed Content-Type")
+	}
+	first[headerContentType][0] = "changed"
+	second := reject().Header()
+	if second.Get(headerContentType) != contentTypeJSON || second.Get(headerCacheControl) != valueNoStore || first.Get(headerContentType) != "changed" {
+		t.Fatal("result responses shared header storage")
+	}
+}
+
 func TestRetryableStoreErrorsMapToServiceUnavailable(t *testing.T) {
 	err := errors.Join(results.ErrStoreRetryable, errors.New("sqlite busy"))
 	rec := httptest.NewRecorder()
-	respondStoreError(rec, err, "internal error")
+	respondStoreError(rec, err, readResultFailed)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
