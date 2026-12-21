@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,6 +52,25 @@ func BenchmarkUploadHandler(b *testing.B) {
 				}
 			})
 		})
+	}
+}
+
+// Exercise the server deadline path without socket I/O. A plain response
+// recorder, as used in BenchmarkUploadHandler, needs the fallback timer.
+func BenchmarkUploadServerDeadline(b *testing.B) {
+	h := NewSpeedTestHandler(200, 300, 64, nil)
+	ctx := context.WithValue(b.Context(), http.ServerContextKey, &http.Server{})
+	data := make([]byte, 4096)
+	body := bytes.NewReader(data)
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, testPathAPIUpload, body)
+	b.ReportAllocs()
+	for b.Loop() {
+		body.Reset(data)
+		w := &uploadDeadlineWriter{httptest.NewRecorder(), 1}
+		h.Upload(w, req)
+		if w.Code != http.StatusOK || w.accept != 0 || body.Len() != 0 {
+			b.Fatal("upload did not complete with a read deadline")
+		}
 	}
 }
 
@@ -168,7 +188,7 @@ func BenchmarkReadUploadBody(b *testing.B) {
 			for b.Loop() {
 				body.Reset(data)
 				buf := handler.uploadBufPool.Get().(*uploadBuffer)
-				n, failed := buf.readUploadBody(req, nil, deadline)
+				n, failed := buf.readUploadBody(req, nil, deadline, nil)
 				handler.uploadBufPool.Put(buf)
 				if failed || n != bodySize {
 					b.Fatalf("readUploadBody: n=%d failed=%v", n, failed)

@@ -269,9 +269,15 @@ and returns it to the pool after the response write. At the default limit
 of 200 simultaneous uploads, active buffers total at most 12.5 MiB.
 This excludes idle pooled buffers, socket queues and the HTTP and TLS stacks.
 
-Uploads also pool the timer that closes a stalled request body. Only timers
-stopped before expiry return to the pool, after clearing the body reference.
-An expired timer stays with its callback until it finishes.
+Server uploads rely on the HTTP read deadline. If setting or refreshing it
+fails, a pooled timer closes the body at the original cutoff, including any
+earlier request deadline. Standalone handlers without a server context arm
+that timer immediately. Only timers stopped before expiry return to the pool,
+after clearing the body reference. An expired timer stays with its callback
+until it finishes.
+`BenchmarkUploadServerDeadline` exercises the server path with a 4 KiB
+body and a writer that accepts the deadline. `BenchmarkUploadHandler`
+uses a plain response recorder and exercises the fallback.
 
 ## Profiling
 

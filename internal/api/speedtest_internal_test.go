@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -209,7 +210,7 @@ func TestTransferDeadlineRefresh(t *testing.T) {
 				want := []int{5, 6, 7, 8, 8, 8, 8}
 				if direction == "upload" {
 					req := httptest.NewRequest(http.MethodPost, testPathAPIUpload, s)
-					n, failed := new(uploadBuffer).readUploadBody(req, http.NewResponseController(s), start.Add(duration))
+					n, failed := new(uploadBuffer).readUploadBody(req, http.NewResponseController(s), start.Add(duration), nil)
 					if failed || n != 8 {
 						t.Fatalf("read %d bytes, failed=%v", n, failed)
 					}
@@ -271,6 +272,75 @@ func TestUploadTimerReuse(t *testing.T) {
 			t.Fatal("an expired timer must stay with its running callback")
 		}
 	})
+}
+
+type uploadDeadlineWriter struct {
+	*httptest.ResponseRecorder
+	accept int
+}
+
+func (w *uploadDeadlineWriter) SetReadDeadline(time.Time) error {
+	if w.accept == 0 {
+		return http.ErrNotSupported
+	}
+	w.accept--
+	return nil
+}
+
+func TestUploadCloseTimerFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		server bool
+		accept int
+	}{
+		{"standalone", false, 4},
+		{"unsupported", true, 0},
+		{"refresh fails", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h := NewSpeedTestHandler(1, 10, 1, nil)
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+				defer cancel()
+				if tc.server {
+					ctx = context.WithValue(ctx, http.ServerContextKey, &http.Server{})
+				}
+				body, writer := io.Pipe()
+				defer writer.Close()
+				// Pass two refresh points, then stall. A failed refresh
+				// must still honor the original three-second deadline.
+				go func() {
+					for range 2 {
+						time.Sleep(time.Second)
+						_, _ = writer.Write([]byte{1})
+					}
+				}()
+				req := httptest.NewRequestWithContext(ctx, http.MethodPost, testPathAPIUpload, body)
+				w := &uploadDeadlineWriter{httptest.NewRecorder(), tc.accept}
+				start := time.Now()
+				h.Upload(w, req)
+				if elapsed := time.Since(start); elapsed != 3*time.Second || w.Code != http.StatusInternalServerError {
+					t.Fatalf("stalled upload ended after %v with status %d", elapsed, w.Code)
+				}
+				assertSlotsEmpty(t, &h.uploads)
+			})
+		})
+	}
+}
+
+func TestServerUploadUsesReadDeadline(t *testing.T) {
+	h := NewSpeedTestHandler(1, 10, 1, nil)
+	h.uploadTimerPool.New = func() any {
+		t.Fatal("allocated a backup timer despite a working server deadline")
+		return nil
+	}
+	ctx := context.WithValue(t.Context(), http.ServerContextKey, &http.Server{})
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, testPathAPIUpload, bytes.NewBufferString("upload"))
+	w := &uploadDeadlineWriter{httptest.NewRecorder(), 1}
+	h.Upload(w, req)
+	if w.Code != http.StatusOK || w.accept != 0 {
+		t.Fatalf("status %d, unused read deadlines %d", w.Code, w.accept)
+	}
 }
 
 type observedUploadReader struct {

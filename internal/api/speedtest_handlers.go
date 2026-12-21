@@ -53,10 +53,23 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		deadline = requestDeadline
 	}
 	controller := http.NewResponseController(w)
-	closeTimer := h.uploadTimerPool.Get().(*uploadTimer)
-	closeTimer.start(r.Body, deadline)
+
+	// net/http enforces a successful read deadline on the request body.
+	// Standalone bodies may be unrelated to the writer. Guard those from
+	// the start, and fall back to the same absolute cutoff on any failed
+	// deadline refresh, even if an earlier refresh succeeded.
+	var closeTimer *uploadTimer
+	startCloseTimer := func() {
+		if closeTimer == nil {
+			closeTimer = h.uploadTimerPool.Get().(*uploadTimer)
+			closeTimer.start(r.Body, deadline)
+		}
+	}
+	if readCtx.Value(http.ServerContextKey) == nil {
+		startCloseTimer()
+	}
 	defer func() {
-		if closeTimer.stop() {
+		if closeTimer != nil && closeTimer.stop() {
 			h.uploadTimerPool.Put(closeTimer)
 		}
 	}()
@@ -64,7 +77,7 @@ func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	// Read and acknowledge with one buffer. Keep it until Write returns.
 	buf := h.uploadBufPool.Get().(*uploadBuffer)
 	defer h.uploadBufPool.Put(buf)
-	totalBytes, readFailed := buf.readUploadBody(r, controller, deadline)
+	totalBytes, readFailed := buf.readUploadBody(r, controller, deadline, startCloseTimer)
 	if readFailed {
 		httpbody.Abort(w, r)
 		respondEncodedJSON(w, uploadFailedJSON, http.StatusInternalServerError)
