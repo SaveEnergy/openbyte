@@ -278,9 +278,13 @@ to the cache. `WEB_ROOT` files use a separate pool with 32 KiB input buffers
 so slow reads cannot occupy the embedded slots. `BenchmarkWebRootColdGzip`
 measures recompression of a changed script from an open file.
 `BenchmarkWebRootResponse` includes opening the file and checking its metadata.
-It measures cold 304 and 412 responses, a cached gzip GET, identity GETs
-with and without a stale date, and a 4 KiB range. The server still opens
-and checks the file on every request. When `If-Modified-Since` exactly
+It measures 304 and 412 responses with an empty gzip cache, a cached gzip
+GET, identity GETs with and without a stale date, and a 4 KiB range.
+The server opens and checks the file on every request. Each allowlisted
+`WEB_ROOT` path reuses its formatted HTTP date while the modification
+second stays the same. The date lock covers only formatting and comparison.
+Gzip invalidation still checks file size and the full timestamp.
+When `If-Modified-Since` exactly
 matches the current file's HTTP date and no other precondition competes,
 the handler returns 304 before choosing an encoding or processing a range.
 This also applies to fonts and images. For other identity requests,

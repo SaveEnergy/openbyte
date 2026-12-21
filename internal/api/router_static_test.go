@@ -1,8 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/saveenergy/openbyte/web"
 )
@@ -37,13 +41,38 @@ func TestStaticHTMLCachePolicy(t *testing.T) {
 	}
 }
 
-func TestIsAllowedStaticAssetRejectsUnbundledFiles(t *testing.T) {
+func TestWebRootRejectsUnbundledFiles(t *testing.T) {
 	t.Parallel()
 
-	if isAllowedStaticAsset("fonts/unbundled.woff2") {
-		t.Fatal("expected unbundled font rejected")
+	files := fstest.MapFS{
+		"fonts/unbundled.woff2": {Data: []byte("private font")},
+		"embed.go":              {Data: []byte("private source")},
 	}
-	if isAllowedStaticAsset("embed.go") {
-		t.Fatal("expected source file rejected")
+	h := newStaticAllowlistHandler(http.FS(files))
+	for name := range files {
+		if got := serveStaticRequest(h, http.MethodGet, "/"+name, "", ""); got.Code != http.StatusNotFound {
+			t.Errorf("%s returned %d, want 404", name, got.Code)
+		}
+	}
+}
+
+func TestWebRootDateChanges(t *testing.T) {
+	const name = "openbyte.js"
+	file := &fstest.MapFile{Data: []byte("current")}
+	h := newStaticAllowlistHandler(http.FS(fstest.MapFS{name: file}))
+	req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
+	original := time.Unix(1_700_000_000, 0).UTC()
+	req.Header.Set("If-Modified-Since", original.Format(http.TimeFormat))
+
+	// Check both a newer file and a rollback within the original HTTP second.
+	for _, offset := range []time.Duration{0, time.Second, time.Millisecond, 2 * time.Second} {
+		file.ModTime = original.Add(offset)
+		got, want := httptest.NewRecorder(), httptest.NewRecorder()
+		h.ServeHTTP(got, req)
+		http.ServeContent(want, req, name, file.ModTime, bytes.NewReader(file.Data))
+		if got.Code != want.Code || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) ||
+			got.Header().Get("Last-Modified") != want.Header().Get("Last-Modified") {
+			t.Errorf("mtime %v returned %d %v, want %d %v", file.ModTime, got.Code, got.Header(), want.Code, want.Header())
+		}
 	}
 }

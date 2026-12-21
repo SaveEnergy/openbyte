@@ -144,18 +144,34 @@ type embeddedAsset struct {
 	contentType string
 }
 
+// Each allowed WEB_ROOT file has one scratch buffer for its HTTP date.
+// Only the date comparison holds the lock, never file or response I/O.
+type webRootDate struct {
+	mu     sync.Mutex
+	second int64
+	text   [len(http.TimeFormat)]byte
+	valid  bool
+}
+
 type staticAssetHandler struct {
 	embedded map[string]embeddedAsset
 
 	// Only development files can change under a running server.
 	webFS     http.FileSystem
+	webDates  map[string]*webRootDate
 	gzipMu    sync.Mutex
 	gzipCache map[string]*staticGzipAsset
 }
 
 func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
 	if webFS != nil {
-		return &staticAssetHandler{webFS: webFS, gzipCache: make(map[string]*staticGzipAsset)}
+		// Freeze the allowlist at setup. No request path can add an entry.
+		dates := make([]webRootDate, len(embeddedRelease.files))
+		allowed := make(map[string]*webRootDate, len(dates))
+		for name := range embeddedRelease.files {
+			allowed[name] = &dates[len(allowed)]
+		}
+		return &staticAssetHandler{webFS: webFS, webDates: allowed, gzipCache: make(map[string]*staticGzipAsset)}
 	}
 	assets := make(map[string]embeddedAsset, len(embeddedRelease.files))
 	for name, data := range embeddedRelease.files {
@@ -252,7 +268,8 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		asset.serve(w, r, file, valueNoStore)
 		return
 	}
-	if h.webFS == nil || strings.Contains(name, "..") || !isAllowedStaticAsset(name) {
+	date := h.webDates[name]
+	if date == nil || strings.Contains(name, "..") {
 		http.NotFound(w, r)
 		return
 	}
@@ -272,7 +289,7 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 	if vary {
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
-	if modified := firstHeader(r.Header, "If-Modified-Since"); modified != "" && matchesWebRootDate(r.Header, modTime, modified) {
+	if modified := firstHeader(r.Header, "If-Modified-Since"); modified != "" && date.matches(r.Header, modTime, modified) {
 		writeNotModified(w, modified)
 		return
 	}
@@ -442,14 +459,22 @@ func hasWebRootDate(modTime time.Time) bool {
 // Browsers usually echo Last-Modified exactly. Compare every byte with the
 // current file date before selecting an encoding or processing a range.
 // Leave competing validators to the normal precondition checks.
-func matchesWebRootDate(req http.Header, modTime time.Time, modified string) bool {
+func (d *webRootDate) matches(req http.Header, modTime time.Time, modified string) bool {
 	if len(modified) != len(http.TimeFormat) || !hasWebRootDate(modTime) ||
 		firstHeader(req, "If-Match") != "" || firstHeader(req, "If-None-Match") != "" ||
 		firstHeader(req, "If-Unmodified-Since") != "" {
 		return false
 	}
-	var buf [len(http.TimeFormat)]byte
-	return modified == string(modTime.UTC().AppendFormat(buf[:0], http.TimeFormat))
+	// Stat supplies the current timestamp on every request. Only its
+	// representation on the wire has whole-second precision.
+	second := modTime.Unix()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.valid || d.second != second {
+		d.second = second
+		d.valid = len(modTime.UTC().AppendFormat(d.text[:0], http.TimeFormat)) == len(d.text)
+	}
+	return d.valid && modified == string(d.text[:])
 }
 
 // Each entity tag takes precedence over its corresponding date. As in
@@ -1003,9 +1028,4 @@ func staticPageName(name string) string {
 	default:
 		return name
 	}
-}
-
-func isAllowedStaticAsset(name string) bool {
-	_, ok := embeddedRelease.files[name]
-	return ok
 }
