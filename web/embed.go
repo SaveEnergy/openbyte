@@ -9,11 +9,11 @@ const StandaloneBundlePrefix = "// openByte:standalone\n"
 //go:embed *.html *.css *.js *.svg fonts/* themes/*.webp themes/*.svg
 var Assets embed.FS
 
-// AssetDigests contains build-time SHA-256 sums, separate from the public
-// files. Plain Go builds use the empty manifest and hash the sources at startup.
+// AssetRevisions is private build metadata. Plain Go builds use the empty
+// manifest and prepare the source graph at startup.
 //
-//go:embed digests.json
-var AssetDigests []byte
+//go:embed revisions.json
+var AssetRevisions []byte
 
 // Keep editor files and the stylesheet sources out of the public allowlist.
 //

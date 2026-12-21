@@ -2,6 +2,8 @@ package api
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,11 @@ import (
 
 	"github.com/saveenergy/openbyte/web"
 )
+
+func contentRevision(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:web.RevisionBytes])
+}
 
 func TestConcurrentAssetPreparation(t *testing.T) {
 	var wg sync.WaitGroup
@@ -33,15 +40,40 @@ func TestConcurrentAssetPreparation(t *testing.T) {
 }
 
 func TestEmbeddedAssetRevisionsMatchContent(t *testing.T) {
-	want := buildAssetRelease(web.Assets, embeddedAssetNames(), nil)
+	want := buildAssetRelease(web.ReadAssets(web.Assets), nil)
 	got := embeddedRelease()
+	for name, data := range want.files {
+		if !bytes.Equal(got.files[name], data) {
+			t.Errorf("%s still needs rewriting", name)
+		}
+	}
 	for name, revision := range want.revisions {
 		if got.revisions[name] != revision {
 			t.Errorf("%s revision = %q, want %q", name, got.revisions[name], revision)
 		}
 	}
-	if _, ok := got.files["digests.json"]; ok {
+	if _, ok := got.files["revisions.json"]; ok {
 		t.Fatal("build metadata must not be a public asset")
+	}
+}
+
+func TestAssetManifestCannotAddRoutes(t *testing.T) {
+	files := map[string][]byte{"index.html": {}, "main.js": {}, "site.css": {}}
+	rev := contentRevision(nil)
+	for name, revisions := range map[string]web.Revisions{
+		"private":   {"main.js": rev, "site.css": rev, "admin/editor.js": rev},
+		"page":      {"main.js": rev, "site.css": rev, "index.html": rev},
+		"missing":   {"main.js": rev},
+		"malformed": {"main.js": "{revision}", "site.css": rev},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("invalid build metadata accepted")
+				}
+			}()
+			buildAssetRelease(files, revisions)
+		})
 	}
 }
 
@@ -59,7 +91,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		"themes/mist.webp": {Data: []byte("art")},
 	}
 	names := slices.Sorted(maps.Keys(files))
-	before := buildAssetRelease(files, names, nil)
+	before := buildAssetRelease(web.ReadAssets(files), nil)
 	if string(before.files["results.js"]) != "showResult()" || before.revisions["results.js"] != contentRevision([]byte("showResult()")) {
 		t.Fatal("standalone revisions must cover exactly the delivered script")
 	}
@@ -80,7 +112,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		t.Run(change.file, func(t *testing.T) {
 			data := files[change.file].Data
 			files[change.file].Data = append(data, '!')
-			after := buildAssetRelease(files, names, nil)
+			after := buildAssetRelease(web.ReadAssets(files), nil)
 			files[change.file].Data = data
 			for _, name := range names {
 				if name == "index.html" {
@@ -160,7 +192,8 @@ func TestEmbeddedStylesheet(t *testing.T) {
 			t.Fatalf("%s missing or out of cascade order", file)
 		}
 	}
-	dev := newStaticAllowlistHandler(http.FS(web.Assets))
+	// WEB_ROOT serves the operator's original sources, even in a bundled binary.
+	dev := newStaticAllowlistHandler(http.FS(fstest.MapFS{"site.css": {Data: []byte(`@import "base.css";`)}}))
 	if !strings.Contains(serveStaticRequest(dev, "GET", "/site.css", "", "").Body.String(), `@import "base.css";`) {
 		t.Fatal("development should serve the editable stylesheet imports")
 	}
@@ -249,10 +282,10 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 		}
 	}
 	router := NewRouter(nil, nil)
-	router.webFS = http.FS(web.Assets)
+	router.webFS = http.FS(fstest.MapFS{"index.html": {Data: []byte(`<link href="site.css">`)}})
 	dev := router.SetupRoutes()
 	rec := serveStaticRequest(dev, "GET", "/", "", "")
-	if strings.Contains(rec.Body.String(), "/assets/") || serveStaticRequest(dev, "GET", url("site.css"), "", "").Code != 404 {
+	if rec.Code != http.StatusOK || rec.Body.String() != `<link href="site.css">` || serveStaticRequest(dev, "GET", url("site.css"), "", "").Code != 404 {
 		t.Fatal("WEB_ROOT must not use immutable links")
 	}
 }

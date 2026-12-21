@@ -4,12 +4,9 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
-	"io/fs"
 	"log"
 	"os"
-	"path"
 	"path/filepath"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -32,15 +29,7 @@ func main() {
 		}
 		files[filepath.Join("web", name)] = target
 	}
-	digests := make(map[string][]byte)
-	writeHashed := func(name string, data []byte) {
-		write(name, data)
-		if path.Ext(name) == ".js" {
-			data = bytes.TrimPrefix(data, []byte(web.StandaloneBundlePrefix))
-		}
-		sum := sha256.Sum256(data)
-		digests[name] = sum[:]
-	}
+	assets := web.ReadAssets(web.Assets)
 
 	// Minify state separately so direct imports and the page share one instance.
 	// The worker runs in a separate realm and needs no external imports.
@@ -75,36 +64,10 @@ func main() {
 		if entry == "results.js" || entry == "privacy.js" {
 			data = append([]byte(web.StandaloneBundlePrefix), data...)
 		}
-		writeHashed(entry, data)
+		assets[entry] = data
 	}
 
-	// Snapshot unbundled scripts, fonts and images alongside their hashes so
-	// later source edits can't change the embedded bytes under a stale revision.
-	err := fs.WalkDir(web.Assets, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || digests[name] != nil {
-			return err
-		}
-		switch path.Ext(name) {
-		case ".js", ".woff2", ".webp", ".svg":
-			data, err := web.Assets.ReadFile(name)
-			if err != nil {
-				return err
-			}
-			writeHashed(name, data)
-		}
-		return nil
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	manifest, err := json.Marshal(digests)
-	if err != nil {
-		log.Fatal(err)
-	}
-	write("digests.json", manifest)
-
-	// Compact both public styles and private theme sources. Keep site.css
-	// intact so the server can expand its imports in cascade order.
+	// Keep site.css intact until Prepare expands the imports in cascade order.
 	styles := api.Build(api.BuildOptions{
 		EntryPoints:      []string{"web/*.css", "web/themes/*.css"},
 		Outbase:          "web",
@@ -124,28 +87,39 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if name != "site.css" {
+		name = filepath.ToSlash(name)
+		if _, public := assets[name]; !public {
 			write(name, file.Contents)
+		} else if name != "site.css" {
+			assets[name] = file.Contents
 		}
 	}
 
 	// Downloading the original module graph would defeat bundling. Only
 	// preload the one dependency still imported by the home page.
 	for _, name := range []string{"index.html", "results.html", "privacy.html"} {
-		page, err := os.ReadFile(filepath.Join("web", name))
-		if err != nil {
-			log.Fatal(err)
-		}
 		var html bytes.Buffer
-		for line := range bytes.Lines(page) {
+		for line := range bytes.Lines(assets[name]) {
 			if bytes.Contains(line, []byte(`rel="modulepreload"`)) && !bytes.Contains(line, []byte(`href="/state.js"`)) {
 				continue
 			}
 			// Retain line breaks between inline elements.
 			html.Write(bytes.TrimLeft(line, " \t"))
 		}
-		write(name, html.Bytes())
+		assets[name] = html.Bytes()
 	}
+
+	// Snapshot every public file together with its revision, including files
+	// that esbuild left untouched. Later source edits cannot change these URLs.
+	revisions, _ := web.Prepare(assets)
+	for name, data := range assets {
+		write(name, data)
+	}
+	manifest, err := json.Marshal(revisions)
+	if err != nil {
+		log.Fatal(err)
+	}
+	write("revisions.json", manifest)
 
 	overlay, err := json.Marshal(map[string]any{"Replace": files})
 	if err != nil {

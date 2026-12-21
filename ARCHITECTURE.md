@@ -32,18 +32,17 @@ Measurement pings return only the client IP.
   `scripts/build-web` to bundle the three page entry points and the worker
   with esbuild. The Go embed overlay also compacts public and theme CSS,
   trims HTML indentation and removes redundant module preloads without
-  writing to `web/`. It snapshots scripts, fonts and images alongside
-  their SHA-256 digests so startup can reuse those hashes. The digest
-  manifest and theme stylesheet sources stay outside the public allowlist.
-  Plain `go build` embeds the source graph and hashes it at startup.
+  writing to `web/`. The builder expands the flat imports in `web/site.css`,
+  rewrites font links, hashes the finished stylesheets and inserts versioned
+  URLs into HTML. It embeds the resulting files alongside a private revision
+  manifest. Plain `go build` runs the same preparation at server startup.
 - The release build marks the self-contained results and privacy scripts
   for independent caching. The home page, shared state and worker keep one
   URL prefix so relative imports resolve consistently. Plain Go builds use
   one revision for the source module graph. Fonts and images have individual
-  revisions. While opening SQLite, the server expands the flat imports in
-  `web/site.css`, rewrites font links and hashes each finished stylesheet.
-  Routes and themes share the completed release before the server starts
-  accepting requests. Theme publication uses the same artwork URL for
+  revisions. While opening SQLite, the server checks the revision list
+  against the public embedded files. The manifest and private theme
+  stylesheets cannot add routes. Theme publication uses the same artwork URL for
   the CSS and the home page preload.
   Only matching revisions receive a year of immutable caching. Earlier tabs
   can still fetch modules after a rollout with `no-store`. HTML, branding

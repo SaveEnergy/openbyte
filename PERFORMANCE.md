@@ -67,12 +67,14 @@ The second worker can reuse that response from the browser cache.
 
 The release build also strips CSS whitespace and comments, including in
 the theme files used to generate `/branding.css` on every deployment.
-It preserves the import list in `site.css` and trims leading indentation
-from the three public HTML pages. The generated files and Go overlay live
-under `bin/web/`. Plain `go build` and `make dev` use the original sources.
+It expands the imports in `site.css` in cascade order, trims leading
+indentation from the three public HTML pages and inserts versioned links.
+The finished files, private revision manifest and Go overlay live under
+`bin/web/`. Plain `go build` prepares the original sources at startup.
+`make dev` serves editable files directly from `web/`.
 Compare the same build path on both sides when measuring unrelated changes.
 
-The server hashes the results and privacy bundles individually. Updating
+The builder hashes the results and privacy bundles individually. Updating
 just the results script leaves the home page scripts cached.
 
 The release build selects translation groups with `import.meta.catalog`.
@@ -88,8 +90,8 @@ relative imports or worker URLs. The home page shares its revision with
 the state module and worker. Unbundled builds keep a single script revision.
 
 Returning visitors can reuse fonts and scene artwork across script and
-style changes. Each stylesheet gets its own revision after the server
-expands the local imports in `web/site.css` and inserts the versioned font
+style changes. Each stylesheet gets its own revision after the shared
+preparation step expands the local imports and inserts the versioned font
 URLs. Changing a font therefore also invalidates the stylesheets that
 reference it. HTML, branding and ping are still fetched on each visit.
 
