@@ -219,7 +219,7 @@ func TestBrandLogoFollowsSymlinkToRegularImage(t *testing.T) {
 func TestBrandLogoRejectsUnsafeFiles(t *testing.T) {
 	dir := t.TempDir()
 	var valid bytes.Buffer
-	if err := png.Encode(&valid, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+	if err := png.Encode(&valid, image.NewNRGBA(image.Rect(0, 0, 320, 96))); err != nil {
 		t.Fatal(err)
 	}
 	validPath := filepath.Join(dir, "valid.png")
@@ -243,7 +243,7 @@ func TestBrandLogoRejectsUnsafeFiles(t *testing.T) {
 		t.Fatalf("write SVG logo: %v", err)
 	}
 	truncated := filepath.Join(dir, "truncated.png")
-	if err := os.WriteFile(truncated, pngHeader(2, 2), 0o600); err != nil {
+	if err := os.WriteFile(truncated, pngHeader(320, 96), 0o600); err != nil {
 		t.Fatalf("write truncated PNG logo: %v", err)
 	}
 
@@ -270,6 +270,18 @@ func TestBrandLogoRejectsUnsafeFiles(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// The light header is valid, but the raster is missing. Report that
+	// first even if the dark file fails before its raster can be checked.
+	for _, dark := range []string{truncated, text, filepath.Join(dir, "missing.png")} {
+		cfg := config.DefaultConfig()
+		cfg.BrandLogoPathLight, cfg.BrandLogoPathDark = truncated, dark
+		err := cfg.Validate()
+		if err == nil || !strings.Contains(err.Error(), "BRAND_LOGO_PATH_LIGHT") ||
+			!strings.Contains(err.Error(), "image data is malformed") {
+			t.Fatalf("dark path %q: expected light raster error, got %v", dark, err)
+		}
 	}
 }
 

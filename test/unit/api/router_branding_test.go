@@ -153,10 +153,10 @@ func TestBrandLogoReturnsNotFoundWhenUnset(t *testing.T) {
 
 func TestBrandLogosServeThemeSnapshots(t *testing.T) {
 	var light, dark bytes.Buffer
-	if err := png.Encode(&light, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+	if err := png.Encode(&light, image.NewNRGBA(image.Rect(0, 0, 320, 96))); err != nil {
 		t.Fatal(err)
 	}
-	if err := jpeg.Encode(&dark, image.NewNRGBA(image.Rect(0, 0, 3, 3)), nil); err != nil {
+	if err := jpeg.Encode(&dark, image.NewNRGBA(image.Rect(0, 0, 256, 128)), nil); err != nil {
 		t.Fatal(err)
 	}
 	lightPath := filepath.Join(t.TempDir(), "light.png")

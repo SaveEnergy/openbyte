@@ -272,58 +272,72 @@ func (c *Config) loadBrandLogo() error {
 	if paired && c.BrandLogoPath != "" {
 		return fmt.Errorf("BRAND_LOGO_PATH cannot be combined with BRAND_LOGO_PATH_LIGHT and BRAND_LOGO_PATH_DARK")
 	}
-	paths := []struct {
-		name, path string
-		target     *BrandLogo
-	}{
-		{"BRAND_LOGO_PATH", c.BrandLogoPath, &c.brandLogo},
-		{"BRAND_LOGO_PATH_LIGHT", c.BrandLogoPathLight, &c.brandLogo},
-		{"BRAND_LOGO_PATH_DARK", c.BrandLogoPathDark, &c.brandLogoDark},
+	name, path := "BRAND_LOGO_PATH", c.BrandLogoPath
+	if paired {
+		name, path = "BRAND_LOGO_PATH_LIGHT", c.BrandLogoPathLight
 	}
-	for _, item := range paths {
-		if item.path == "" {
-			continue
-		}
-		logo, err := readBrandLogo(item.path)
-		if err != nil {
-			return fmt.Errorf("invalid %s %q: %w", item.name, item.path, err)
-		}
-		*item.target = logo
+	if path == "" {
+		return nil
 	}
-	if !paired {
+
+	light, err := inspectLogoFile(path)
+	if err != nil {
+		return fmt.Errorf("invalid %s %q: %w", name, path, err)
+	}
+	var dark logoDecoder
+	var darkErr error
+	if paired {
+		dark, darkErr = inspectLogoFile(c.BrandLogoPathDark)
+	}
+	if paired && darkErr == nil {
+		err, darkErr = decodeLogoPair(light, dark)
+	} else {
+		// A malformed light image still takes precedence over a dark file error.
+		err = light.decode()
+	}
+	if err != nil {
+		return fmt.Errorf("invalid %s %q: %w", name, path, err)
+	}
+	c.brandLogo = light.logo()
+	if darkErr != nil {
+		return fmt.Errorf("invalid BRAND_LOGO_PATH_DARK %q: %w", c.BrandLogoPathDark, darkErr)
+	}
+	if paired {
+		c.brandLogoDark = dark.logo()
+	} else {
 		c.brandLogoDark = c.brandLogo
 	}
 	return nil
 }
 
-func readBrandLogo(path string) (BrandLogo, error) {
+func inspectLogoFile(path string) (logoDecoder, error) {
 	pathInfo, err := os.Stat(path)
 	if err != nil {
-		return BrandLogo{}, err
+		return logoDecoder{}, err
 	}
 	if err := validateBrandLogoFileInfo(pathInfo); err != nil {
-		return BrandLogo{}, err
+		return logoDecoder{}, err
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return BrandLogo{}, err
+		return logoDecoder{}, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return BrandLogo{}, fmt.Errorf("stat: %w", err)
+		return logoDecoder{}, fmt.Errorf("stat: %w", err)
 	}
 	if err := validateBrandLogoFileInfo(info); err != nil {
-		return BrandLogo{}, err
+		return logoDecoder{}, err
 	}
 	// ReadFrom needs MinRead spare bytes for the final EOF check. The file
 	// can grow after Stat, so keep the independent limit and overflow byte.
 	var data bytes.Buffer
 	data.Grow(int(info.Size()) + bytes.MinRead)
 	if _, err := data.ReadFrom(io.LimitReader(file, MaxBrandLogoBytes+1)); err != nil {
-		return BrandLogo{}, fmt.Errorf("read: %w", err)
+		return logoDecoder{}, fmt.Errorf("read: %w", err)
 	}
-	return ParseBrandLogo(data.Bytes())
+	return inspectLogo(data.Bytes())
 }
 
 // ParseBrandLogo validates both the header and the full raster before serving
@@ -333,7 +347,10 @@ func ParseBrandLogo(data []byte) (BrandLogo, error) {
 	if err != nil {
 		return BrandLogo{}, err
 	}
-	return d.decode()
+	if err := d.decode(); err != nil {
+		return BrandLogo{}, err
+	}
+	return d.logo(), nil
 }
 
 // ParseBrandLogoPair validates both immutable images before either is published.
@@ -347,31 +364,34 @@ func ParseBrandLogoPair(light, dark []byte) (BrandLogo, BrandLogo, error) {
 	if err != nil {
 		return BrandLogo{}, BrandLogo{}, err
 	}
+	lightErr, darkErr := decodeLogoPair(l, d)
+	if lightErr != nil {
+		return BrandLogo{}, BrandLogo{}, lightErr
+	}
+	if darkErr != nil {
+		return BrandLogo{}, BrandLogo{}, darkErr
+	}
+	return l.logo(), d.logo(), nil
+}
 
+// Keep errors separate so deployment validation can identify the failing path.
+func decodeLogoPair(light, dark logoDecoder) (lightErr, darkErr error) {
 	// Small images finish too quickly to justify a worker. Cap concurrent
 	// decoding by pixel count because compressed size can hide a large raster.
 	const minWorkerPixels, maxParallelPixels = 20_000, 1_000_000
-	var lightLogo, darkLogo BrandLogo
-	if min(l.pixels, d.pixels) >= minWorkerPixels && l.pixels+d.pixels <= maxParallelPixels && runtime.GOMAXPROCS(0) > 1 {
+	if min(light.pixels, dark.pixels) >= minWorkerPixels &&
+		light.pixels+dark.pixels <= maxParallelPixels && runtime.GOMAXPROCS(0) > 1 {
 		var wg sync.WaitGroup
-		var workerLogo BrandLogo
 		var workerErr error
-		wg.Go(func() { workerLogo, workerErr = d.decode() })
-		lightLogo, err = l.decode()
+		wg.Go(func() { workerErr = dark.decode() })
+		lightErr = light.decode()
 		wg.Wait()
-		if err == nil {
-			darkLogo, err = workerLogo, workerErr
-		}
-	} else {
-		lightLogo, err = l.decode()
-		if err == nil {
-			darkLogo, err = d.decode()
-		}
+		return lightErr, workerErr
 	}
-	if err != nil {
-		return BrandLogo{}, BrandLogo{}, err
+	if err := light.decode(); err != nil {
+		return err, nil
 	}
-	return lightLogo, darkLogo, nil
+	return nil, dark.decode()
 }
 
 type logoDecoder struct {
@@ -406,14 +426,17 @@ func inspectLogo(data []byte) (logoDecoder, error) {
 	return logoDecoder{data: data, src: src, reader: reader, format: format, pixels: decoded.Width * decoded.Height}, nil
 }
 
-func (d logoDecoder) decode() (BrandLogo, error) {
+func (d logoDecoder) decode() error {
 	d.src.Reset(d.data)
 	d.reader.Reset(d.src)
 	if _, decodedFormat, decodeErr := image.Decode(d.reader); decodeErr != nil || decodedFormat != d.format {
-		return BrandLogo{}, fmt.Errorf("image data is malformed")
+		return fmt.Errorf("image data is malformed")
 	}
+	return nil
+}
 
-	return BrandLogo{Data: d.data, ContentType: "image/" + d.format}, nil
+func (d logoDecoder) logo() BrandLogo {
+	return BrandLogo{Data: d.data, ContentType: "image/" + d.format}
 }
 
 func validateBrandLogoFileInfo(info os.FileInfo) error {
