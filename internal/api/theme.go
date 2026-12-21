@@ -111,7 +111,7 @@ func themeStylesheet(name string) themeStyle {
 		if err != nil {
 			return nil, err
 		}
-		return embeddedRelease.rewriteCSS(data), nil
+		return embeddedRelease().rewriteCSS(data), nil
 	})
 	return func(embedded bool) ([]byte, error) {
 		if embedded {
@@ -187,7 +187,7 @@ func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot,
 	css := renderBrandingCSS(new(bytes.Buffer), prepared.palette, logos.visible(), s.impressum, prepared.layers[:]...)
 	snapshot := newThemeSnapshot(t, logos, css)
 	if s.embedded && t.Name != "classic" {
-		snapshot.preload = "<" + embeddedRelease.url("themes/"+t.Name+".webp") + ">; rel=preload; as=image"
+		snapshot.preload = "<" + embeddedRelease().url("themes/"+t.Name+".webp") + ">; rel=preload; as=image"
 	}
 	return snapshot, nil
 }

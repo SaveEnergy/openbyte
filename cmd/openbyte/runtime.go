@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/api"
@@ -21,6 +22,12 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 		slog.Error("Failed to create data directory", "error", err)
 		return nil, nil, err
 	}
+
+	// Build asset revisions while SQLite opens. Join even on a store error.
+	var assets sync.WaitGroup
+	assets.Go(api.PrepareAssets)
+	defer assets.Wait()
+
 	resultsStore, err := results.New(cfg.DataDir+"/results.db", cfg.MaxStoredResults)
 	if err != nil {
 		slog.Error("Failed to open results store", "error", err)

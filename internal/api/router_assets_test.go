@@ -7,11 +7,30 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
 	"github.com/saveenergy/openbyte/web"
 )
+
+func TestConcurrentAssetPreparation(t *testing.T) {
+	var wg sync.WaitGroup
+	wg.Go(PrepareAssets)
+	for range 4 {
+		wg.Go(func() {
+			h := newStaticAllowlistHandler(nil)
+			sheet := h.embedded["site.css"]
+			page := h.embedded[homeHTML].content.identity.data
+			css := sheet.content.identity.data
+			if len(css) == 0 || sheet.revision != contentRevision(css) ||
+				!bytes.Contains(page, []byte("/assets/"+sheet.revision+"/site.css")) {
+				t.Error("page and stylesheet must come from the same complete release")
+			}
+		})
+	}
+	wg.Wait()
+}
 
 func TestAssetReleaseTracksDependencies(t *testing.T) {
 	files := fstest.MapFS{
@@ -80,27 +99,29 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 }
 
 func TestEmbeddedCSSURLs(t *testing.T) {
+	release := embeddedRelease()
 	// esbuild removes quotes when it can. Both spellings must match the
 	// preload, and unknown or query-qualified paths must remain unchanged.
 	for _, file := range []string{"fonts/dm-sans-latin.woff2", "themes/nebelwald.webp"} {
-		want := `url("` + embeddedRelease.url(file) + `")`
+		want := `url("` + release.url(file) + `")`
 		for _, path := range []string{file, "/" + file} {
 			for _, ref := range []string{`url("` + path + `")`, "url(" + path + ")"} {
-				if got := string(embeddedRelease.rewriteCSS([]byte(ref))); got != want {
+				if got := string(release.rewriteCSS([]byte(ref))); got != want {
 					t.Errorf("%s became %s, want %s", ref, got, want)
 				}
 			}
 		}
 	}
 	const other = `url(/themes/nebelwald.webp?v=2),url(/themes/unknown.webp)`
-	if got := string(embeddedRelease.rewriteCSS([]byte(other))); got != other {
+	if got := string(release.rewriteCSS([]byte(other))); got != other {
 		t.Errorf("unexpected rewritten URLs: %s", got)
 	}
 }
 
 func TestEmbeddedStylesheet(t *testing.T) {
+	release := embeddedRelease()
 	h := newStaticAllowlistHandler(nil)
-	path := embeddedRelease.url("site.css")
+	path := release.url("site.css")
 	rec := serveStaticRequest(h, "GET", path, "gzip", "")
 	if !strings.Contains(rec.Header().Get(headerCacheControl), "immutable") {
 		t.Fatal("embedded stylesheet must be immutable")
@@ -109,8 +130,8 @@ func TestEmbeddedStylesheet(t *testing.T) {
 	if bytes.Contains(css, []byte("@import")) {
 		t.Fatal("embedded styles still require a second round of requests")
 	}
-	for name := range embeddedRelease.revisions {
-		if strings.HasSuffix(name, ".woff2") && !bytes.Contains(css, []byte(embeddedRelease.url(name))) {
+	for name := range release.revisions {
+		if strings.HasSuffix(name, ".woff2") && !bytes.Contains(css, []byte(release.url(name))) {
 			t.Errorf("embedded stylesheet missing versioned URL for %s", name)
 		}
 	}
@@ -119,7 +140,7 @@ func TestEmbeddedStylesheet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		source = []byte(embeddedRelease.cssURLs.Replace(string(source)))
+		source = []byte(release.cssURLs.Replace(string(source)))
 		var found bool
 		_, css, found = bytes.Cut(css, source)
 		if !found {
@@ -133,8 +154,9 @@ func TestEmbeddedStylesheet(t *testing.T) {
 }
 
 func TestEmbeddedAssetRelease(t *testing.T) {
+	release := embeddedRelease()
 	h := NewRouter(nil, nil).SetupRoutes()
-	url := embeddedRelease.url
+	url := release.url
 	for page, script := range map[string]string{
 		"/": "openbyte.js", "/results.html": "results.js", "/privacy": "privacy.js",
 	} {
@@ -181,7 +203,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 	// different file. Both must serve the current bytes without caching them.
 	for _, file := range []string{"speedtest-worker.js", "results.js", "privacy.js", "themes/nebelwald.webp", "fonts/dm-sans-latin.woff2"} {
 		current := serveStaticRequest(h, "GET", url(file), "gzip", "")
-		for _, revision := range []string{strings.Repeat("0", 24), embeddedRelease.revisions["site.css"]} {
+		for _, revision := range []string{strings.Repeat("0", 24), release.revisions["site.css"]} {
 			stale := serveStaticRequest(h, "GET", "/assets/"+revision+"/"+file, "gzip", "")
 			if stale.Code != http.StatusOK || stale.Header().Get(headerCacheControl) != valueNoStore ||
 				stale.Header().Get("Content-Encoding") != current.Header().Get("Content-Encoding") ||
@@ -209,7 +231,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 		t.Fatal("escaped parent segment changed the unversioned stylesheet response")
 	}
 	for _, name := range []string{"privacy.html", "index.html", "admin/editor.js", "branding.css", "private.js", "themes/scenic.css"} {
-		if rec := serveStaticRequest(h, "GET", "/assets/"+embeddedRelease.revisions["openbyte.js"]+"/"+name, "", ""); rec.Code != 404 {
+		if rec := serveStaticRequest(h, "GET", "/assets/"+release.revisions["openbyte.js"]+"/"+name, "", ""); rec.Code != 404 {
 			t.Errorf("unexpected versioned access to %q", name)
 		}
 	}
@@ -224,7 +246,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 
 func TestEmbeddedHomePreloads(t *testing.T) {
 	h := NewRouter(nil, nil).SetupRoutes()
-	url := embeddedRelease.url
+	url := embeddedRelease().url
 	want := strings.Join([]string{
 		"<" + url("site.css") + ">; rel=preload; as=style",
 		"</branding.css>; rel=preload; as=style",

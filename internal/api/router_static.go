@@ -164,20 +164,21 @@ type staticAssetHandler struct {
 }
 
 func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
+	release := embeddedRelease()
 	if webFS != nil {
 		// Freeze the allowlist at setup. No request path can add an entry.
-		files := make([]webRootAsset, len(embeddedRelease.files))
+		files := make([]webRootAsset, len(release.files))
 		allowed := make(map[string]*webRootAsset, len(files))
-		for name := range embeddedRelease.files {
+		for name := range release.files {
 			allowed[name] = &files[len(allowed)]
 		}
 		return &staticAssetHandler{webFS: webFS, webFiles: allowed}
 	}
-	assets := make(map[string]embeddedAsset, len(embeddedRelease.files))
-	for name, data := range embeddedRelease.files {
+	assets := make(map[string]embeddedAsset, len(release.files))
+	for name, data := range release.files {
 		assets[name] = embeddedAsset{
 			content:     newCachedContent(data, compressibleAsset(name)),
-			revision:    embeddedRelease.revisions[name],
+			revision:    release.revisions[name],
 			contentType: mime.TypeByExtension(path.Ext(name)),
 		}
 	}
@@ -187,7 +188,7 @@ func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
 // Literal file routes avoid ServeMux's second lookup for a trailing slash.
 // Only public assets with revisions get routes. HTML has separate page policies.
 func (h *staticAssetHandler) registerAssetRoutes(mux *http.ServeMux) {
-	for name := range embeddedRelease.revisions {
+	for name := range embeddedRelease().revisions {
 		file := (&url.URL{Path: name}).EscapedPath()
 		mux.HandleFunc("GET /"+file, func(w http.ResponseWriter, r *http.Request) {
 			h.serveAsset(w, r, name)

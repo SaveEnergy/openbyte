@@ -353,7 +353,7 @@ func TestEmbeddedRangeWrites(t *testing.T) {
 	h := newStaticAllowlistHandler(nil)
 	const name = "themes/nebelwald.webp"
 	data := h.embedded[name].content.identity.data
-	req := httptest.NewRequest(http.MethodGet, embeddedRelease.url(name), nil)
+	req := httptest.NewRequest(http.MethodGet, embeddedRelease().url(name), nil)
 	req.Header.Set("Range", "bytes=17-70000")
 	req.Header.Set("Accept-Encoding", "gzip")
 	for _, stop := range []bool{false, true} {
@@ -498,7 +498,7 @@ func routerWithScenicCSS(t testing.TB) *Router {
 
 func TestCachedAssetHeaders(t *testing.T) {
 	h := routerWithScenicCSS(t).SetupRoutes()
-	for _, path := range []string{"/", brandingCSSPath, embeddedRelease.url("site.css"), "/openbyte.js"} {
+	for _, path := range []string{"/", brandingCSSPath, embeddedRelease().url("site.css"), "/openbyte.js"} {
 		t.Run(path, func(t *testing.T) {
 			get := serveStaticRequest(h, "GET", path, "gzip, deflate, br, zstd", "")
 			length := strconv.Itoa(get.Body.Len())

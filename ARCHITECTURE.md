@@ -38,9 +38,11 @@ Measurement pings return only the client IP.
   for independent caching. The home page, shared state and worker keep one
   URL prefix so relative imports resolve consistently. Plain Go builds use
   one revision for the source module graph. Fonts and images have individual
-  revisions. At startup the server expands the flat imports in `web/site.css`,
-  rewrites font links and hashes each finished stylesheet. Theme publication
-  uses the same artwork URL for the CSS and the home page preload.
+  revisions. While opening SQLite, the server expands the flat imports in
+  `web/site.css`, rewrites font links and hashes each finished stylesheet.
+  Routes and themes share the completed release before the server starts
+  accepting requests. Theme publication uses the same artwork URL for
+  the CSS and the home page preload.
   Only matching revisions receive a year of immutable caching. Earlier tabs
   can still fetch modules after a rollout with `no-store`. HTML, branding
   and admin routes stay fresh. Development overrides use unversioned paths

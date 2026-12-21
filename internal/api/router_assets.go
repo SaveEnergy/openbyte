@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/saveenergy/openbyte/web"
 )
@@ -20,7 +21,16 @@ type assetRelease struct {
 	cssURLs   *strings.Replacer
 }
 
-var embeddedRelease = buildAssetRelease(web.Assets, embeddedAssetNames())
+var embeddedRelease = sync.OnceValue(func() *assetRelease {
+	release := buildAssetRelease(web.Assets, embeddedAssetNames())
+	return &release
+})
+
+// PrepareAssets lets server startup overlap the immutable release build with
+// opening SQLite. Routers and themes also wait for the same completed release.
+func PrepareAssets() {
+	embeddedRelease()
+}
 
 func embeddedAssetNames() []string {
 	var names []string

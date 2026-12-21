@@ -69,7 +69,7 @@ func BenchmarkStaticCachedGzipSmallAsset(b *testing.B) {
 // request and response buffer so the harness doesn't allocate the payload.
 func BenchmarkEmbeddedAsset(b *testing.B) {
 	h := newStaticAllowlistHandler(nil)
-	url := embeddedRelease.url
+	url := embeddedRelease().url
 	for _, asset := range []struct{ name, path string }{
 		{"home", "/"},
 		{"site.css", url("site.css")},
@@ -103,7 +103,7 @@ func BenchmarkEmbeddedRange(b *testing.B) {
 		{"suffix", "themes/feldberg.webp", "bytes=-65536"},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			req := httptest.NewRequest(http.MethodGet, embeddedRelease.url(tc.file), nil)
+			req := httptest.NewRequest(http.MethodGet, embeddedRelease().url(tc.file), nil)
 			req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
 			req.Header.Set("Range", tc.span)
 			rec := httptest.NewRecorder()
@@ -217,12 +217,13 @@ func BenchmarkEmbeddedFullHeaders(b *testing.B) {
 
 // Simulate middleware supplying a current ETag that differs from the client's.
 func BenchmarkEmbeddedConditionalBody(b *testing.B) {
+	release := embeddedRelease()
 	h := NewRouter(nil, nil).SetupRoutes()
 	for _, tc := range []struct{ name, path, encoding string }{
 		{"home", "/", "gzip"},
-		{"script", embeddedRelease.url("openbyte.js"), "gzip"},
-		{"styles", embeddedRelease.url("site.css"), "gzip"},
-		{"identity", embeddedRelease.url("openbyte.js"), "identity"},
+		{"script", release.url("openbyte.js"), "gzip"},
+		{"styles", release.url("site.css"), "gzip"},
+		{"identity", release.url("openbyte.js"), "identity"},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -317,7 +318,7 @@ func BenchmarkSharedResultPage(b *testing.B) {
 
 // Exercise the full router for a mix of versioned text, font and image assets.
 func BenchmarkVersionedAssets(b *testing.B) {
-	url := embeddedRelease.url
+	url := embeddedRelease().url
 	benchmarkPageRequests(b, []string{
 		url("site.css"), url("openbyte.js"), url("state.js"),
 		url("fonts/dm-sans-latin.woff2"), url("fonts/jetbrains-mono-latin.woff2"),

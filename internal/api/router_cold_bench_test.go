@@ -14,10 +14,11 @@ import (
 )
 
 func BenchmarkBuildAssetRelease(b *testing.B) {
+	want := len(embeddedRelease().files)
 	b.ReportAllocs()
 	for b.Loop() {
 		release := buildAssetRelease(web.Assets, embeddedAssetNames())
-		if len(release.files) != len(embeddedRelease.files) {
+		if len(release.files) != want {
 			b.Fatal("incomplete embedded release")
 		}
 	}
@@ -25,6 +26,7 @@ func BenchmarkBuildAssetRelease(b *testing.B) {
 
 // Construct fresh loaders to measure the first use of each stylesheet.
 func BenchmarkEmbeddedThemeStylesheets(b *testing.B) {
+	PrepareAssets()
 	b.ReportAllocs()
 	for b.Loop() {
 		for _, name := range []string{"scenic", "nebelwald", "nebelwald-custom", "feldberg"} {
@@ -39,7 +41,7 @@ func BenchmarkEmbeddedThemeStylesheets(b *testing.B) {
 // across the public text assets, including the modules loaded by the worker.
 func BenchmarkStaticColdGzip(b *testing.B) {
 	var requests []*http.Request
-	for name := range embeddedRelease.files {
+	for name := range embeddedRelease().files {
 		if !strings.HasSuffix(name, ".js") && !strings.HasSuffix(name, ".css") && !strings.HasSuffix(name, ".html") {
 			continue
 		}
@@ -91,11 +93,12 @@ func BenchmarkEmbeddedColdConditional(b *testing.B) {
 // Run with -benchtime=1x in a fresh process to include cold writer allocation.
 // The HTML request precedes the parallel requests for the release page assets.
 func BenchmarkHomeGzipBurst(b *testing.B) {
+	release := embeddedRelease()
 	r := routerWithScenicCSS(b)
 	theme := r.themes.active.Load()
 	paths := []string{
-		embeddedRelease.url("site.css"), embeddedRelease.url("openbyte.js"),
-		embeddedRelease.url("state.js"), brandingCSSPath,
+		release.url("site.css"), release.url("openbyte.js"),
+		release.url("state.js"), brandingCSSPath,
 	}
 	get := func(h http.Handler, path string) {
 		rec := serveStaticRequest(h, http.MethodGet, path, "gzip", "")
@@ -125,7 +128,7 @@ func BenchmarkWebRootResponse(b *testing.B) {
 	const name = "openbyte.js"
 	root := b.TempDir()
 	path := filepath.Join(root, name)
-	if err := os.WriteFile(path, embeddedRelease.files[name], 0600); err != nil {
+	if err := os.WriteFile(path, embeddedRelease().files[name], 0600); err != nil {
 		b.Fatal(err)
 	}
 	info, err := os.Stat(path)
@@ -179,7 +182,7 @@ func BenchmarkWebRootParallelGzip(b *testing.B) {
 	h := newStaticAllowlistHandler(http.Dir(root))
 	var requests []*http.Request
 	for _, name := range []string{"index.html", "openbyte.js", "state.js", "site.css"} {
-		if err := os.WriteFile(filepath.Join(root, name), embeddedRelease.files[name], 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, name), embeddedRelease().files[name], 0600); err != nil {
 			b.Fatal(err)
 		}
 		req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
@@ -209,7 +212,7 @@ func BenchmarkWebRootParallelGzip(b *testing.B) {
 // reader would skip the os.File.WriteTo path that can allocate a copy buffer.
 func BenchmarkWebRootColdGzip(b *testing.B) {
 	const name = "openbyte.js"
-	data := embeddedRelease.files[name]
+	data := embeddedRelease().files[name]
 	root := b.TempDir()
 	path := filepath.Join(root, name)
 	if err := os.WriteFile(path, data, 0600); err != nil {

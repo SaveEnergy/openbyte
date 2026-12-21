@@ -67,6 +67,7 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 }
 
 func (r *Router) SetupRoutes() http.Handler {
+	release := embeddedRelease()
 	mux := http.NewServeMux()
 	staticHandler := newStaticAllowlistHandler(r.webFS)
 	staticHandler.registerAssetRoutes(mux)
@@ -92,12 +93,12 @@ func (r *Router) SetupRoutes() http.Handler {
 		respondEncodedJSON(w, notFoundJSON, http.StatusNotFound)
 	})
 
-	styleLink := "<" + embeddedRelease.url("site.css") + ">; rel=preload; as=style"
+	styleLink := "<" + release.url("site.css") + ">; rel=preload; as=style"
 	const brandingLink = "<" + brandingCSSPath + ">; rel=preload; as=style"
 	if r.resultsHandler != nil {
 		// Every share uses the same HTML. Only the data URL depends on the ID.
 		page, embedded := staticHandler.embedded[resultsHTML]
-		moduleLink := "<" + embeddedRelease.url("results.js") + ">; rel=modulepreload"
+		moduleLink := "<" + release.url("results.js") + ">; rel=modulepreload"
 		staticLinks := strings.Join([]string{styleLink, brandingLink, moduleLink}, ", ")
 		resultsPageHandler := func(w http.ResponseWriter, req *http.Request) {
 			id := req.PathValue("id")
@@ -126,8 +127,8 @@ func (r *Router) SetupRoutes() http.Handler {
 		// WEB_ROOT may use different URLs and stays on the static handler.
 		homeLink := strings.Join([]string{
 			styleLink, brandingLink,
-			"<" + embeddedRelease.url("openbyte.js") + ">; rel=modulepreload",
-			"<" + embeddedRelease.url("state.js") + ">; rel=modulepreload",
+			"<" + release.url("openbyte.js") + ">; rel=modulepreload",
+			"<" + release.url("state.js") + ">; rel=modulepreload",
 			"<" + apiV1Prefix + "/ping?meta=1>; rel=preload; as=fetch; crossorigin",
 		}, ", ")
 		serveHome := func(w http.ResponseWriter, req *http.Request) {
