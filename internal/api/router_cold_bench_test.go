@@ -39,7 +39,7 @@ func BenchmarkStaticColdGzip(b *testing.B) {
 // Run with -benchtime=1x in a fresh process to include cold writer allocation.
 // The HTML request precedes the parallel requests for the release page assets.
 func BenchmarkHomeGzipBurst(b *testing.B) {
-	r := NewRouter(nil, nil)
+	r := routerWithScenicCSS(b)
 	theme := r.themes.active.Load()
 	paths := []string{
 		embeddedRelease.url("site.css"), embeddedRelease.url("openbyte.js"),

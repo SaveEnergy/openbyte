@@ -53,11 +53,10 @@ Measurement pings return only the client IP.
 - The unlinked theme editor uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
   copy of the page. Visitors never load the editor. Published designs take
-  precedence over the deployment default. Unbranded deployments use
-  Nebelwald at dusk. Its photograph masks two drifting copies of a small
-  mist texture. CSS handles motion independently of the measurement loop.
-  Deployments with brand colors or logos default to Classic, which requests
-  no scenic artwork.
+  precedence over Classic, the deployment default. Classic uses any configured
+  brand colors and logos and requests no scenic artwork.
+  In the optional Nebelwald theme, the photograph masks two drifting copies
+  of a small mist texture. CSS handles motion independently of the measurement loop.
   Feldberg uses a pre-rendered landscape and a gondola positioned by the
   same determinate progress value as the instrument. Both respect reduced motion.
 

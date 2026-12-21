@@ -52,10 +52,8 @@ test.describe("brand and localized layout", () => {
   test("Classic keeps mint branding while using accessible light-theme text", async ({
     page,
   }) => {
-    await page.route("**/branding.css", (route) =>
-      route.fulfill({ contentType: "text/css", body: "" }),
-    );
     await page.goto("/");
+    await expect(page.locator(".mist-toggle")).toBeHidden();
     const styles = await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement);
       const read = (selector) => getComputedStyle(document.querySelector(selector));
@@ -109,33 +107,6 @@ test.describe("brand and localized layout", () => {
     expect(styles.fontSynthesis).toBe("none");
   });
 
-  test("Nebelwald keeps dusk, supports pausing and honors reduced motion", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/");
-    const motion = page.getByRole("button", { name: "Bewegung" });
-    const mist = page.locator(".valley-mist");
-    const layers = () => mist.evaluate((node) =>
-      ["::before", "::after"].map((layer) => {
-        const style = getComputedStyle(node, layer);
-        return style.animationName === "none" ? "none" : style.animationPlayState;
-      }),
-    );
-    await expect(motion).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("#startBtn")).toHaveCSS("background-color", "rgb(230, 244, 251)");
-    expect(await layers()).toEqual(["running", "running"]);
-    await motion.click();
-    await expect(motion).toHaveAttribute("aria-pressed", "false");
-    expect(await layers()).toEqual(["paused", "paused"]);
-    await motion.click();
-    expect(await layers()).toEqual(["running", "running"]);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(motion).toBeHidden();
-    expect(await layers()).toEqual(["none", "none"]);
-    await expect(page.locator("#startBtn")).toBeEnabled();
-    expect(await page.evaluate(() => getComputedStyle(document.body, "::before").backgroundImage))
-      .toMatch(/\/assets\/[a-f0-9]{24}\/themes\/nebelwald\.webp/);
-  });
-
   test("keeps the preferences trigger and panel inside narrow headers", async ({
     page,
   }) => {
@@ -152,7 +123,6 @@ test.describe("brand and localized layout", () => {
           scrollWidth: document.documentElement.scrollWidth,
           viewportWidth: innerWidth,
           wordmark: rect(".brand-wordmark"),
-          motion: rect(".mist-toggle"),
           trigger: rect(".preferences-trigger"),
           panel: rect(".preferences-panel"),
           select: rect("#languageSelect"),
@@ -164,8 +134,7 @@ test.describe("brand and localized layout", () => {
         };
       });
       expect(layout.scrollWidth).toBeLessThanOrEqual(layout.viewportWidth);
-      expect(layout.wordmark.right).toBeLessThanOrEqual(layout.motion.left);
-      expect(layout.motion.height).toBeGreaterThanOrEqual(44);
+      expect(layout.wordmark.right).toBeLessThanOrEqual(layout.trigger.left);
       expect(await page.locator(".brand-wordmark").evaluate(
         (node) => node.scrollWidth <= node.clientWidth,
       )).toBe(true);
@@ -184,6 +153,26 @@ test.describe("brand and localized layout", () => {
       expect(layout.theme.height).toBeGreaterThanOrEqual(44);
       expect(layout.history.height).toBeGreaterThanOrEqual(44);
       expect(layout.serverStatus).toBe("none");
+    }
+  });
+
+  test("Classic keeps live readings inside the ring and Cancel easy to reach", async ({ page }) => {
+    await page.goto("/");
+    await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      ui.showState("testing");
+      ui.updateSpeed(123450, "download");
+      await document.fonts.ready;
+    });
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 720 });
+      const ring = await page.locator(".instrument-ring").boundingBox();
+      const digits = await page.locator("#speedNumber").boundingBox();
+      // The inner tick marks have a radius of 73 on a 200-unit viewBox.
+      expect(digits.width).toBeLessThan(0.73 * ring.width);
+      const cancel = await page.locator("#cancelBtn").boundingBox();
+      expect(cancel.height).toBeGreaterThanOrEqual(44);
+      await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
     }
   });
 

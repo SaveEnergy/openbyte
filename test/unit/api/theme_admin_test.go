@@ -148,6 +148,20 @@ func TestThemeEditorRejectsInvalidChanges(t *testing.T) {
 	}
 }
 
+func scenePreload(t *testing.T, h http.Handler) string {
+	t.Helper()
+	var link string
+	for _, hint := range themeRequest(h, "GET", "/", "", "").Header().Values("Link") {
+		if strings.Contains(hint, "as=image") {
+			if link != "" {
+				t.Fatal("duplicate scene preload")
+			}
+			link = hint
+		}
+	}
+	return link
+}
+
 func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	cfg := adminConfig()
 	cfg.ImpressumURL = "https://legal.example"
@@ -174,15 +188,7 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 		if res.Code != 200 || css() != preview.Body.String() || !strings.Contains(css(), ".footer-impressum") {
 			t.Fatalf("publish %s failed", preset.Name)
 		}
-		var link string
-		for _, hint := range themeRequest(h, "GET", "/", "", "").Header().Values("Link") {
-			if strings.Contains(hint, "as=image") {
-				if link != "" {
-					t.Fatal("duplicate scene preload")
-				}
-				link = hint
-			}
-		}
+		link := scenePreload(t, h)
 		if preset.Name == "classic" {
 			if link != "" {
 				t.Fatal("Classic must not preload scene artwork")
@@ -220,26 +226,39 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	}
 }
 
-func TestPublishedClassicSurvivesUnbrandedRestart(t *testing.T) {
+func publishNebelwald(t *testing.T, h http.Handler) {
+	t.Helper()
+	const dusk = `{"name":"nebelwald","primaryDark":"#ffda95","primaryLight":"#805310","secondaryDark":"#a4f1d8","secondaryLight":"#146454"}`
+	if saved := themeRequest(h, "PUT", adminPath, testToken, dusk); saved.Code != 200 {
+		t.Fatalf("publishing Nebelwald: %d", saved.Code)
+	}
+}
+
+func TestClassicDefaultAndExplicitSceneSurviveRestart(t *testing.T) {
 	cfg, store := adminConfig(), newTestResultsStore(t)
 	h := api.NewRouter(cfg, store).SetupRoutes()
-	current := func() string { return themeRequest(h, "GET", "/branding.css", "", "").Body.String() }
-	dusk := current()
-	if !strings.Contains(dusk, "nebelwald.webp") {
-		t.Fatal("expected Nebelwald on an unbranded deployment")
+	checkClassic := func() {
+		t.Helper()
+		if themeRequest(h, "GET", "/branding.css", "", "").Body.Len() != 0 ||
+			scenePreload(t, h) != "" {
+			t.Fatal("Classic should use the built-in palette without a scene preload")
+		}
 	}
-	const classic = `{"name":"classic","primaryDark":"#00d4aa","primaryLight":"#00796b","secondaryDark":"#667eea","secondaryLight":"#667eea"}`
-	if saved := themeRequest(h, "PUT", adminPath, testToken, classic); saved.Code != 200 {
-		t.Fatalf("publishing Classic: %d", saved.Code)
-	}
+	checkClassic()
+	publishNebelwald(t, h)
 	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
-	if current() != "" {
-		t.Fatal("Classic should retain the built-in palette and request no artwork after restart")
+	css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
+	if !strings.Contains(css, "/themes/nebelwald.webp") || !strings.Contains(css, "/themes/mist.webp") ||
+		strings.Contains(css, "--brand-primary:") || strings.Contains(css, "feldberg.webp") {
+		t.Fatal("restart lost the explicitly published scene or its built-in brand palette")
 	}
 	h = api.NewRouter(cfg, store).SetupRoutes()
-	if reset := themeRequest(h, "DELETE", adminPath, testToken, ""); reset.Code != 200 || current() != dusk {
-		t.Fatal("reset did not restore the unbranded deployment's original scene")
+	if reset := themeRequest(h, "DELETE", adminPath, testToken, ""); reset.Code != 200 {
+		t.Fatalf("reset: %d", reset.Code)
 	}
+	checkClassic()
+	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
+	checkClassic()
 }
 
 func TestConcurrentThemePublication(t *testing.T) {
@@ -268,9 +287,10 @@ func TestConcurrentThemePublication(t *testing.T) {
 }
 
 func TestWebRootKeepsThemeArtworkUnversioned(t *testing.T) {
-	cfg := config.DefaultConfig()
+	cfg := adminConfig()
 	cfg.WebRoot = t.TempDir()
-	h := api.NewRouter(cfg, nil).SetupRoutes()
+	h := api.NewRouter(cfg, newTestResultsStore(t)).SetupRoutes()
+	publishNebelwald(t, h)
 	css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
 	local := strings.Contains(css, `url("/themes/nebelwald.webp")`) || strings.Contains(css, "url(/themes/nebelwald.webp)")
 	if !local || strings.Contains(css, "/assets/") {

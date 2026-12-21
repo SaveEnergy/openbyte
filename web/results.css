@@ -305,3 +305,20 @@
     width: 100%;
   }
 }
+
+/* Keep both readings, the sharing notice and the actions together. */
+@media (max-height: 650px) {
+  #resultsState .result-card {
+    padding-block: var(--space-sm);
+  }
+
+  #resultsState .results-main,
+  #resultsState .results-extra,
+  #resultsState .results-advisory {
+    margin-bottom: var(--space-sm);
+  }
+
+  #resultsState .results-extra {
+    row-gap: var(--space-sm);
+  }
+}

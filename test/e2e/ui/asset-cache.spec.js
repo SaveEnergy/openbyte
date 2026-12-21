@@ -44,6 +44,7 @@ test("repeat visits reuse the embedded UI but still fetch branding and readiness
   const entry = await page.locator('head script[type="module"][src$="/openbyte.js"]').getAttribute("src");
   expect(entry).toMatch(/^\/assets\/[a-f0-9]{24}\/openbyte\.js$/);
   const cold = await page.evaluate(resourceTimings);
+  expect(cold.some(({ path }) => path.includes("/themes/"))).toBe(false);
   const scripts = cold.map(({ path }) => path).filter((path) => path.endsWith(".js"));
   expect(scripts.sort()).toEqual([
     entry, entry.replace("openbyte.js", "state.js"),
@@ -64,7 +65,8 @@ test("repeat visits reuse the embedded UI but still fetch branding and readiness
   await expect(page.locator("#startBtn")).toBeEnabled();
   expect(bootstrap).toHaveLength(2);
   const warm = await page.evaluate(resourceTimings);
-  for (const file of ["openbyte.js", "state.js", ...Object.keys(styles), "themes/nebelwald.webp"]) {
+  expect(warm.some(({ path }) => path.includes("/themes/"))).toBe(false);
+  for (const file of ["openbyte.js", "state.js", ...Object.keys(styles)]) {
     const matches = warm.filter((item) => item.path.endsWith("/" + file));
     expect(matches.length, file).toBeGreaterThan(0);
     for (const resource of matches) expect(resource.bytes, file).toBe(0);

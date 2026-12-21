@@ -365,7 +365,6 @@ body:has(#testingState:not(.hidden))::after {
   text-align: center;
 }
 #resultsState:has(.share-btn:not(.hidden)) .share-notice {
-  display: block;
   font-size: .85rem;
   color: var(--haze);
   margin-bottom: .85rem;

@@ -2,6 +2,15 @@
 
 .share-notice {
   display: none;
+  max-width: 32rem;
+  margin-bottom: var(--space-sm);
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+#resultsState:has(.share-btn:not(.hidden)) .share-notice {
+  display: block;
 }
 
 .results-advisory {

@@ -50,9 +50,10 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(page.locator("#studio")).toBeVisible();
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(token);
     const preview = page.frameLocator("#preview");
-    await expect(page.locator("#published")).toContainText("Nebelwald");
-    await expect(preview.locator(".valley-mist")).toHaveCSS("position", "fixed");
+    await expect(page.locator("#published")).toContainText("Classic");
+    await expect(page.locator("#reset")).toBeDisabled();
     await page.click('[data-theme-id="nebelwald"]');
+    await expect(preview.locator(".valley-mist")).toHaveCSS("position", "fixed");
     await page.fill("#primaryDark", "#111111");
     await expect(page.locator("#status")).toContainText("contrast");
     await expect(page.locator("#save")).toBeDisabled();
@@ -87,17 +88,15 @@ test("previews, publishes and resets site themes without affecting other visitor
     await page.click('[data-step="results"]');
     await expect(preview.locator("#downloadResult")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-    await page.click('[data-theme-id="classic"]');
-    await page.click("#save");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.click("#reset");
     await expect(page.locator("#published")).toContainText("Classic");
     await visitor.goto(url);
     await expect(visitor.locator(".mist-toggle")).toBeHidden();
     expect(await visitor.evaluate(() =>
       performance.getEntriesByType("resource").filter((r) => r.name.includes("/themes/")).length,
     )).toBe(0);
-    page.once("dialog", (dialog) => dialog.accept());
-    await page.click("#reset");
-    await expect(page.locator("#published")).toContainText("Nebelwald");
+    await expect(page.locator("#reset")).toBeDisabled();
     expect(await css()).toBe(original);
     await page.click("#lock");
     await expect(page.locator("#login")).toBeVisible();
@@ -189,5 +188,64 @@ test("previews logos privately and publishes one logo or separate light and dark
   } finally {
     server.kill();
     await visitor.close();
+  }
+});
+
+test("published Nebelwald supports pausing, reduced motion and cached artwork", async ({ page, request }, info) => {
+  const token = randomBytes(32).toString("hex");
+  const { server, url } = await startEditor(info, token);
+  try {
+    const themeURL = url + "/api/v1/admin/theme";
+    const headers = { Authorization: "Bearer " + token };
+    await expect.poll(async () => {
+      try { return (await request.get(themeURL, { headers })).ok(); } catch { return false; }
+    }).toBe(true);
+    const { presets } = await (await request.get(themeURL, { headers })).json();
+    const data = presets.find((preset) => preset.name === "nebelwald");
+    expect((await request.put(themeURL, { headers, data })).ok()).toBe(true);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.addInitScript(() => {
+      localStorage.setItem("openbyte-theme", "light");
+      localStorage.setItem("openbyte-language", "de");
+    });
+    await page.goto(url);
+    const motion = page.getByRole("button", { name: "Bewegung" });
+    const mist = page.locator(".valley-mist");
+    const layers = () => mist.evaluate((node) =>
+      ["::before", "::after"].map((layer) => {
+        const style = getComputedStyle(node, layer);
+        return style.animationName === "none" ? "none" : style.animationPlayState;
+      }),
+    );
+    await expect(motion).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#startBtn")).toHaveCSS("background-color", "rgb(230, 244, 251)");
+    expect(await layers()).toEqual(["running", "running"]);
+    await motion.click();
+    await expect(motion).toHaveAttribute("aria-pressed", "false");
+    expect(await layers()).toEqual(["paused", "paused"]);
+    await motion.click();
+    expect(await layers()).toEqual(["running", "running"]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(motion).toBeHidden();
+    expect(await layers()).toEqual(["none", "none"]);
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    expect(await page.evaluate(() => getComputedStyle(document.body, "::before").backgroundImage))
+      .toMatch(/\/assets\/[a-f0-9]{24}\/themes\/nebelwald\.webp/);
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await expect(motion).toBeVisible();
+    const wordmark = await page.locator(".brand-wordmark").boundingBox();
+    const control = await motion.boundingBox();
+    expect(control.height).toBeGreaterThanOrEqual(44);
+    expect(wordmark.x + wordmark.width).toBeLessThanOrEqual(control.x);
+    await page.goto(url + "/?maxStreams=1");
+    const transfers = await page.evaluate(() => performance.getEntriesByType("resource")
+      .filter((entry) => entry.name.endsWith("/themes/nebelwald.webp"))
+      .map((entry) => entry.transferSize));
+    expect(transfers.length).toBeGreaterThan(0);
+    for (const bytes of transfers) expect(bytes).toBe(0);
+  } finally {
+    server.kill();
   }
 });

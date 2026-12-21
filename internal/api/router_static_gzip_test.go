@@ -213,8 +213,20 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 	}
 }
 
+// Classic has no branding overrides. Exercise gzip with a published stylesheet.
+func routerWithScenicCSS(t testing.TB) *Router {
+	t.Helper()
+	r := NewRouter(nil, nil)
+	theme, err := r.themes.render(r.themes.presets[nebelwaldPreset], r.themes.defaults.logos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.themes.active.Store(theme)
+	return r
+}
+
 func TestCachedAssetHeaders(t *testing.T) {
-	h := NewRouter(nil, nil).SetupRoutes()
+	h := routerWithScenicCSS(t).SetupRoutes()
 	for _, path := range []string{"/", brandingCSSPath, embeddedRelease.url("site.css"), "/openbyte.js"} {
 		t.Run(path, func(t *testing.T) {
 			get := serveStaticRequest(h, "GET", path, "gzip, deflate, br, zstd", "")

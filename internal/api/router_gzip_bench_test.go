@@ -125,8 +125,9 @@ func benchmarkPageRequests(b *testing.B, paths []string, cacheControl string) {
 		clear(w.hdr)
 		w.buf.Reset()
 		h.ServeHTTP(&w, req)
-		if w.buf.Len() == 0 || w.hdr.Get(headerCacheControl) != cacheControl {
-			b.Fatalf("expected a nonempty response with Cache-Control %q for %s", cacheControl, path)
+		// Classic serves an empty stylesheet until branding is configured.
+		if (w.buf.Len() == 0) != (path == brandingCSSPath) || w.hdr.Get(headerCacheControl) != cacheControl {
+			b.Fatalf("unexpected response for %s: %d bytes, headers %v", path, w.buf.Len(), w.hdr)
 		}
 	}
 	b.ReportAllocs()

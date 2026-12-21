@@ -70,14 +70,6 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 	}
 	s.defaultPalette = palette
 	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(palette, configured, logos.visible(), s.impressum))
-	// Keep the existing presentation for operator-supplied colors and logos.
-	if !configured && !logos.visible() {
-		if dusk, err := s.render(s.presets[nebelwaldPreset], logos); err == nil {
-			s.defaults = dusk
-		} else {
-			slog.Warn("theme: could not load Nebelwald, using Classic", "error", err)
-		}
-	}
 	s.active.Store(s.defaults)
 	if store != nil {
 		saved, err := store.LoadTheme(context.Background())

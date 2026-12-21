@@ -13,9 +13,8 @@ in Git history and pull requests, not release notes.
 
 ### Changed
 
-- Unbranded installations now open on Nebelwald at dusk, with a Black Forest
-  scene, optional drifting mist and progress bars for each test phase.
-  Published themes and deployment branding still take precedence.
+- Classic keeps the live speed inside the progress ring and shows the
+  public IP disclosure alongside the Share button.
 - Building openByte from source now requires Go 1.27.5 or later.
 - Test again and Share now sit beside the results so keyboard focus keeps
   the speed readings in view on short screens.
