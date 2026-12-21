@@ -171,6 +171,8 @@ func TestClientIPResolverAddressForms(t *testing.T) {
 	}{
 		{" 192.0.2.1:80 ", forwardedClientIP, "192.0.2.1"},
 		{"0.0.0.0", forwardedClientIP, "0.0.0.0"},
+		{"1.2.3.4:443", forwardedClientIP, "1.2.3.4"},
+		{"1.2.3.4:80:90", forwardedClientIP, "unknown"},
 		{"255.255.255.255", forwardedClientIP, "255.255.255.255"},
 		{"127.0.0.1:80]", forwardedClientIP, "unknown"},
 		{"127.0.0.1:[80", forwardedClientIP, "unknown"},
@@ -183,6 +185,9 @@ func TestClientIPResolverAddressForms(t *testing.T) {
 		{"[::ffff:127.0.0.1]:80", "203.0.113.10:42, ::ffff:10.0.0.1", forwardedClientIP},
 		{"[2001:db8:1::1]:80", "[2001:db8::A]:443, [2001:db8:1::2]", "2001:db8::a"},
 		{localhostWithPort, "198.51.100.5, 2001:db8::12:34", "2001:db8::12:34"},
+		{"[2001:DB8:1::A]:443", "2001:db8:1::2, ::ffff:10.1.1.1", "2001:db8:1::a"},
+		{"[2001:db8:1::1]:80", "198.51.100.5, 2001:0DB8::A, ::ffff:10.1.1.1, 2001:db8:1::B", "2001:db8::a"},
+		{localhostWithPort, "198.51.100.5, ::ffff:203.0.113.10, 2001:db8:1::2", forwardedClientIP},
 		{localhostWithPort, "fe80::1%eth0", clientLoopbackIP},
 		{"[fe80::1%eth0]:80", forwardedClientIP, "unknown"},
 		{"invalid", forwardedClientIP, "unknown"},

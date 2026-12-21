@@ -417,13 +417,16 @@ func TestCanonicalClientIPv6(t *testing.T) {
 
 func BenchmarkClientIPResolver(b *testing.B) {
 	resolver := NewClientIPResolver(&config.Config{
-		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"127.0.0.0/8", "10.0.0.0/8"},
+		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"127.0.0.0/8", "10.0.0.0/8", "2001:db8:ffff::/48"},
 	})
 	for _, tc := range []struct{ name, remote, forwarded, want string }{
 		{"direct", "[2001:db8::1]:443", "", "2001:db8::1"},
 		{"singleIPv4", "127.0.0.1:8080", "203.0.113.10", "203.0.113.10"},
 		{"singleIPv6", "127.0.0.1:8080", "2001:db8::1", "2001:db8::1"},
 		{"chain", "127.0.0.1:8080", "198.51.100.5, 2001:db8::1, 10.1.1.1", "2001:db8::1"},
+		{"trustedIPv6", "[2001:db8:ffff::1]:443",
+			"198.51.100.5, 2001:db8::1, 2001:db8:ffff:2:a12f:bad:1000:1234, 2001:db8:ffff::3, " +
+				"2001:db8:ffff:4:b123:abcd:9876:1234, 2001:db8:ffff::5", "2001:db8::1"},
 		{"expanded", "127.0.0.1:8080", "2001:0db8:0:0:0:0:0:1", "2001:db8::1"},
 	} {
 		b.Run(tc.name, func(b *testing.B) {

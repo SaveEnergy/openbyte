@@ -192,9 +192,11 @@ still holds the lock and spends both tokens. When both buckets have
 tokens, a single clock reading can rule out a refill or cleanup.
 
 `BenchmarkClientIPResolver` covers direct IPv6, single forwarded addresses,
-proxy chains and expanded IPv6. After parsing with `netip`, the resolver
-can reuse canonical IPv4 and common lowercase IPv6 text. Other forms use
-`netip` formatting, including IPv4-mapped addresses after unmapping.
+proxy chains with trusted IPv4 and IPv6 hops, and expanded IPv6. The
+resolver parses each visited hop with `netip` and unmaps IPv4-mapped
+addresses before checking trust. Only the selected address needs a
+spelling check. The resolver can reuse canonical IPv4 and common lowercase
+IPv6 text. Other forms use `netip` formatting.
 Ping copies the selected text into its response.
 `BenchmarkRateLimitProxyChain` measures repeated admissions from a trusted
 proxy chain. Lookups and the built-in access logger can use the selected

@@ -78,9 +78,9 @@ func (r *ClientIPResolver) addrFromRequest(req *http.Request) (netip.Addr, strin
 // text is a substring of a forwarding header. The parser only strips bytes
 // from the input, so equal lengths mean the entire header was used.
 func (r *ClientIPResolver) resolve(req *http.Request) (netip.Addr, string, bool) {
-	remoteIP, literal := parseClientAddress(req.RemoteAddr)
+	remoteIP, host := parseClientHost(req.RemoteAddr)
 	if r == nil || !r.trustProxyHeaders || !r.isTrustedProxy(remoteIP) {
-		return remoteIP, literal, false
+		return remoteIP, canonicalClientText(remoteIP, host), false
 	}
 
 	// Read only the first value, as Header.Get does.
@@ -90,14 +90,14 @@ func (r *ClientIPResolver) resolve(req *http.Request) (netip.Addr, string, bool)
 		}
 		// A nonempty chain of trusted or invalid hops must never fall
 		// back to a potentially spoofed X-Real-IP.
-		return remoteIP, literal, false
+		return remoteIP, canonicalClientText(remoteIP, host), false
 	}
 	if real := req.Header["X-Real-Ip"]; len(real) > 0 && real[0] != "" {
 		if ip, text := parseClientAddress(real[0]); ip.IsValid() {
 			return ip, text, len(text) != len(real[0])
 		}
 	}
-	return remoteIP, literal, false
+	return remoteIP, canonicalClientText(remoteIP, host), false
 }
 
 // rightmostUntrustedIP walks X-Forwarded-For entries from right to left,
@@ -116,8 +116,8 @@ func (r *ClientIPResolver) rightmostUntrustedIP(xff string) (netip.Addr, string)
 			part = remainder[idx+1:]
 			remainder = remainder[:idx]
 		}
-		if ip, literal := parseClientAddress(part); ip.IsValid() && !r.isTrustedProxy(ip) {
-			return ip, literal
+		if ip, host := parseClientHost(part); ip.IsValid() && !r.isTrustedProxy(ip) {
+			return ip, canonicalClientText(ip, host)
 		}
 	}
 	return netip.Addr{}, ""
@@ -160,13 +160,18 @@ func parseTrustedProxyCIDRs(cidrs []string) ([]netip.Prefix, []string) {
 }
 
 func parseClientIP(value string) netip.Addr {
-	ip, _ := parseClientAddress(value)
+	ip, _ := parseClientHost(value)
 	return ip
 }
 
-// Accept a socket address or a bare proxy hop. Keep unbracketed IPv6
-// intact and let netip validate every address we accept.
 func parseClientAddress(value string) (netip.Addr, string) {
+	ip, host := parseClientHost(value)
+	return ip, canonicalClientText(ip, host)
+}
+
+// parseClientHost validates a socket address or bare proxy hop. Keep the
+// original host spelling until trust checks have selected the client.
+func parseClientHost(value string) (netip.Addr, string) {
 	addr := strings.TrimSpace(value)
 	if addr == "" {
 		return netip.Addr{}, ""
@@ -181,29 +186,41 @@ func parseClientAddress(value string) (netip.Addr, string) {
 			}
 			addr = host
 		}
-	} else if host, port, found := strings.Cut(addr, ":"); !found {
+	} else if colon := strings.IndexByte(addr, ':'); colon < 0 {
 		// Without a colon only dotted IPv4 is possible. Skip allocating
 		// parse errors for common non-address tokens such as "unknown".
 		if len(addr) < 7 || len(addr) > 15 || addr[0] < '0' || addr[0] > '9' {
 			return netip.Addr{}, ""
 		}
-	} else if strings.IndexByte(port, ':') < 0 {
+	} else if colon >= 7 && strings.IndexByte(addr[colon+1:], ':') < 0 {
+		// An IPv4 host needs at least seven bytes before its port.
+		// A bare IPv6 address has its first colon within five bytes.
+		port := addr[colon+1:]
 		// As in SplitHostPort, reject stray brackets in the port.
 		if strings.IndexByte(port, '[') >= 0 || strings.IndexByte(port, ']') >= 0 {
 			return netip.Addr{}, ""
 		}
-		addr = host
+		addr = addr[:colon]
 	}
 	ip, err := netip.ParseAddr(addr)
 	if err != nil || ip.Zone() != "" {
 		return netip.Addr{}, ""
 	}
-	// ParseAddr accepts native IPv4 only in canonical dotted decimal.
-	if ip.Is4() || (!ip.Is4In6() && reusableIPv6(addr)) {
-		return ip, addr
+	// Unmap before checking trust. The original spelling cannot be
+	// reused as the canonical IPv4 address.
+	if ip.Is4In6() {
+		return ip.Unmap(), ""
 	}
-	// Keep IPv4-mapped IPv6 on the same trust checks and per-IP limits as IPv4.
-	return ip.Unmap(), ""
+	return ip, addr
+}
+
+// ParseAddr accepts native IPv4 only in canonical dotted decimal.
+// Check the IPv6 spelling only for the selected address.
+func canonicalClientText(ip netip.Addr, host string) string {
+	if ip.Is6() && !reusableIPv6(host) {
+		return ""
+	}
+	return host
 }
 
 // reusableIPv6 is only called for a parsed, unzoned, native IPv6 address.
