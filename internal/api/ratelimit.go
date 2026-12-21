@@ -33,9 +33,10 @@ type IPLimit struct {
 	lastRefill time.Time
 }
 
-// Track the first two denials directly. Records never change after
-// publication, so readers can finish using them as the cache grows.
+// The first two denials are stored directly. All deadlines use the same
+// monotonic origin, including records carried over when the cache grows.
 type denialCache struct {
+	start  time.Time
 	first  ipDenial
 	second atomic.Pointer[ipDenial]
 	slots  atomic.Pointer[ipDenials]
@@ -49,8 +50,20 @@ type denialGroup [16]atomic.Pointer[ipDenial]
 
 type ipDenial struct {
 	ip       string
-	until    time.Time
-	overflow *denialGroup
+	until    atomic.Int64 // nanoseconds since denialCache.start
+	overflow atomic.Pointer[denialGroup]
+}
+
+// Only the locked writer renews a denial. The IP stays immutable so a
+// reader can safely check it before loading the current deadline.
+func (d *denialCache) setUntil(record *ipDenial, deadline time.Time) {
+	record.until.Store(int64(deadline.Sub(d.start)))
+}
+
+func (d *denialCache) newRecord(ip string, until time.Time) *ipDenial {
+	r := &ipDenial{ip: ip}
+	d.setUntil(r, until)
+	return r
 }
 
 var denialSeed = maphash.MakeSeed()
@@ -64,13 +77,13 @@ func (d *ipDenials) slot(ip string, insert bool) *atomic.Pointer[ipDenial] {
 	if hit == nil || hit.ip == ip {
 		return slot
 	}
-	group := hit.overflow
+	group := hit.overflow.Load()
 	if group == nil {
 		if !insert {
 			return slot
 		}
 		group = new(denialGroup)
-		slot.Store(&ipDenial{ip: hit.ip, until: hit.until, overflow: group})
+		hit.overflow.Store(group)
 	}
 	return &group[(h/uint64(len(d)))%uint64(len(group))]
 }
@@ -103,8 +116,11 @@ func (rl *RateLimiter) allowIP(ip string, partial bool) bool {
 		} else if second := d.second.Load(); second != nil && hit.ip != ip {
 			hit = second
 		}
-		if hit != nil && hit.ip == ip && time.Until(hit.until) > 0 {
-			return false
+		if hit != nil && hit.ip == ip {
+			until := time.Duration(hit.until.Load())
+			if time.Since(d.start) < until {
+				return false
+			}
 		}
 	}
 
@@ -192,34 +208,44 @@ func (rl *RateLimiter) rememberDenial(key requestIP, limit *IPLimit, now time.Ti
 	ip := key.text
 	d := rl.denials.Load()
 	var second *ipDenial
+	var firstActive, secondActive bool
 	if d != nil {
+		elapsed := now.Sub(d.start)
 		if slots := d.slots.Load(); slots != nil {
 			slot := slots.slot(ip, true)
 			prior := slot.Load()
-			if prior != nil && now.Before(prior.until) {
+			if prior != nil && elapsed < time.Duration(prior.until.Load()) {
 				return
 			}
 			if until := rl.denialUntil(limit); now.Before(until) {
-				record := &ipDenial{ip: key.owned(), until: until}
-				if prior != nil {
-					// Refreshing a primary must not discard the other clients.
-					record.overflow = prior.overflow
+				if prior != nil && prior.ip == ip {
+					d.setUntil(prior, until)
+				} else {
+					// A different IP can only replace an expired overflow entry.
+					slot.Store(d.newRecord(key.owned(), until))
 				}
-				slot.Store(record)
 			}
 			return
 		}
 		second = d.second.Load()
-	}
-
-	// Another request may have recorded this IP while we waited for the lock.
-	firstActive := d != nil && now.Before(d.first.until)
-	secondActive := second != nil && now.Before(second.until)
-	if (firstActive && d.first.ip == ip) || (secondActive && second.ip == ip) {
-		return
+		firstActive = elapsed < time.Duration(d.first.until.Load())
+		secondActive = second != nil && elapsed < time.Duration(second.until.Load())
 	}
 	until := rl.denialUntil(limit)
 	if !now.Before(until) {
+		return
+	}
+	// A concurrent request may already have renewed this IP.
+	if d != nil && d.first.ip == ip {
+		if !firstActive {
+			d.setUntil(&d.first, until)
+		}
+		return
+	}
+	if second != nil && second.ip == ip {
+		if !secondActive {
+			d.setUntil(second, until)
+		}
 		return
 	}
 	ip = key.owned()
@@ -227,17 +253,20 @@ func (rl *RateLimiter) rememberDenial(key requestIP, limit *IPLimit, now time.Ti
 	case firstActive && secondActive:
 		// Publish only after populating the table and any overflow group.
 		slots := new(ipDenials)
-		slots.slot(ip, true).Store(&ipDenial{ip: ip, until: until})
+		slots.slot(ip, true).Store(d.newRecord(ip, until))
 		slots.slot(second.ip, true).Store(second)
 		slots.slot(d.first.ip, true).Store(&d.first)
 		d.slots.Store(slots)
 	case firstActive:
-		d.second.Store(&ipDenial{ip: ip, until: until})
+		d.second.Store(d.newRecord(ip, until))
 	default:
-		next := &denialCache{first: ipDenial{ip: ip, until: until}}
+		next := &denialCache{first: ipDenial{ip: ip}, start: now}
 		if secondActive {
+			// Existing readers may still use the second record with d.start.
+			next.start = d.start
 			next.second.Store(second)
 		}
+		next.setUntil(&next.first, until)
 		rl.denials.Store(next)
 	}
 }

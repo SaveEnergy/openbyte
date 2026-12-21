@@ -252,6 +252,40 @@ func TestRateLimiterOverlappingDenials(t *testing.T) {
 	})
 }
 
+func TestRateLimiterCarriesSecondDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 60, GlobalRateLimit: 600})
+		const step = 100 * time.Millisecond
+		for _, ip := range []string{"a", "b", "c"} {
+			time.Sleep(step)
+			for range 60 {
+				if !rl.Allow(ip) {
+					t.Fatalf("early rejection for %s", ip)
+				}
+			}
+		}
+		time.Sleep(time.Second - 3*step)
+		if rl.Allow("a") || rl.Allow("b") {
+			t.Fatal("only the global bucket should have refilled")
+		}
+		time.Sleep(step)
+		// Replace the expired first denial while the second is still active.
+		if rl.Allow("c") {
+			t.Fatal("early admission for c")
+		}
+		for _, ip := range []string{"b", "c"} {
+			time.Sleep(step - time.Nanosecond)
+			if rl.Allow(ip) {
+				t.Fatalf("admitted %s before refill", ip)
+			}
+			time.Sleep(time.Nanosecond)
+			if !rl.Allow(ip) || rl.Allow(ip) {
+				t.Fatalf("expected one token at refill for %s", ip)
+			}
+		}
+	})
+}
+
 func TestRateLimiterDenialCollisions(t *testing.T) {
 	// Occupy the primary slots to find clients that also share an overflow
 	// slot, independent of the process hash seed.
@@ -388,6 +422,33 @@ func BenchmarkRateLimiterDenialBurst(b *testing.B) {
 					if !rl.Allow(ip) || rl.Allow(ip) {
 						b.Fatal("expected one admission per client")
 					}
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkRateLimiterDenialRenewal(b *testing.B) {
+	for _, n := range []int{1, 2, 8, 128, 256} {
+		b.Run(fmt.Sprintf("Clients%d", n), func(b *testing.B) {
+			rl := NewRateLimiter(&config.Config{RateLimitPerIP: 60, GlobalRateLimit: 1000})
+			rl.cleanupInterval = 0
+			keys := make([]requestIP, n)
+			for i := range keys {
+				keys[i].text = fmt.Sprintf("2001:db8::%x", i+1)
+			}
+			// Model the same clients exhausting their tokens each second.
+			// Only the work of recording their denials is timed.
+			rl.mu.Lock()
+			defer rl.mu.Unlock()
+			now := rl.globalLastRefill
+			b.ReportAllocs()
+			for b.Loop() {
+				now = now.Add(time.Second)
+				rl.globalLastRefill = now
+				limit := IPLimit{lastRefill: now}
+				for _, key := range keys {
+					rl.rememberDenial(key, &limit, now)
 				}
 			}
 		})

@@ -185,7 +185,8 @@ before and after another client exhausts its quota.
 `BenchmarkRateLimiterDenialBurst` measures a fresh limiter with one
 admission and one rejection per client. `BenchmarkRateLimiterDeniedClients`
 cycles through 8 to 256 exhausted clients in parallel. Compare multiple
-processes to sample different hash seeds.
+processes to sample different hash seeds. `BenchmarkRateLimiterDenialRenewal`
+isolates recording another round of denials for the same clients.
 `BenchmarkRateLimitProxyClients` measures concurrent admissions through
 a trusted proxy with one, two or four clients. The limiter keeps two
 client buckets near the lock and global counter to reduce cache traffic
@@ -193,7 +194,10 @@ between cores. Both count toward the same map capacity as other clients.
 Cleanup frees each expired bucket for reuse independently.
 The limiter stores up to two denials directly and allocates a 64-slot table
 when a third address is denied while both are active. On the first collision in
-a slot, the limiter allocates a 16-entry overflow group for that slot.
+a slot, the limiter attaches a 16-entry overflow group to that record.
+Records retain an immutable client address. The limiter renews a matching
+record by updating its deadline atomically in nanoseconds relative to
+the cache's monotonic start time.
 Lookups check at most two records and require an exact address match.
 A second collision falls back to the locked check. Each denial expires by
 the next possible client refill, global refill or cleanup, whichever comes
