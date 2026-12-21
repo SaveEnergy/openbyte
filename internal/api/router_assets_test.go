@@ -234,6 +234,9 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 	}
 	for _, tc := range []struct{ status, linkCap, varyCap int }{
 		{http.StatusOK, 1, 1},
+		{http.StatusOK, 4, 1},
+		{http.StatusOK, 1, 4},
+		{http.StatusOK, 4, 4},
 		{http.StatusNotModified, 1, 1},
 		{http.StatusNotModified, 4, 1},
 		{http.StatusPreconditionFailed, 1, 4},
@@ -257,16 +260,21 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 		rec.Header().Add("Vary", "Origin")
 		h.ServeHTTP(rec, req)
 		links := rec.Header().Values("Link")
-		if rec.Code != status || (status != http.StatusOK && rec.Body.Len() != 0) ||
+		if rec.Code != status || rec.Header().Get(headerCacheControl) != valueNoStore ||
+			(status != http.StatusOK && rec.Body.Len() != 0) ||
 			len(links) < 2 || links[0] != prior || links[1] != want ||
 			!slices.Equal(rec.Header().Values("Vary"), []string{"Origin", "Accept-Encoding"}) {
 			t.Errorf("expected %d with middleware headers and preloads, got %d %v", status, rec.Code, rec.Header())
 		}
-		rec.Header().Add("Link", "extra")
-		rec.Header().Add("Vary", "extra")
-		if rec.Header().Get(headerCacheControl) != valueNoStore || rec.Header().Get("Link") != prior ||
-			!slices.Equal(rec.Header().Values("Vary"), []string{"Origin", "Accept-Encoding", "extra"}) {
-			t.Errorf("appending headers for %+v corrupted another field: %v", tc, rec.Header())
+		before := rec.Header().Clone()
+		for _, key := range []string{"Link", "Vary"} {
+			rec.Header().Add(key, "extra")
+			before.Add(key, "extra")
+		}
+		for key, values := range before {
+			if !slices.Equal(rec.Header()[key], values) {
+				t.Errorf("appending headers for %+v corrupted %s: %v", tc, key, rec.Header())
+			}
 		}
 	}
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

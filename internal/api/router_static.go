@@ -44,8 +44,20 @@ func newAssetBody(data []byte) assetBody {
 	return assetBody{data: data, length: strconv.Itoa(len(data))}
 }
 
-// Each full response owns one array. Cap every slice so Header.Add
-// cannot overwrite a neighboring field.
+// appendAssetHeader appends in place if the middleware field has room.
+// Otherwise it returns the prior values and the total slots to reserve
+// in the response's shared allocation. A count of zero means we're done.
+func appendAssetHeader(h http.Header, name string, values ...string) ([]string, int) {
+	prior := h[name]
+	if len(prior) > 0 && cap(prior)-len(prior) >= len(values) {
+		h[name] = append(prior, values...)
+		return nil, 0
+	}
+	return prior, len(prior) + len(values)
+}
+
+// Group new values in one response-local array. Cap each slice so a later
+// Header.Add cannot overwrite a neighboring field.
 func (body assetBody) setHeaders(h http.Header, contentType, cacheControl string, ranges bool, links ...string) {
 	n := 2 // Content-Type and Content-Length
 	if cacheControl != "" {
@@ -57,22 +69,20 @@ func (body assetBody) setHeaders(h http.Header, contentType, cacheControl string
 	if body.gzipped {
 		n++
 	}
-	var vary []string
+	var priorVary, priorLinks []string
+	var varyCount, linkCount int
 	if body.varyEncoding {
-		vary = h["Vary"]
-		n += len(vary) + 1
+		priorVary, varyCount = appendAssetHeader(h, "Vary", "Accept-Encoding")
 	}
-	var priorLinks []string
 	if len(links) > 0 {
-		priorLinks = h["Link"]
-		n += len(priorLinks) + len(links)
+		priorLinks, linkCount = appendAssetHeader(h, "Link", links...)
 	}
-	fields := make([]string, n)
-	if len(links) > 0 {
+	fields := make([]string, n+linkCount+varyCount)
+	if linkCount > 0 {
 		i := copy(fields, priorLinks)
-		i += copy(fields[i:], links)
-		h["Link"] = fields[:i:i]
-		fields = fields[i:]
+		copy(fields[i:], links)
+		h["Link"] = fields[:linkCount:linkCount]
+		fields = fields[linkCount:]
 	}
 	set := func(key, value string) {
 		fields[0] = value
@@ -90,10 +100,9 @@ func (body assetBody) setHeaders(h http.Header, contentType, cacheControl string
 	if body.gzipped {
 		set("Content-Encoding", "gzip")
 	}
-	if body.varyEncoding {
-		// Vary takes the remaining slots, including any earlier middleware values.
-		copy(fields, vary)
-		fields[len(vary)] = "Accept-Encoding"
+	if varyCount > 0 {
+		copy(fields, priorVary)
+		fields[len(priorVary)] = "Accept-Encoding"
 		h["Vary"] = fields
 	}
 }
@@ -600,28 +609,15 @@ func rangeBounds(value string, size int) (int, int, bool) {
 }
 
 func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, vary bool, links []string, partial embeddedRange) {
-	// Reuse existing fields only when they can grow in place. Otherwise
-	// include their prior values in the same allocation as the new fields.
 	var priorLinks, priorVary []string
-	n := 0
+	var linkCount, varyCount int
 	if len(links) > 0 {
-		priorLinks = h["Link"]
-		if len(priorLinks) > 0 && cap(priorLinks)-len(priorLinks) >= len(links) {
-			h["Link"] = append(priorLinks, links...)
-			links = nil
-		} else {
-			n += len(priorLinks) + len(links)
-		}
+		priorLinks, linkCount = appendAssetHeader(h, "Link", links...)
 	}
 	if vary {
-		priorVary = h["Vary"]
-		if len(priorVary) > 0 && len(priorVary) < cap(priorVary) {
-			h["Vary"] = append(priorVary, "Accept-Encoding")
-			vary = false
-		} else {
-			n += len(priorVary) + 1
-		}
+		priorVary, varyCount = appendAssetHeader(h, "Vary", "Accept-Encoding")
 	}
+	n := linkCount + varyCount
 	if partial.data != nil {
 		n += 3
 	}
@@ -649,13 +645,13 @@ func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, va
 		set("Content-Range", partial.contentRange)
 		set("Content-Length", partial.length)
 	}
-	if vary {
-		i := copy(fields, priorVary)
-		fields[i] = "Accept-Encoding"
-		h["Vary"] = fields[: i+1 : i+1]
-		fields = fields[i+1:]
+	if varyCount > 0 {
+		copy(fields, priorVary)
+		fields[len(priorVary)] = "Accept-Encoding"
+		h["Vary"] = fields[:varyCount:varyCount]
+		fields = fields[varyCount:]
 	}
-	if len(links) > 0 {
+	if linkCount > 0 {
 		i := copy(fields, priorLinks)
 		copy(fields[i:], links)
 		h["Link"] = fields

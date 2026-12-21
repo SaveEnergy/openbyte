@@ -120,24 +120,26 @@ The server retains one immutable copy of the public assets (about 1 MiB
 in the current build). Each embedded text file gets a lazy gzip cache.
 The active theme stylesheet uses the same cache mechanism when it
 exceeds 1 KiB. Each representation keeps its own `Content-Length`.
-Full responses write the selected bytes directly and allocate header
-values together in request-local storage, including the preload links
-on home and shared result pages. The router resolves the embedded home
-and privacy pages once at startup. A configured `PRIVACY_URL` still takes
-precedence over the bundled page. `BenchmarkPrivacyPage` measures a warm
-GET to `/privacy` through the full router. Embedded files have no modification
-time, so date validators alone still allow a direct write. The router
+Full responses write the selected bytes directly. The router appends
+preload links and `Vary: Accept-Encoding` to existing middleware fields
+when they have room. Fields that need more space share one allocation
+with the other new header values. `BenchmarkEmbeddedFullHeaders` measures
+a gzip home page GET after middleware adds three values to each field.
+
+The router resolves the embedded home and privacy pages once at startup.
+A configured `PRIVACY_URL` still takes precedence over the bundled page.
+`BenchmarkPrivacyPage` measures a warm GET to `/privacy` through the full
+router. Embedded files have no modification time, so date validators alone
+still allow a direct write. The router
 checks `If-Match` before `If-None-Match` and both before range selection.
 When middleware supplies an ETag, the router can resolve a single matching
 tag using strong comparison for `If-Match` and weak comparison for
 `If-None-Match`. It also handles wildcards and rules out matches when
 neither the tag nor a wildcard appears in the field. Possible matches in
 lists and ambiguous syntax still go through `http.ServeContent`.
-For 304 and 412 responses, the router appends to existing `Link` and
-`Vary` fields when they have room. Fields that need to grow share one
-allocation with the other cache headers. `BenchmarkEmbeddedConditionalHeaders`
-measures a home page 304 with a middleware ETag and both fields already set.
-Both 304 and 412 responses skip compression even on a cold cache.
+The same header allocation strategy applies to 304 and 412 responses,
+which skip compression even on a cold cache. `BenchmarkEmbeddedConditionalHeaders`
+measures a home page 304 with a middleware ETag, `Link` and `Vary` already set.
 A successful HEAD still selects the same encoding and length as GET.
 Full responses that previously needed
 `ServeContent` to check a middleware ETag retain its 32 KiB write limit

@@ -187,6 +187,34 @@ func BenchmarkEmbeddedConditionalHeaders(b *testing.B) {
 	}
 }
 
+// Simulate middleware appending three values to each field before a full GET.
+func BenchmarkEmbeddedFullHeaders(b *testing.B) {
+	h := NewRouter(nil, nil).SetupRoutes()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	var w benchJSONWriter
+	serve := func() {
+		clear(w.hdr)
+		w.buf.Reset()
+		hdr := w.Header()
+		hdr.Add("Link", "</a.css>; rel=preload; as=style")
+		hdr.Add("Link", "</b.css>; rel=preload; as=style")
+		hdr.Add("Link", "</c.css>; rel=preload; as=style")
+		hdr.Add("Vary", "Origin")
+		hdr.Add("Vary", "Accept-Language")
+		hdr.Add("Vary", "X-Tenant")
+		h.ServeHTTP(&w, req)
+	}
+	serve()
+	b.ReportAllocs()
+	for b.Loop() {
+		serve()
+	}
+	if w.buf.Len() == 0 || w.hdr.Get("Content-Encoding") != "gzip" || len(w.hdr["Link"]) < 4 || len(w.hdr["Vary"]) != 4 {
+		b.Fatalf("unexpected full response: %v", w.hdr)
+	}
+}
+
 // Simulate middleware supplying a current ETag that differs from the client's.
 func BenchmarkEmbeddedConditionalBody(b *testing.B) {
 	h := NewRouter(nil, nil).SetupRoutes()
