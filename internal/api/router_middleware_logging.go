@@ -28,47 +28,41 @@ type accessLogWriter struct {
 
 var accessLogWriters = sync.Pool{New: func() any { return new(accessLogWriter) }}
 
-// Only preformat constant fields for the server's original logger. A replacement
-// handler must still receive every attribute on each record.
+// Preformat only fixed fields on the server's original logger. These maps
+// are built once and never retain paths or other data from requests.
 var (
-	serverLogger       = slog.Default()
-	downloadOKLogger   = newTransferLogger(http.MethodGet, "/download", http.StatusOK)
-	downloadBadLogger  = newTransferLogger(http.MethodGet, "/download", http.StatusBadRequest)
-	downloadFullLogger = newTransferLogger(http.MethodGet, "/download", http.StatusServiceUnavailable)
-	uploadOKLogger     = newTransferLogger(http.MethodPost, "/upload", http.StatusOK)
-	uploadErrorLogger  = newTransferLogger(http.MethodPost, "/upload", http.StatusInternalServerError)
-	uploadFullLogger   = newTransferLogger(http.MethodPost, "/upload", http.StatusServiceUnavailable)
-	accessLogPC        atomic.Uintptr
+	serverLogger    = slog.Default()
+	getAccessLogger = serverLogger.With(slog.String("method", http.MethodGet))
+	accessLogPC     atomic.Uintptr
+
+	downloadLoggers = routeAccessLoggers(http.MethodGet, apiV1Prefix+"/download", http.StatusOK, http.StatusBadRequest, http.StatusServiceUnavailable)
+	uploadLoggers   = routeAccessLoggers(http.MethodPost, apiV1Prefix+"/upload", http.StatusOK, http.StatusInternalServerError, http.StatusServiceUnavailable)
+	saveLoggers     = routeAccessLoggers(http.MethodPost, apiV1Prefix+"/results", http.StatusCreated, http.StatusBadRequest, http.StatusTooManyRequests)
+	themeLoggers    = routeAccessLoggers(http.MethodGet, themeAPI, http.StatusOK, http.StatusUnauthorized, http.StatusTooManyRequests)
+	previewLoggers  = routeAccessLoggers(http.MethodPost, themeAPI+"/preview", http.StatusOK, http.StatusBadRequest, http.StatusTooManyRequests)
 )
 
-func newTransferLogger(method, path string, status int) *slog.Logger {
-	return serverLogger.With(
-		slog.String("method", method),
-		slog.String("path", apiV1Prefix+path),
-		slog.Int("status", status),
-	)
+func routeAccessLoggers(method, path string, statuses ...int) map[int]*slog.Logger {
+	base := serverLogger.With(slog.String("method", method), slog.String("path", path))
+	loggers := make(map[int]*slog.Logger, len(statuses))
+	for _, status := range statuses {
+		loggers[status] = base.With(slog.Int("status", status))
+	}
+	return loggers
 }
 
-func transferAccessLogger(method, path string, status int) *slog.Logger {
+func fixedAccessLogger(method, path string, status int) *slog.Logger {
 	switch {
 	case method == http.MethodGet && path == apiV1Prefix+"/download":
-		switch status {
-		case http.StatusOK:
-			return downloadOKLogger
-		case http.StatusBadRequest:
-			return downloadBadLogger
-		case http.StatusServiceUnavailable:
-			return downloadFullLogger
-		}
+		return downloadLoggers[status]
 	case method == http.MethodPost && path == apiV1Prefix+"/upload":
-		switch status {
-		case http.StatusOK:
-			return uploadOKLogger
-		case http.StatusInternalServerError:
-			return uploadErrorLogger
-		case http.StatusServiceUnavailable:
-			return uploadFullLogger
-		}
+		return uploadLoggers[status]
+	case method == http.MethodPost && path == apiV1Prefix+"/results":
+		return saveLoggers[status]
+	case method == http.MethodGet && path == themeAPI:
+		return themeLoggers[status]
+	case method == http.MethodPost && path == themeAPI+"/preview":
+		return previewLoggers[status]
 	}
 	return nil
 }
@@ -188,13 +182,22 @@ func writeAccessLog(logger *slog.Logger, method, path string, status int, durati
 		pc = pcs[0]
 		accessLogPC.Store(pc)
 	}
-	record := slog.NewRecord(time.Now(), slog.LevelInfo, "HTTP request", pc)
+
+	// The built-in handler delegates timestamping to log.Logger. Replacement
+	// handlers need the record time and all five attributes on every call.
 	var fixed *slog.Logger
+	var timestamp time.Time
 	if logger == serverLogger {
-		fixed = transferAccessLogger(method, path, status)
+		fixed = fixedAccessLogger(method, path, status)
+	} else {
+		timestamp = time.Now()
 	}
+	record := slog.NewRecord(timestamp, slog.LevelInfo, "HTTP request", pc)
 	if fixed != nil {
 		logger = fixed
+	} else if logger == serverLogger && method == http.MethodGet {
+		logger = getAccessLogger
+		record.AddAttrs(slog.String("path", path), slog.Int("status", status))
 	} else {
 		record.AddAttrs(slog.String("method", method), slog.String("path", path), slog.Int("status", status))
 	}

@@ -81,7 +81,7 @@ func useAccessLogger(t testing.TB, h slog.Handler) {
 	slog.SetDefault(slog.New(h))
 }
 
-func TestTransferAccessLogOutput(t *testing.T) {
+func TestDefaultAccessLogOutput(t *testing.T) {
 	var out bytes.Buffer
 	old := log.Writer()
 	t.Cleanup(func() { log.SetOutput(old) })
@@ -105,6 +105,13 @@ func TestTransferAccessLogOutput(t *testing.T) {
 			{http.MethodPost, testPathAPIUpload, 500, "method=POST path=/api/v1/upload status=500"},
 			{http.MethodPost, testPathAPIUpload, 503, "method=POST path=/api/v1/upload status=503"},
 			{http.MethodPost, testPathAPIUpload, 429, "method=POST path=/api/v1/upload status=429"},
+			{http.MethodPost, "/api/v1/results", 201, "method=POST path=/api/v1/results status=201"},
+			{http.MethodPost, "/api/v1/results", 400, "method=POST path=/api/v1/results status=400"},
+			{http.MethodPost, "/api/v1/results", 429, "method=POST path=/api/v1/results status=429"},
+			{http.MethodGet, "/api/v1/results/ABcd1234", 200, "method=GET path=/api/v1/results/ABcd1234 status=200"},
+			{http.MethodGet, "/api/v1/results/a%0Ab%22%20c", 400, `method=GET path="/api/v1/results/a\nb\" c" status=400`},
+			{http.MethodGet, themeAPI, 401, "method=GET path=/api/v1/admin/theme status=401"},
+			{http.MethodPost, themeAPI + "/preview", 200, "method=POST path=/api/v1/admin/theme/preview status=200"},
 		} {
 			out.Reset()
 			code = tc.status
@@ -157,6 +164,9 @@ func TestAccessLogAtCompletion(t *testing.T) {
 			}
 			source, _ := fields["source"].(map[string]any)
 			file, _ := source["file"].(string)
+			if fields["time"] != time.Now().Format(time.RFC3339Nano) {
+				t.Fatalf("missing or incorrect completion time in %s", out.Bytes())
+			}
 			if !strings.HasSuffix(file, "router_middleware_logging.go") {
 				t.Fatalf("missing access log source in %s", out.Bytes())
 			}
@@ -380,14 +390,27 @@ func BenchmarkRateLimitRejection(b *testing.B) {
 }
 
 func BenchmarkDefaultDownloadLog(b *testing.B) {
+	benchmarkDefaultAccessLog(b, http.MethodGet, "/api/v1/download", http.StatusOK)
+}
+
+func BenchmarkDefaultResultLog(b *testing.B) {
+	b.Run("get", func(b *testing.B) {
+		benchmarkDefaultAccessLog(b, http.MethodGet, "/api/v1/results/ABcd1234", http.StatusOK)
+	})
+	b.Run("save", func(b *testing.B) {
+		benchmarkDefaultAccessLog(b, http.MethodPost, "/api/v1/results", http.StatusCreated)
+	})
+}
+
+func benchmarkDefaultAccessLog(b *testing.B, method, path string, status int) {
 	old := log.Writer()
 	b.Cleanup(func() { log.SetOutput(old) })
 	// Exercise the standard logger's formatting even with output discarded.
 	log.SetOutput(struct{ io.Writer }{io.Discard})
 	h := (&Router{}).LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(status)
 	}))
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/download", nil)
+	req := httptest.NewRequest(method, path, nil)
 	w := &deadlineResponseWriter{header: make(http.Header)}
 	b.ReportAllocs()
 	for b.Loop() {

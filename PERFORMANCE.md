@@ -159,10 +159,13 @@ limits. Query parsing runs once per download stream, before the first write.
 `BenchmarkLoggingMiddleware` isolates access logging around a handler that
 only writes a status. It covers text formatting with output discarded,
 disabled logging and a short successful upload that stays quiet.
-`BenchmarkDefaultDownloadLog` measures a successful download with the
-server's default logger. It preformats the fixed method, path and status
-for common download and upload responses. Each request supplies its own
-duration and client address. Uploads that reach the logging threshold or
+`BenchmarkDefaultDownloadLog` and `BenchmarkDefaultResultLog` measure the
+server's default logger for downloads, result lookups and saves. It
+preformats the method, path and status for common transfer, result save
+and theme responses. For dynamic GET paths it preformats only the method.
+The standard logger supplies the timestamp. Replacement handlers receive
+the completion time and all five structured fields on each record.
+Uploads that reach the logging threshold or
 fail can reuse the address checked for the transfer limit when the handler
 and logger share a resolver. Short successful uploads stay quiet.
 Access records reuse the source location of the middleware's single log call.
