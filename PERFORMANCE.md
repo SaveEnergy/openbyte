@@ -226,6 +226,11 @@ isolates the successful save response after SQLite returns. The server
 checks the generated ID for eight ASCII letters or digits before inserting
 it into the JSON and share URL. The body and headers share one allocation
 private to that response.
+`BenchmarkDecodeResult` measures a browser result and the same JSON padded
+to the 4,096-byte limit. Result and theme requests reuse the JSON decoder's
+input buffer. The decoder reads a complete value before checking its fields
+so the body limit still applies when an unknown field appears early. Only
+whitespace may follow the first value.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
 `BenchmarkStoreCleanupOverCapacity` restores 2,000 older rows outside the

@@ -2,10 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/saveenergy/openbyte/internal/httpbody"
 	"github.com/saveenergy/openbyte/internal/results"
@@ -196,13 +199,37 @@ func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit i
 	return err
 }
 
+// ReadValue validates the entire first value before field decoding. Keep
+// encoding/json's field matching and merge rules, but skip its second syntax
+// check and stop on the first invalid field.
+var objectOptions = jsonv2.JoinOptions(
+	json.DefaultOptionsV1(),
+	jsonv2.RejectUnknownMembers(true),
+	json.ReportErrorsWithLegacySemantics(false),
+)
+
+var objectDecoders = sync.Pool{New: func() any { return new(jsontext.Decoder) }}
+
 func decodeObject(reader io.Reader, dst any) error {
-	decoder := json.NewDecoder(reader)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(dst); err != nil {
+	// All callers bound the input. Reset detaches the reader and response
+	// writer while keeping the decoder's scratch space for the next call.
+	decoder := objectDecoders.Get().(*jsontext.Decoder)
+	decoder.Reset(reader, objectOptions)
+	defer func() {
+		decoder.Reset(http.NoBody)
+		objectDecoders.Put(decoder)
+	}()
+
+	// An oversized first value must still report the size limit even if
+	// its first field is unknown.
+	value, err := decoder.ReadValue()
+	if err != nil {
 		return err
 	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+	if err := jsonv2.Unmarshal(value, dst, objectOptions); err != nil {
+		return err
+	}
+	if _, err := decoder.ReadValue(); !errors.Is(err, io.EOF) {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
 			return err

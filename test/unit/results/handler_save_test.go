@@ -21,6 +21,8 @@ func TestHandlerSaveValidation(t *testing.T) {
 		status int
 	}{
 		{"empty object", `{}`, http.StatusCreated},
+		{"case-insensitive field", `{"DOWNLOAD_MBPS":1.5}`, http.StatusCreated},
+		{"missing underscore", `{"downloadMbps":1.5}`, http.StatusBadRequest},
 		{"object at body limit", `{}` + strings.Repeat(" ", 4094), http.StatusCreated},
 		{"null", `null`, http.StatusBadRequest},
 		{"null with whitespace", " \nnull\t ", http.StatusBadRequest},
@@ -34,6 +36,8 @@ func TestHandlerSaveValidation(t *testing.T) {
 		{"unknown field", `{"unknown":1}`, http.StatusBadRequest},
 		{"long server name", `{"server_name":"` + strings.Repeat("x", 201) + `"}`, http.StatusBadRequest},
 		{"oversized object", `{"server_name":"` + strings.Repeat("x", 5000) + `"}`, http.StatusRequestEntityTooLarge},
+		{"unknown field before limit", `{"extra":0,"server_name":"` + strings.Repeat("x", 4096) + `"}`, http.StatusRequestEntityTooLarge},
+		{"oversized second object", `{}{"server_name":"` + strings.Repeat("x", 4096) + `"}`, http.StatusRequestEntityTooLarge},
 		{"oversized trailing whitespace", `{}` + strings.Repeat(" ", 4095), http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

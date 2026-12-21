@@ -2,9 +2,11 @@ package api
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/saveenergy/openbyte/internal/results"
@@ -44,6 +46,33 @@ func BenchmarkRespondJSON(b *testing.B) {
 			delete(w.hdr, k)
 		}
 		respondJSON(&w, data, 200)
+	}
+}
+
+// Measure the bounded request decoder separately from validation and SQLite.
+func BenchmarkDecodeResult(b *testing.B) {
+	const payload = `{"download_mbps":555.123,"upload_mbps":123.899,"latency_ms":3.55,"jitter_ms":0.86,"loaded_latency_ms":32,"bufferbloat_grade":"A","ipv4":"192.0.2.1","ipv6":"2001:db8::1","server_name":"openByte"}`
+	for _, name := range []string{"browser", "atLimit"} {
+		b.Run(name, func(b *testing.B) {
+			data := payload
+			if name == "atLimit" {
+				data += strings.Repeat(" ", maxResultBodyBytes-len(data))
+			}
+			var reader strings.Reader
+			body := io.NopCloser(&reader)
+			var w benchJSONWriter
+			b.ReportAllocs()
+			for b.Loop() {
+				reader.Reset(data)
+				var req *saveResultRequest
+				if err := decodeObject(http.MaxBytesReader(&w, body, maxResultBodyBytes), &req); err != nil {
+					b.Fatal(err)
+				}
+				if req == nil || req.DownloadMbps != 555.123 || req.ServerName != "openByte" {
+					b.Fatal("incorrect decoded result")
+				}
+			}
+		})
 	}
 }
 
