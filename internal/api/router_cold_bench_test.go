@@ -166,8 +166,8 @@ func BenchmarkWebRootColdGzip(b *testing.B) {
 			b.Fatal(err)
 		}
 		version = version.Add(time.Second)
-		if blob, err := h.gzipAsset(f, name, int64(len(data)), version); err != nil || len(blob) == 0 {
-			b.Fatalf("gzip %s: %v, %d bytes", name, err, len(blob))
+		if blob, err := h.gzipAsset(f, name, int64(len(data)), version); err != nil || len(blob.data) == 0 {
+			b.Fatalf("gzip %s: %v, %d bytes", name, err, len(blob.data))
 		}
 	}
 }

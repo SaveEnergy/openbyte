@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"mime"
 	"mime/multipart"
@@ -558,6 +559,36 @@ func TestWebRootConditionalGzip(t *testing.T) {
 	}
 }
 
+func TestWebRootGzipHeaders(t *testing.T) {
+	const name = "openbyte.js"
+	file := &fstest.MapFile{Data: []byte("const test = 1;")}
+	h := newStaticAllowlistHandler(http.FS(fstest.MapFS{name: file}))
+	for _, mod := range []time.Time{time.Unix(1_700_000_000, 900_000_000), {}, time.Unix(0, 0)} {
+		file.ModTime = mod
+		get := serveStaticRequest(h, "GET", "/"+name, "gzip", "")
+		if !bytes.Equal(gunzipBody(t, get.Body.Bytes()), file.Data) {
+			t.Fatal("wrong gzip representation")
+		}
+		for _, prior := range []http.Header{
+			{"Vary": {"Origin"}, "Content-Length": {"42"}},
+			{"Content-Type": nil},
+			{"Content-Type": {"text/plain"}, "Content-Encoding": {"custom"}},
+		} {
+			req := httptest.NewRequest("HEAD", "/"+name, nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			want, got := httptest.NewRecorder(), httptest.NewRecorder()
+			maps.Copy(want.Header(), prior.Clone())
+			maps.Copy(got.Header(), prior.Clone())
+			want.Header().Add("Vary", "Accept-Encoding")
+			http.ServeContent(&staticGzipResponseWriter{want}, req, name, mod, bytes.NewReader(get.Body.Bytes()))
+			h.ServeHTTP(got, req)
+			if got.Code != want.Code || got.Body.Len() != 0 || !reflect.DeepEqual(got.Header(), want.Header()) {
+				t.Fatalf("HEAD at %v returned %d %v, want %d %v", mod, got.Code, got.Header(), want.Code, want.Header())
+			}
+		}
+	}
+}
+
 func TestStaticGzipCopyLimits(t *testing.T) {
 	rec := httptest.NewRecorder()
 	w := &staticGzipResponseWriter{rec}
@@ -655,14 +686,14 @@ func TestGzipCacheOwnsCompressedBytes(t *testing.T) {
 		embedded = append(embedded, body.data)
 
 		broken := io.MultiReader(bytes.NewReader(data), iotest.ErrReader(io.ErrUnexpectedEOF))
-		if got, err := h.gzipAsset(broken, "openbyte.js", int64(len(data)), version); err != io.ErrUnexpectedEOF || got != nil {
-			t.Fatalf("partial file produced %d bytes, err = %v", len(got), err)
+		if got, err := h.gzipAsset(broken, "openbyte.js", int64(len(data)), version); err != io.ErrUnexpectedEOF || got.data != nil {
+			t.Fatalf("partial file produced %d bytes, err = %v", len(got.data), err)
 		}
 		got, err := h.gzipAsset(bytes.NewReader(data), "openbyte.js", int64(len(data)), version)
 		if err != nil {
 			t.Fatal(err)
 		}
-		files = append(files, got)
+		files = append(files, got.data)
 	}
 	for i, want := range inputs {
 		if !bytes.Equal(gunzipBody(t, files[i]), want) || !bytes.Equal(gunzipBody(t, embedded[i]), want) {
@@ -708,6 +739,14 @@ func TestStaticAssetHandlerRefreshesWebRootGzip(t *testing.T) {
 	thirdRec := serveStaticRequest(h, http.MethodGet, "/openbyte.js", "gzip", "")
 	if got := gunzipBody(t, thirdRec.Body.Bytes()); !bytes.Equal(got, third) {
 		t.Fatal("resized WEB_ROOT response was not recompressed")
+	}
+	for _, rec := range []*httptest.ResponseRecorder{firstRec, secondRec, thirdRec} {
+		if rec.Header().Get("Content-Length") != strconv.Itoa(rec.Body.Len()) {
+			t.Fatalf("gzip length differs from body length %d", rec.Body.Len())
+		}
+	}
+	if thirdRec.Header().Get("Last-Modified") != newModTime.UTC().Format(http.TimeFormat) {
+		t.Fatal("stale modification time after WEB_ROOT update")
 	}
 
 	if got := len(h.gzipCache); got != 1 {

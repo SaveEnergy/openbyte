@@ -134,7 +134,7 @@ the router can also answer `If-None-Match: *` with 304 when no representation
 headers need removal. The router groups preload links and cache headers in
 one allocation when middleware has not supplied links or Vary values.
 The router checks these preconditions before range selection. More complex
-conditions and development files still use `http.ServeContent`.
+conditions still use `http.ServeContent`.
 A 304 or 412 skips compression even on a
 cold cache. A successful HEAD still selects the same encoding and
 length as GET. When `ServeContent` sends a full embedded file after checking
@@ -276,8 +276,12 @@ measures recompression of a changed script from an open file.
 `BenchmarkWebRootResponse` includes opening the file and checking its metadata.
 It measures cold 304 and 412 responses and a cached gzip GET. When a date or
 tag condition guarantees a bodyless response, the handler skips compression
-and lets `http.ServeContent` select the status. Full gzip responses can write
-the cached bytes directly when the copy limit matches their length.
+and lets `http.ServeContent` select the status. Each `WEB_ROOT` gzip version
+keeps its compressed length and formatted modification time with its bytes.
+Unconditional GET and HEAD requests with a known file type use these headers
+directly. The server still opens and checks the file on every request.
+Conditional requests, ranges and middleware overrides of the content type
+or encoding retain `http.ServeContent` handling.
 
 `BenchmarkHomeGzipBurst` serves the HTML followed by four concurrent asset
 requests. To include writer construction, run a single iteration in a fresh

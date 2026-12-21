@@ -22,7 +22,13 @@ type staticGzipAsset struct {
 	mu      sync.Mutex
 	size    int64
 	modTime time.Time
-	data    []byte
+	version gzipFileVersion
+}
+
+// Keep the headers and compressed bytes from the same WEB_ROOT revision.
+type gzipFileVersion struct {
+	data                 []byte
+	length, lastModified string
 }
 
 // Cache the decimal length with the bytes of each representation. A request
@@ -252,11 +258,16 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 	if vary {
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
-	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) &&
-		!webRootSkipsBody(r.Header, w.Header(), modTime) {
-		data, err := h.gzipAsset(f, name, stat.Size(), modTime)
+	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) {
+		conditional := firstHeader(r.Header, "If-Match") != "" || firstHeader(r.Header, "If-None-Match") != "" ||
+			firstHeader(r.Header, "If-Modified-Since") != "" || firstHeader(r.Header, "If-Unmodified-Since") != ""
+		if conditional && webRootSkipsBody(r.Header, w.Header(), modTime) {
+			http.ServeContent(w, r, name, modTime, f)
+			return
+		}
+		version, err := h.gzipAsset(f, name, stat.Size(), modTime)
 		if err == nil {
-			http.ServeContent(&staticGzipResponseWriter{w}, r, name, modTime, bytes.NewReader(data))
+			version.serve(w, r, name, modTime, conditional)
 			return
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -265,6 +276,34 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	http.ServeContent(w, r, name, modTime, f)
+}
+
+func (v gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, conditional bool) {
+	// ServeContent owns preconditions, sniffing and middleware overrides,
+	// including an explicitly suppressed Content-Type.
+	h := w.Header()
+	var contentType string
+	if _, preset := h[headerContentType]; !conditional && !preset && firstHeader(h, "Content-Encoding") == "" {
+		contentType = mime.TypeByExtension(path.Ext(name))
+	}
+	if contentType == "" {
+		http.ServeContent(&staticGzipResponseWriter{w}, r, name, modTime, bytes.NewReader(v.data))
+		return
+	}
+
+	// Each field can grow independently, even if middleware retains the response.
+	values := [...][1]string{{contentType}, {v.length}, {"bytes"}, {"gzip"}, {v.lastModified}}
+	h[headerContentType] = values[0][:]
+	h["Content-Length"] = values[1][:]
+	h["Accept-Ranges"] = values[2][:]
+	h["Content-Encoding"] = values[3][:]
+	if v.lastModified != "" {
+		h["Last-Modified"] = values[4][:]
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(v.data)
+	}
 }
 
 // For GET and HEAD, skip gzip only when ServeContent is certain to return
@@ -645,7 +684,7 @@ func (w *staticGzipResponseWriter) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(w.ResponseWriter, r)
 }
 
-func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, modTime time.Time) ([]byte, error) {
+func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, modTime time.Time) (gzipFileVersion, error) {
 	// Only the allowlisted name lookup is shared. A cold read or compression
 	// must not block other files, even when WEB_ROOT is on slow storage.
 	h.gzipMu.Lock()
@@ -658,16 +697,21 @@ func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, mod
 
 	cached.mu.Lock()
 	defer cached.mu.Unlock()
-	if cached.data != nil && cached.size == size && cached.modTime.Equal(modTime) {
-		return cached.data, nil
+	if cached.version.data != nil && cached.size == size && cached.modTime.Equal(modTime) {
+		return cached.version, nil
 	}
 
 	compressed, err := gzipFile(f)
 	if err != nil {
-		return nil, err
+		return gzipFileVersion{}, err
 	}
-	cached.size, cached.modTime, cached.data = size, modTime, compressed
-	return compressed, nil
+	version := gzipFileVersion{data: compressed, length: strconv.Itoa(len(compressed))}
+	// Match ServeContent's treatment of unknown modification times.
+	if !modTime.IsZero() && !modTime.Equal(time.Unix(0, 0)) {
+		version.lastModified = modTime.UTC().Format(http.TimeFormat)
+	}
+	cached.size, cached.modTime, cached.version = size, modTime, version
+	return version, nil
 }
 
 const gzipBufferSize = 32 * 1024
