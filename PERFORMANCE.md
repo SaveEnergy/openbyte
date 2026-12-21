@@ -119,6 +119,10 @@ return to the pool. Publication keeps an independent, immutable copy.
 authentication. `BenchmarkThemeRender` measures publication before compression
 or storage. Both alternate two colors per theme.
 
+At startup the server uses the open file's size to reserve space for each
+configured logo. It still checks for a byte beyond the 1 MiB limit in case
+the file grows. Header inspection and full PNG or JPEG decoding share a
+small read buffer.
 Each validated logo keeps its content type and decimal length with its
 image bytes. The two URLs used by `branding.js` select the light or dark
 image without parsing a query map. Other queries on paired logos keep

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/hex"
 	"fmt"
@@ -313,11 +314,14 @@ func readBrandLogo(path string) (BrandLogo, error) {
 	if err := validateBrandLogoFileInfo(info); err != nil {
 		return BrandLogo{}, err
 	}
-	data, err := io.ReadAll(io.LimitReader(file, MaxBrandLogoBytes+1))
-	if err != nil {
+	// ReadFrom needs MinRead spare bytes for the final EOF check. The file
+	// can grow after Stat, so keep the independent limit and overflow byte.
+	var data bytes.Buffer
+	data.Grow(int(info.Size()) + bytes.MinRead)
+	if _, err := data.ReadFrom(io.LimitReader(file, MaxBrandLogoBytes+1)); err != nil {
 		return BrandLogo{}, fmt.Errorf("read: %w", err)
 	}
-	return ParseBrandLogo(data)
+	return ParseBrandLogo(data.Bytes())
 }
 
 // ParseBrandLogo validates both the header and the full raster before serving
@@ -327,7 +331,11 @@ func ParseBrandLogo(data []byte) (BrandLogo, error) {
 		return BrandLogo{}, fmt.Errorf("size must be 1-%d bytes", MaxBrandLogoBytes)
 	}
 
-	decoded, format, err := image.DecodeConfig(bytes.NewReader(data))
+	// Both image decoders peek at the format. Reuse one small buffer for
+	// the header and full decode, rewinding the source between passes.
+	src := bytes.NewReader(data)
+	reader := bufio.NewReaderSize(src, 512)
+	decoded, format, err := image.DecodeConfig(reader)
 	if err != nil || (format != "png" && format != "jpeg") {
 		return BrandLogo{}, fmt.Errorf("must be a PNG or JPEG image")
 	}
@@ -339,7 +347,9 @@ func ParseBrandLogo(data []byte) (BrandLogo, error) {
 			maxBrandLogoWidth, maxBrandLogoHeight, maxBrandLogoPixels,
 		)
 	}
-	if _, decodedFormat, decodeErr := image.Decode(bytes.NewReader(data)); decodeErr != nil || decodedFormat != format {
+	src.Reset(data)
+	reader.Reset(src)
+	if _, decodedFormat, decodeErr := image.Decode(reader); decodeErr != nil || decodedFormat != format {
 		return BrandLogo{}, fmt.Errorf("image data is malformed")
 	}
 

@@ -117,6 +117,14 @@ func TestBrandLogoLoadsPNGAndJPEGIntoMemory(t *testing.T) {
 			},
 		},
 		{
+			name: "large.png", contentType: "image/png",
+			encode: func(dst *bytes.Buffer) error {
+				// Exercise both decode passes with a file just below the 1 MiB cap.
+				enc := png.Encoder{CompressionLevel: png.NoCompression}
+				return enc.Encode(dst, image.NewGray(image.Rect(0, 0, 1024, 1022)))
+			},
+		},
+		{
 			name: "jpeg", contentType: "image/jpeg",
 			encode: func(dst *bytes.Buffer) error {
 				img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
