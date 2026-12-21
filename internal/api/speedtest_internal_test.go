@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -25,6 +27,32 @@ func TestNewSpeedTestHandlerNormalizesImmutablePolicy(t *testing.T) {
 	}
 	if handler.clientIPResolver == nil {
 		t.Fatal("expected default client IP resolver")
+	}
+}
+
+type downloadEntropy struct{ read atomic.Int64 }
+
+func (r *downloadEntropy) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 0xa5
+	}
+	r.read.Add(int64(len(p)))
+	return len(p), nil
+}
+
+func TestDownloadSourceReadyOnReturn(t *testing.T) {
+	// Keep this test sequential. The entropy reader is process-wide.
+	original := rand.Reader
+	t.Cleanup(func() { rand.Reader = original })
+	source := new(downloadEntropy)
+	rand.Reader = source
+
+	h := NewSpeedTestHandler(1, 60, 1, nil)
+	if n := source.read.Load(); n != speedtestRandomSize {
+		t.Fatalf("read %d random bytes, want %d", n, speedtestRandomSize)
+	}
+	if len(h.randomData) != speedtestRandomSize || bytes.Count(h.randomData, []byte{0xa5}) != speedtestRandomSize {
+		t.Fatal("download source has gaps or unfinished reads")
 	}
 }
 

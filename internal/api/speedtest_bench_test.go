@@ -13,6 +13,17 @@ import (
 	"time"
 )
 
+// Include random payload generation, which must finish before the first download.
+func BenchmarkNewSpeedTestHandler(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		h := NewSpeedTestHandler(200, 300, 64, nil)
+		if len(h.randomData) != speedtestRandomSize {
+			b.Fatal("incomplete download source")
+		}
+	}
+}
+
 // BenchmarkUploadHandler includes slot accounting, request deadlines and teardown.
 func BenchmarkUploadHandler(b *testing.B) {
 	for _, size := range []struct {

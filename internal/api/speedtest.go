@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"hash/maphash"
 	"net/netip"
+	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -76,8 +78,23 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 		uploadBufPool:      sync.Pool{New: func() any { return new(uploadBuffer) }},
 		uploadTimerPool:    sync.Pool{New: func() any { return new(uploadTimer) }},
 	}
-	rand.Read(handler.randomData)
+	fillDownloadData(handler.randomData)
 	return handler
+}
+
+// Prepare the entire source before serving requests. Splitting the 4 MiB
+// buffer into 16 independent reads keeps cores busy during startup.
+func fillDownloadData(data []byte) {
+	if runtime.GOMAXPROCS(0) == 1 {
+		rand.Read(data)
+		return
+	}
+
+	var wg sync.WaitGroup
+	for part := range slices.Chunk(data, 256<<10) {
+		wg.Go(func() { rand.Read(part) })
+	}
+	wg.Wait()
 }
 
 func (h *SpeedTestHandler) slots(isDownload bool) *transferSlots {
