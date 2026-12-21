@@ -586,7 +586,7 @@ func TestWebRootConditionalGzip(t *testing.T) {
 				t.Fatalf("got %d %v", rec.Code, rec.Header())
 			}
 			if tc.status != http.StatusOK {
-				if len(h.gzipCache) != 0 || rec.Body.Len() != 0 || rec.Header().Get("Content-Encoding") != "" {
+				if h.webFiles[name].gzip.Load() != nil || rec.Body.Len() != 0 || rec.Header().Get("Content-Encoding") != "" {
 					t.Fatal("bodyless response prepared gzip data")
 				}
 			} else if rec.Header().Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzipBody(t, rec.Body.Bytes()), data) {
@@ -653,7 +653,7 @@ func TestAssetTagPreconditions(t *testing.T) {
 				t.Fatalf("%+v: got %d %v, want %d %v", tc, got.Code, got.Header(), want.Code, want.Header())
 			}
 		}
-		if len(h.gzipCache) != 0 {
+		if h.webFiles[name].gzip.Load() != nil {
 			t.Fatalf("%+v: prepared gzip data for a bodyless request", tc)
 		}
 	}
@@ -744,13 +744,16 @@ func TestStaticGzipCopyLimits(t *testing.T) {
 	}
 }
 
-func TestWebRootGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
+func TestWebRootGzipRefreshDoesNotBlockHits(t *testing.T) {
 	h := newStaticAllowlistHandler(http.FS(web.Assets))
-	ready := serveStaticRequest(h, http.MethodGet, "/base.css", "gzip", "")
+	ready := make(map[string]*httptest.ResponseRecorder)
+	for _, path := range []string{"/base.css", "/openbyte.js"} {
+		ready[path] = serveStaticRequest(h, http.MethodGet, path, "gzip", "")
+	}
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		_, err := h.gzipAsset(reader, "openbyte.js", 1, time.Time{})
+		_, err := h.webFiles["openbyte.js"].loadGzip(reader, 1, time.Time{})
 		done <- err
 	}()
 	defer func() {
@@ -763,15 +766,18 @@ func TestWebRootGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
 	if _, err := writer.Write([]byte("x")); err != nil {
 		t.Fatal(err)
 	}
-	hit := make(chan *httptest.ResponseRecorder, 1)
-	go func() { hit <- serveStaticRequest(h, http.MethodGet, "/base.css", "gzip", "") }()
-	select {
-	case rec := <-hit:
-		if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), ready.Body.Bytes()) {
-			t.Fatal("cached CSS changed while another asset was loading")
+	// Requests that opened the previous version can still use its bytes.
+	for path, want := range ready {
+		hit := make(chan *httptest.ResponseRecorder, 1)
+		go func() { hit <- serveStaticRequest(h, http.MethodGet, path, "gzip", "") }()
+		select {
+		case rec := <-hit:
+			if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" || !bytes.Equal(rec.Body.Bytes(), want.Body.Bytes()) {
+				t.Fatalf("cached %s changed during refresh", path)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("cache hit for %s waited for compression", path)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("a cached stylesheet waited for an unrelated script")
 	}
 }
 
@@ -816,7 +822,7 @@ func TestGzipCacheOwnsCompressedBytes(t *testing.T) {
 	large := make([]byte, 96<<10)
 	_, _ = rand.NewChaCha8([32]byte{}).Read(large)
 	inputs := [][]byte{[]byte("first"), large, []byte("last")}
-	h := newStaticAllowlistHandler(http.Dir(t.TempDir()))
+	var asset webRootAsset
 	var files, embedded [][]byte
 	for i, data := range inputs {
 		version := time.Unix(int64(i), 0)
@@ -827,10 +833,11 @@ func TestGzipCacheOwnsCompressedBytes(t *testing.T) {
 		embedded = append(embedded, body.data)
 
 		broken := io.MultiReader(bytes.NewReader(data), iotest.ErrReader(io.ErrUnexpectedEOF))
-		if got, err := h.gzipAsset(broken, "openbyte.js", int64(len(data)), version); err != io.ErrUnexpectedEOF || got.data != nil {
-			t.Fatalf("partial file produced %d bytes, err = %v", len(got.data), err)
+		prior := asset.gzip.Load()
+		if got, err := asset.loadGzip(broken, int64(len(data)), version); err != io.ErrUnexpectedEOF || got != nil || asset.gzip.Load() != prior {
+			t.Fatalf("partial read must preserve the previous version, err = %v", err)
 		}
-		got, err := h.gzipAsset(bytes.NewReader(data), "openbyte.js", int64(len(data)), version)
+		got, err := asset.loadGzip(bytes.NewReader(data), int64(len(data)), version)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -890,11 +897,9 @@ func TestStaticAssetHandlerRefreshesWebRootGzip(t *testing.T) {
 		t.Fatal("stale modification time after WEB_ROOT update")
 	}
 
-	if got := len(h.gzipCache); got != 1 {
-		t.Fatalf("gzip cache entries = %d, want one current version", got)
-	}
-	if got := h.gzipCache["openbyte.js"].size; got != int64(len(third)) {
-		t.Fatalf("cached asset size = %d, want %d", got, len(third))
+	got := h.webFiles["openbyte.js"].gzip.Load()
+	if got == nil || got.size != int64(len(third)) || !got.modTime.Equal(newModTime) || !bytes.Equal(got.data, thirdRec.Body.Bytes()) {
+		t.Fatal("cache does not hold the current file version")
 	}
 }
 

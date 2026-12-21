@@ -137,15 +137,48 @@ func BenchmarkWebRootResponse(b *testing.B) {
 			var w benchJSONWriter
 			b.ReportAllocs()
 			for b.Loop() {
-				if tc.status == http.StatusNotModified || tc.status == http.StatusPreconditionFailed {
-					clear(h.gzipCache)
-				}
 				clear(w.hdr)
 				w.buf.Reset()
 				h.ServeHTTP(&w, req)
 			}
+			if (tc.status == http.StatusNotModified || tc.status == http.StatusPreconditionFailed) && h.webFiles[name].gzip.Load() != nil {
+				b.Fatal("bodyless request populated the gzip cache")
+			}
 		})
 	}
+}
+
+// Rotate through warmed, real files so parallel requests exercise cache hits
+// for both the same file and different files.
+func BenchmarkWebRootParallelGzip(b *testing.B) {
+	root := b.TempDir()
+	h := newStaticAllowlistHandler(http.Dir(root))
+	var requests []*http.Request
+	for _, name := range []string{"index.html", "openbyte.js", "state.js", "site.css"} {
+		if err := os.WriteFile(filepath.Join(root, name), embeddedRelease.files[name], 0600); err != nil {
+			b.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
+		req.Header.Set("Accept-Encoding", "gzip, deflate, br")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" || rec.Body.Len() == 0 {
+			b.Fatalf("expected gzip response for %s", name)
+		}
+		requests = append(requests, req)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		var w benchJSONWriter
+		i := 0
+		for pb.Next() {
+			clear(w.hdr)
+			w.buf.Reset()
+			h.ServeHTTP(&w, requests[i])
+			i = (i + 1) % len(requests)
+		}
+	})
 }
 
 // Exercise the real WEB_ROOT file reader on a cache miss. An in-memory
@@ -172,8 +205,8 @@ func BenchmarkWebRootColdGzip(b *testing.B) {
 			b.Fatal(err)
 		}
 		version = version.Add(time.Second)
-		if blob, err := h.gzipAsset(f, name, int64(len(data)), version); err != nil || len(blob.data) == 0 {
-			b.Fatalf("gzip %s: %v, %d bytes", name, err, len(blob.data))
+		if blob, err := h.webFiles[name].loadGzip(f, int64(len(data)), version); err != nil || blob == nil || len(blob.data) == 0 {
+			b.Fatalf("empty or failed gzip for %s: %v", name, err)
 		}
 	}
 }

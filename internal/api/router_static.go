@@ -12,21 +12,23 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 )
 
 const immutableCache = "public, max-age=31536000, immutable"
 
-type staticGzipAsset struct {
-	mu      sync.Mutex
-	size    int64
-	modTime time.Time
-	version gzipFileVersion
+type webRootAsset struct {
+	date   webRootDate
+	gzipMu sync.Mutex
+	gzip   atomic.Pointer[gzipFileVersion]
 }
 
-// Keep the headers and compressed bytes from the same WEB_ROOT revision.
+// Publish immutable bytes and their metadata together after compression succeeds.
 type gzipFileVersion struct {
+	size                 int64
+	modTime              time.Time
 	data                 []byte
 	length, lastModified string
 }
@@ -157,21 +159,19 @@ type staticAssetHandler struct {
 	embedded map[string]embeddedAsset
 
 	// Only development files can change under a running server.
-	webFS     http.FileSystem
-	webDates  map[string]*webRootDate
-	gzipMu    sync.Mutex
-	gzipCache map[string]*staticGzipAsset
+	webFS    http.FileSystem
+	webFiles map[string]*webRootAsset
 }
 
 func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
 	if webFS != nil {
 		// Freeze the allowlist at setup. No request path can add an entry.
-		dates := make([]webRootDate, len(embeddedRelease.files))
-		allowed := make(map[string]*webRootDate, len(dates))
+		files := make([]webRootAsset, len(embeddedRelease.files))
+		allowed := make(map[string]*webRootAsset, len(files))
 		for name := range embeddedRelease.files {
-			allowed[name] = &dates[len(allowed)]
+			allowed[name] = &files[len(allowed)]
 		}
-		return &staticAssetHandler{webFS: webFS, webDates: allowed, gzipCache: make(map[string]*staticGzipAsset)}
+		return &staticAssetHandler{webFS: webFS, webFiles: allowed}
 	}
 	assets := make(map[string]embeddedAsset, len(embeddedRelease.files))
 	for name, data := range embeddedRelease.files {
@@ -268,8 +268,8 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		asset.serve(w, r, file, valueNoStore)
 		return
 	}
-	date := h.webDates[name]
-	if date == nil || strings.Contains(name, "..") {
+	asset := h.webFiles[name]
+	if asset == nil || strings.Contains(name, "..") {
 		http.NotFound(w, r)
 		return
 	}
@@ -289,7 +289,7 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 	if vary {
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
-	if modified := firstHeader(r.Header, "If-Modified-Since"); modified != "" && date.matches(r.Header, modTime, modified) {
+	if modified := firstHeader(r.Header, "If-Modified-Since"); modified != "" && asset.date.matches(r.Header, modTime, modified) {
 		writeNotModified(w, modified)
 		return
 	}
@@ -319,7 +319,7 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 			w.WriteHeader(status)
 			return
 		}
-		version, err := h.gzipAsset(f, name, stat.Size(), modTime)
+		version, err := asset.loadGzip(f, stat.Size(), modTime)
 		if err == nil {
 			version.serve(w, r, name, modTime, checkTags)
 			return
@@ -365,7 +365,7 @@ func (w *webRootResponse) ReadFrom(src io.Reader) (int64, error) {
 	return n, err
 }
 
-func (v gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, checkTags bool) {
+func (v *gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, checkTags bool) {
 	// ServeContent handles unresolved tags, sniffing and middleware overrides,
 	// including an explicitly suppressed Content-Type.
 	h := w.Header()
@@ -850,32 +850,35 @@ func (w *staticGzipResponseWriter) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(w.ResponseWriter, r)
 }
 
-func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, modTime time.Time) (gzipFileVersion, error) {
-	// Only the allowlisted name lookup is shared. A cold read or compression
-	// must not block other files, even when WEB_ROOT is on slow storage.
-	h.gzipMu.Lock()
-	cached := h.gzipCache[name]
-	if cached == nil {
-		cached = new(staticGzipAsset)
-		h.gzipCache[name] = cached
-	}
-	h.gzipMu.Unlock()
+func (v *gzipFileVersion) matches(size int64, modTime time.Time) bool {
+	return v != nil && v.size == size && v.modTime.Equal(modTime)
+}
 
-	cached.mu.Lock()
-	defer cached.mu.Unlock()
-	if cached.version.data != nil && cached.size == size && cached.modTime.Equal(modTime) {
-		return cached.version, nil
+func (asset *webRootAsset) loadGzip(f io.Reader, size int64, modTime time.Time) (*gzipFileVersion, error) {
+	if v := asset.gzip.Load(); v.matches(size, modTime) {
+		return v, nil
+	}
+
+	// Only misses for the same file wait. A concurrent reader may have
+	// already compressed this version while we waited for the lock.
+	asset.gzipMu.Lock()
+	defer asset.gzipMu.Unlock()
+	if v := asset.gzip.Load(); v.matches(size, modTime) {
+		return v, nil
 	}
 
 	compressed, err := gzipFile(f)
 	if err != nil {
-		return gzipFileVersion{}, err
+		return nil, err
 	}
-	version := gzipFileVersion{data: compressed, length: strconv.Itoa(len(compressed))}
+	version := &gzipFileVersion{
+		size: size, modTime: modTime,
+		data: compressed, length: strconv.Itoa(len(compressed)),
+	}
 	if hasWebRootDate(modTime) {
 		version.lastModified = modTime.UTC().Format(http.TimeFormat)
 	}
-	cached.size, cached.modTime, cached.version = size, modTime, version
+	asset.gzip.Store(version)
 	return version, nil
 }
 

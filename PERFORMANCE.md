@@ -277,6 +277,8 @@ Each writer reuses up to 32 KiB of output capacity and hands larger buffers
 to the cache. `WEB_ROOT` files use a separate pool with 32 KiB input buffers
 so slow reads cannot occupy the embedded slots. `BenchmarkWebRootColdGzip`
 measures recompression of a changed script from an open file.
+`BenchmarkWebRootParallelGzip` rotates concurrent requests across four
+files whose compressed responses are already cached.
 `BenchmarkWebRootResponse` includes opening the file and checking its metadata.
 It measures 304 and 412 responses with an empty gzip cache, a cached gzip
 GET, identity GETs with and without a stale date, and a 4 KiB range.
@@ -292,10 +294,12 @@ This also applies to fonts and images. For other identity requests,
 Writers without `io.ReaderFrom`,
 including HTTP/2, reuse a copy buffer that grows on demand up to 32 KiB.
 The handler clears it after each copy. HTTP/1.1 keeps its native file path.
-Each `WEB_ROOT` gzip version keeps its compressed length and formatted
-modification time with its bytes. For gzip GET and HEAD requests without
-a range, the handler checks remaining dates with `http.ParseTime` before
-compression.
+Each `WEB_ROOT` file publishes its gzip bytes, compressed length and
+modification time together. A matching request reads that version without
+taking the compression lock. Only misses for the same file serialize, and
+a failed read leaves the previous version intact. For gzip GET and HEAD
+requests without a range, the handler checks remaining dates with
+`http.ParseTime` before compression.
 The same tag checks used for embedded assets let the handler skip
 compression for known 304 and 412 responses and send cached headers
 directly when the conditions pass. Unresolved tag lists, conflicting
