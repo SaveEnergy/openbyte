@@ -184,6 +184,11 @@ limiter. API access logs still resolve the client address when enabled.
 before and after another client exhausts its quota.
 `BenchmarkRateLimiterDenialBurst` measures a fresh limiter with one
 admission and one rejection per client.
+`BenchmarkRateLimitProxyClients` measures concurrent admissions through
+a trusted proxy with one, two or four clients. The limiter keeps two
+client buckets near the lock and global counter to reduce cache traffic
+between cores. Both count toward the same map capacity as other clients.
+Cleanup frees each expired bucket for reuse independently.
 The limiter stores up to two denials directly and allocates a 64-slot table
 when a third address is denied while both are active. Each denial expires
 by the next possible client refill, global refill or cleanup, whichever

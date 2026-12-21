@@ -297,6 +297,35 @@ func TestRateLimiterCleanupWithTokensRemaining(t *testing.T) {
 	})
 }
 
+func TestRateLimiterReusesExpiredBucketsIndependently(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 2, GlobalRateLimit: 20})
+		rl.maxIPEntries = 3
+		rl.cleanupInterval = 500 * time.Millisecond
+		rl.ipLimitTTL = rl.cleanupInterval
+		if !rl.Allow("a") || !rl.Allow("a") || rl.Allow("a") {
+			t.Fatal("expected first client to exhaust its quota")
+		}
+		time.Sleep(250 * time.Millisecond)
+		if !rl.Allow("b") || !rl.Allow("c") || rl.Allow("d") {
+			t.Fatal("expected three distinct buckets at capacity")
+		}
+		time.Sleep(250 * time.Millisecond) // Only a has expired.
+		if !rl.Allow("d") || rl.Allow("a") || rl.ipLimits["a"] != nil {
+			t.Fatal("expected a fresh bucket for d at capacity")
+		}
+		for _, ip := range []string{"b", "c", "d"} {
+			if !rl.Allow(ip) || rl.Allow(ip) {
+				t.Fatalf("expected one remaining token for %s", ip)
+			}
+		}
+		time.Sleep(rl.ipLimitTTL)
+		if !rl.Allow("a") || !rl.Allow("b") || !rl.Allow("c") || len(rl.ipLimits) != 3 {
+			t.Fatal("expected fresh balances after all buckets expired")
+		}
+	})
+}
+
 func BenchmarkRateLimiterDenialBurst(b *testing.B) {
 	cfg := &config.Config{RateLimitPerIP: 1, GlobalRateLimit: 1000}
 	for _, n := range []int{1, 2, 3, 8} {

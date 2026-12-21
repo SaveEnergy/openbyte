@@ -10,17 +10,21 @@ import (
 )
 
 type RateLimiter struct {
+	// Keep the lock and the counters written on each admission close
+	// together when a small number of clients share the limiter.
+	mu           sync.Mutex
+	globalTokens int
+	initial      [2]IPLimit
+
 	rateLimitPerIP   int
 	globalRateLimit  int
 	ipLimits         map[string]*IPLimit
-	mu               sync.Mutex
-	globalTokens     int
 	globalLastRefill time.Time
-	blockedUntil     atomic.Pointer[time.Time]
 	lastCleanup      time.Time
 	cleanupInterval  time.Duration
 	ipLimitTTL       time.Duration
 	maxIPEntries     int
+	blockedUntil     atomic.Pointer[time.Time]
 	denials          atomic.Pointer[denialCache]
 }
 
@@ -131,10 +135,18 @@ func (rl *RateLimiter) refresh(key requestIP, limit *IPLimit, now time.Time, cle
 		if rl.maxIPEntries > 0 && len(rl.ipLimits) >= rl.maxIPEntries {
 			return nil
 		}
-		limit = &IPLimit{
-			tokens:     rl.rateLimitPerIP,
-			lastRefill: now,
+		// All active buckets have a refill timestamp and a map entry,
+		// whether stored here or allocated separately.
+		for i := range rl.initial {
+			if rl.initial[i].lastRefill.IsZero() {
+				limit = &rl.initial[i]
+				break
+			}
 		}
+		if limit == nil {
+			limit = new(IPLimit)
+		}
+		*limit = IPLimit{tokens: rl.rateLimitPerIP, lastRefill: now}
 		rl.ipLimits[key.owned()] = limit
 	}
 
@@ -241,6 +253,10 @@ func (rl *RateLimiter) cleanupExpiredIPLimits(now time.Time) {
 	for key, limit := range rl.ipLimits {
 		if now.Sub(limit.lastRefill) >= rl.ipLimitTTL {
 			delete(rl.ipLimits, key)
+			// Only the embedded buckets can be reused.
+			if limit == &rl.initial[0] || limit == &rl.initial[1] {
+				*limit = IPLimit{}
+			}
 		}
 	}
 }

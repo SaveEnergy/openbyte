@@ -472,6 +472,52 @@ func BenchmarkRateLimitProxyChain(b *testing.B) {
 	}
 }
 
+func BenchmarkRateLimitProxyClients(b *testing.B) {
+	for _, tc := range []struct {
+		name    string
+		clients []string
+	}{
+		{"IPv4", []string{"203.0.113.1"}},
+		{"IPv6", []string{"2001:db8::1"}},
+		{"Pair", []string{"203.0.113.1", "2001:db8::1"}},
+		{"Four", []string{"203.0.113.1", "2001:db8::1", "203.0.113.2", "2001:db8::2"}},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			cfg := &config.Config{
+				TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
+				RateLimitPerIP: 1_000_000_000, GlobalRateLimit: 1_000_000_000,
+			}
+			resolver, limiter := NewClientIPResolver(cfg), NewRateLimiter(cfg)
+			for _, ip := range tc.clients {
+				if !limiter.Allow(ip) {
+					b.Fatal("failed to seed client bucket")
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				req := httptest.NewRequest(http.MethodGet, "/results/ABC12345", nil)
+				req.RemoteAddr = "192.0.2.1:8080"
+				xff := []string{""}
+				req.Header["X-Forwarded-For"] = xff
+				w := httptest.NewRecorder()
+				i := 0
+				for pb.Next() {
+					xff[0] = tc.clients[i]
+					i = (i + 1) % len(tc.clients)
+					if !limiter.allowRequest(resolver, w, req) {
+						b.Error("unexpected rejection")
+						return
+					}
+				}
+			})
+			if len(limiter.ipLimits) != len(tc.clients) {
+				b.Fatal("unexpected client count")
+			}
+		})
+	}
+}
+
 func BenchmarkRateLimitedAccessLog(b *testing.B) {
 	useAccessLogger(b, slog.NewTextHandler(io.Discard, nil))
 	for _, tc := range []struct{ name, remote, forwarded string }{
