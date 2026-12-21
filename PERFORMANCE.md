@@ -126,7 +126,10 @@ conditions before the first read or seek, so a 304 or 412 skips compression
 even on a cold cache. A successful HEAD still selects the same encoding and
 length as GET. When `ServeContent` sends a full embedded file after checking
 the conditions, it writes the selected bytes in chunks of at most 32 KiB
-without a temporary copy buffer. `BenchmarkEmbeddedConditionalBody` measures this path
+without a temporary copy buffer. Conditional requests without a range
+reuse a response wrapper and reader, cleared after each use. Range requests
+keep their own reader because multipart writes can outlive the handler.
+`BenchmarkEmbeddedConditionalBody` measures full conditional responses
 with a middleware-supplied ETag that differs from the client's tag.
 `BenchmarkEmbeddedConditional` covers warm requests and
 `BenchmarkEmbeddedColdConditional` resets the asset cache on every request.

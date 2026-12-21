@@ -216,10 +216,10 @@ func TestEmbeddedConditionalGzip(t *testing.T) {
 		calls++
 		return load()
 	}
-	request := func(method, header, value string, status int) *httptest.ResponseRecorder {
+	request := func(method, encoding, header, value string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, "/", nil)
-		req.Header.Set("Accept-Encoding", "gzip")
+		req.Header.Set("Accept-Encoding", encoding)
 		req.Header.Set(header, value)
 		rec := httptest.NewRecorder()
 		rec.Header().Set("ETag", `"live"`)
@@ -229,14 +229,18 @@ func TestEmbeddedConditionalGzip(t *testing.T) {
 		}
 		return rec
 	}
-	request("GET", "If-None-Match", `"old", W/"live"`, http.StatusNotModified)
-	request("HEAD", "If-Match", `"old"`, http.StatusPreconditionFailed)
+	request("GET", "gzip", "If-None-Match", `"old", W/"live"`, http.StatusNotModified)
+	request("HEAD", "gzip", "If-Match", `"old"`, http.StatusPreconditionFailed)
+	identity := request("GET", "identity", "If-Match", `"live"`, http.StatusOK)
+	if identity.Header().Get("Content-Encoding") != "" || !bytes.Equal(identity.Body.Bytes(), asset.content.identity.data) {
+		t.Fatal("identity request inherited a pending gzip load")
+	}
 	if calls != 0 {
-		t.Fatalf("bodyless responses requested gzip %d times", calls)
+		t.Fatalf("bodyless or identity responses requested gzip %d times", calls)
 	}
 
-	head := request("HEAD", "If-Match", `"live"`, http.StatusOK)
-	get := request("GET", "If-None-Match", `"old"`, http.StatusOK)
+	head := request("HEAD", "gzip", "If-Match", `"live"`, http.StatusOK)
+	get := request("GET", "gzip", "If-None-Match", `"old"`, http.StatusOK)
 	if calls != 2 || head.Body.Len() != 0 || !reflect.DeepEqual(head.Header(), get.Header()) ||
 		get.Header().Get("Content-Encoding") != "gzip" || get.Header().Get("Content-Length") != strconv.Itoa(get.Body.Len()) ||
 		!bytes.Equal(gunzipBody(t, get.Body.Bytes()), asset.content.identity.data) {
@@ -244,7 +248,11 @@ func TestEmbeddedConditionalGzip(t *testing.T) {
 	}
 
 	asset.content.compressed = func() (assetBody, error) { return assetBody{}, io.ErrUnexpectedEOF }
-	fallback := request("GET", "If-Match", `"live"`, http.StatusOK)
+	get.Header().Add(headerCacheControl, "private")
+	if get.Header().Get("Vary") != "Accept-Encoding" {
+		t.Fatal("appending Cache-Control changed Vary")
+	}
+	fallback := request("GET", "gzip", "If-Match", `"live"`, http.StatusOK)
 	if fallback.Header().Get("Content-Encoding") != "" || !bytes.Equal(fallback.Body.Bytes(), asset.content.identity.data) {
 		t.Fatal("compression failure did not fall back to identity")
 	}
@@ -372,6 +380,7 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 			{"GET", "gzip", "If-None-Match", "*", nil},
 			{"GET", "gzip", "If-None-Match", `"old", *`, nil},
 			{"GET", "gzip", "If-None-Match", `W/"live"`, http.Header{"Etag": {`"live"`}}},
+			{"GET", "gzip", "If-None-Match", `"old"`, http.Header{"Etag": {`"live"`}, "Vary": {"Origin"}}},
 			{"GET", "gzip", "If-Modified-Since", date, http.Header{"Content-Type": nil}},
 			{"HEAD", "identity", "If-Match", "*", http.Header{"Content-Encoding": {"custom"}}},
 			{"GET", "gzip", "Range", "bytes=10-20", nil},

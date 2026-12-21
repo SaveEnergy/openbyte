@@ -316,7 +316,7 @@ func firstHeader(h http.Header, name string) string {
 	return ""
 }
 
-func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string, links ...string) {
+func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string, links ...string) {
 	ranged := hasRange(r.Header)
 	h := w.Header()
 	// Full responses can skip ServeContent's temporary copy buffer.
@@ -333,17 +333,24 @@ func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, c
 	if len(links) != 0 {
 		h["Link"] = append(h["Link"], links...)
 	}
-	if cacheControl != "" {
-		h[headerCacheControl] = []string{cacheControl}
-	}
+	compressible := asset.content.compressed != nil
+	setEmbeddedCacheHeaders(h, cacheControl, compressible)
 	data := asset.content.identity.data
-	if asset.content.compressed != nil {
-		h.Add("Vary", "Accept-Encoding")
-		if !ranged && requestAcceptsGzip(r.Header) {
-			g := &conditionalGzip{ResponseWriter: w, load: asset.content.compressed, data: data}
-			http.ServeContent(g, r, name, time.Time{}, g)
-			return
+	if !ranged {
+		// A multipart range can still be reading on a goroutine after
+		// ServeContent returns. Only reuse state for non-range responses.
+		reply := conditionalResponses.Get().(*conditionalResponse)
+		reply.ResponseWriter = w
+		reply.data = data
+		if compressible && requestAcceptsGzip(r.Header) {
+			reply.load = asset.content.compressed
+		} else {
+			reply.selected.Reset(data)
 		}
+		http.ServeContent(reply, r, name, time.Time{}, reply)
+		*reply = conditionalResponse{}
+		conditionalResponses.Put(reply)
+		return
 	}
 	if r.Method == http.MethodGet {
 		reply := &embeddedIdentityResponse{ResponseWriter: w, data: data}
@@ -352,6 +359,23 @@ func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, c
 		return
 	}
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+}
+
+func setEmbeddedCacheHeaders(h http.Header, cacheControl string, vary bool) {
+	// Keep the two common values in one allocation owned by the response.
+	// Each slice has capacity one so appending to either field is safe.
+	if cacheControl != "" && vary && len(h["Vary"]) == 0 {
+		fields := [2][1]string{{cacheControl}, {"Accept-Encoding"}}
+		h[headerCacheControl] = fields[0][:]
+		h["Vary"] = fields[1][:]
+		return
+	}
+	if cacheControl != "" {
+		h[headerCacheControl] = []string{cacheControl}
+	}
+	if vary {
+		h["Vary"] = append(h["Vary"], "Accept-Encoding")
+	}
 }
 
 // ServeContent handles validators and range parsing before writing the
@@ -371,7 +395,7 @@ func (w *embeddedIdentityResponse) ReadFrom(r io.Reader) (int64, error) {
 // Multipart responses arrive on a separate pipe with their own MIME framing.
 func copyEmbedded(w http.ResponseWriter, r, source io.Reader, data []byte, reader *bytes.Reader) (int64, error) {
 	limit, ok := r.(*io.LimitedReader)
-	if !ok || limit.R != source || reader == nil || limit.N <= 0 || limit.N > int64(reader.Len()) {
+	if !ok || limit.R != source || limit.N <= 0 || limit.N > int64(reader.Len()) {
 		return io.Copy(w, r)
 	}
 	start := len(data) - reader.Len()
@@ -414,37 +438,48 @@ func needsEmbeddedPreconditions(req, response http.Header) bool {
 	return hasType || firstHeader(response, "Content-Encoding") != ""
 }
 
+var conditionalResponses = sync.Pool{New: func() any { return new(conditionalResponse) }}
+
 // ServeContent checks preconditions before its first Read or Seek. A 304 or
 // 412 can therefore finish without starting or waiting for gzip compression.
-type conditionalGzip struct {
+type conditionalResponse struct {
 	http.ResponseWriter
 	load     func() (assetBody, error)
 	data     []byte // Identity until a successful gzip load.
-	selected *bytes.Reader
+	selected bytes.Reader
+	gzipped  bool
 }
 
-func (g *conditionalGzip) reader() *bytes.Reader {
-	if g.selected == nil {
-		if body, err := g.load(); err == nil {
-			g.data = body.data
-			// Publish the encoding only when ServeContent writes a 200.
-			g.ResponseWriter = &staticGzipResponseWriter{g.ResponseWriter}
+func (w *conditionalResponse) reader() *bytes.Reader {
+	if w.load != nil {
+		if body, err := w.load(); err == nil {
+			w.data = body.data
+			w.gzipped = true
 		}
-		g.selected = bytes.NewReader(g.data)
+		w.load = nil
+		w.selected.Reset(w.data)
 	}
-	return g.selected
+	return &w.selected
 }
 
-func (g *conditionalGzip) Read(p []byte) (int, error) {
-	return g.reader().Read(p)
+func (w *conditionalResponse) Read(p []byte) (int, error) {
+	return w.reader().Read(p)
 }
 
-func (g *conditionalGzip) Seek(offset int64, whence int) (int64, error) {
-	return g.reader().Seek(offset, whence)
+func (w *conditionalResponse) Seek(offset int64, whence int) (int64, error) {
+	return w.reader().Seek(offset, whence)
 }
 
-func (g *conditionalGzip) ReadFrom(r io.Reader) (int64, error) {
-	return copyEmbedded(g.ResponseWriter, r, g, g.data, g.selected)
+func (w *conditionalResponse) ReadFrom(r io.Reader) (int64, error) {
+	return copyEmbedded(w.ResponseWriter, r, w, w.data, &w.selected)
+}
+
+func (w *conditionalResponse) WriteHeader(status int) {
+	// Let ServeContent set Content-Length before publishing the encoding.
+	if status == http.StatusOK && w.gzipped {
+		w.Header()["Content-Encoding"] = []string{"gzip"}
+	}
+	w.ResponseWriter.WriteHeader(status)
 }
 
 type staticGzipResponseWriter struct {
