@@ -142,6 +142,11 @@ with a middleware-supplied ETag that differs from the client's tag.
 `BenchmarkEmbeddedConditional` covers warm requests and
 `BenchmarkEmbeddedColdConditional` resets the asset cache on every request.
 
+For each configured `PRIVACY_URL` or `IMPRESSUM_URL`, the router calls
+`http.Redirect` at startup to prepare the escaped `Location` and HTML body.
+Requests get their own headers and keep `Cache-Control: no-store`.
+`BenchmarkLegalRedirect` measures both routes with fixed destinations.
+
 Full GETs of the embedded home page advertise both stylesheets,
 `openbyte.js`, `state.js` and the metadata ping in a `Link` header.
 For Nebelwald and Feldberg the background image hint follows these

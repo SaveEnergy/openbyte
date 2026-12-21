@@ -1,10 +1,12 @@
 package api_test
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,6 +65,42 @@ func TestImpressumReturnsNotFoundWhenUnset(t *testing.T) {
 	}
 	if got := rec.Header().Get(cacheControlKey); got != noStoreHeader {
 		t.Fatalf("cache-control = %q, want no-store", got)
+	}
+}
+
+func TestLegalRedirectsMatchNetHTTP(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.PrivacyURL = "https://legal.example.com/über?lang=de&ref=<openbyte>#Zweck"
+	cfg.ImpressumURL = "http://intranet/legal%20notice?q=\"contact\"&lang=en"
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	handler := api.NewRouter(cfg, nil).SetupRoutes()
+	for path, target := range map[string]string{"/privacy": cfg.PrivacyURL, "/impressum": cfg.ImpressumURL} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			for _, preset := range []bool{false, true} {
+				req := httptest.NewRequest(method, path, nil)
+				got, want := httptest.NewRecorder(), httptest.NewRecorder()
+				if preset {
+					got.Header().Set(routerContentTypeKey, "text/plain")
+					want.Header().Set(routerContentTypeKey, "text/plain")
+				}
+				http.Redirect(want, req, target, http.StatusFound)
+				handler.ServeHTTP(got, req)
+				if got.Code != want.Code || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) {
+					t.Fatalf("%s %s: got %d %q, want %d %q", method, path, got.Code, got.Body, want.Code, want.Body)
+				}
+				// Mutating this response must not affect its neighbors or later requests.
+				got.Header().Add(cacheControlKey, "private")
+				for _, key := range []string{"Location", routerContentTypeKey} {
+					if !slices.Equal(got.Header()[key], want.Header()[key]) {
+						t.Fatalf("%s %s: %s = %q, want %q", method, path, key, got.Header()[key], want.Header()[key])
+					}
+				}
+				got.Header()["Location"][0] = "changed"
+				got.Header()[routerContentTypeKey][0] = "changed"
+			}
+		}
 	}
 }
 

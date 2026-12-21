@@ -206,6 +206,29 @@ func BenchmarkPrivacyPage(b *testing.B) {
 	benchmarkPageRequests(b, []string{privacyPath}, valueNoStore)
 }
 
+func BenchmarkLegalRedirect(b *testing.B) {
+	cfg := config.DefaultConfig()
+	cfg.PrivacyURL = "https://legal.example.org/notice?source=openbyte&form=privacy"
+	cfg.ImpressumURL = "https://legal.example.org/impressum"
+	h := NewRouter(cfg, nil).SetupRoutes()
+	for _, path := range []string{privacyPath, impressumPath} {
+		b.Run(path[1:], func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			var w benchJSONWriter
+			h.ServeHTTP(&w, req)
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				h.ServeHTTP(&w, req)
+			}
+			if w.hdr.Get("Location") == "" || w.buf.Len() == 0 || w.hdr.Get(headerCacheControl) != valueNoStore {
+				b.Fatalf("expected a redirect, got %v", w.hdr)
+			}
+		})
+	}
+}
+
 // Measure the shared HTML route, including the limiter and fetch preload.
 // The browser retrieves the result data in a separate API request.
 func BenchmarkSharedResultPage(b *testing.B) {

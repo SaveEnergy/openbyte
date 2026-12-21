@@ -83,7 +83,7 @@ func (r *Router) SetupRoutes() http.Handler {
 	r.registerThemeAdmin(mux)
 	mux.HandleFunc("GET "+brandingCSSPath, r.serveBrandingCSS)
 	mux.HandleFunc("GET "+brandingLogoPath, r.serveBrandLogo)
-	mux.HandleFunc("GET "+impressumPath, r.serveImpressumRedirect)
+	mux.HandleFunc("GET "+impressumPath, legalRedirect(r.impressumURL, legalNotFound))
 	privacyHandler := r.privacyHandler(staticHandler)
 	mux.HandleFunc("GET "+privacyPath, privacyHandler)
 	mux.HandleFunc("GET "+privacyPath+"/", privacyHandler)
