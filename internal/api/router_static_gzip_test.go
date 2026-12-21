@@ -206,6 +206,48 @@ func TestStaticAssetHandlerSkipsFontGzip(t *testing.T) {
 	}
 }
 
+func TestEmbeddedConditionalGzip(t *testing.T) {
+	asset := newStaticAllowlistHandler(nil).embedded[homeHTML]
+	load := asset.content.compressed
+	calls := 0
+	asset.content.compressed = func() (assetBody, error) {
+		calls++
+		return load()
+	}
+	request := func(method, header, value string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		req.Header.Set(header, value)
+		rec := httptest.NewRecorder()
+		rec.Header().Set("ETag", `"live"`)
+		asset.serve(rec, req, homeHTML, valueNoStore)
+		if rec.Code != status || rec.Header().Get("Vary") != "Accept-Encoding" {
+			t.Fatalf("%s %s: got %d %v", method, header, rec.Code, rec.Header())
+		}
+		return rec
+	}
+	request("GET", "If-None-Match", `"old", W/"live"`, http.StatusNotModified)
+	request("HEAD", "If-Match", `"old"`, http.StatusPreconditionFailed)
+	if calls != 0 {
+		t.Fatalf("bodyless responses requested gzip %d times", calls)
+	}
+
+	head := request("HEAD", "If-Match", `"live"`, http.StatusOK)
+	get := request("GET", "If-None-Match", `"old"`, http.StatusOK)
+	if calls != 2 || head.Body.Len() != 0 || !reflect.DeepEqual(head.Header(), get.Header()) ||
+		get.Header().Get("Content-Encoding") != "gzip" || get.Header().Get("Content-Length") != strconv.Itoa(get.Body.Len()) ||
+		!bytes.Equal(gunzipBody(t, get.Body.Bytes()), asset.content.identity.data) {
+		t.Fatalf("gzip calls = %d, HEAD %v, GET %v", calls, head.Header(), get.Header())
+	}
+
+	asset.content.compressed = func() (assetBody, error) { return assetBody{}, io.ErrUnexpectedEOF }
+	fallback := request("GET", "If-Match", `"live"`, http.StatusOK)
+	if fallback.Header().Get("Content-Encoding") != "" || !bytes.Equal(fallback.Body.Bytes(), asset.content.identity.data) {
+		t.Fatal("compression failure did not fall back to identity")
+	}
+}
+
 func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 	// The filesystem handler uses ServeContent even for full responses.
 	// Compare files whose bytes are identical in both modes.

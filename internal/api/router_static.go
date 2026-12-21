@@ -287,30 +287,34 @@ func firstHeader(h http.Header, name string) string {
 
 func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string, links ...string) {
 	ranged := hasRange(r.Header)
-	body := asset.content.selectBody(r.Header, ranged)
 	h := w.Header()
 	// Full responses can skip ServeContent's temporary copy buffer.
-	if asset.contentType == "" || ranged || needsEmbeddedPreconditions(r.Header, h) {
-		if len(links) != 0 {
-			h["Link"] = append(h["Link"], links...)
+	if asset.contentType != "" && !ranged && !needsEmbeddedPreconditions(r.Header, h) {
+		body := asset.content.selectBody(r.Header, false)
+		body.setHeaders(h, asset.contentType, cacheControl, true, links...)
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(body.data)
 		}
-		if cacheControl != "" {
-			h[headerCacheControl] = []string{cacheControl}
-		}
-		if body.varyEncoding {
-			h.Add("Vary", "Accept-Encoding")
-		}
-		if body.gzipped {
-			w = &staticGzipResponseWriter{w}
-		}
-		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body.data))
 		return
 	}
-	body.setHeaders(h, asset.contentType, cacheControl, true, links...)
-	w.WriteHeader(http.StatusOK)
-	if r.Method == http.MethodGet {
-		_, _ = w.Write(body.data)
+
+	if len(links) != 0 {
+		h["Link"] = append(h["Link"], links...)
 	}
+	if cacheControl != "" {
+		h[headerCacheControl] = []string{cacheControl}
+	}
+	data := asset.content.identity.data
+	if asset.content.compressed != nil {
+		h.Add("Vary", "Accept-Encoding")
+		if !ranged && requestAcceptsGzip(r.Header) {
+			g := &conditionalGzip{ResponseWriter: w, load: asset.content.compressed, identity: data}
+			http.ServeContent(g, r, name, time.Time{}, g)
+			return
+		}
+	}
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
 func needsEmbeddedPreconditions(req, response http.Header) bool {
@@ -333,6 +337,36 @@ func needsEmbeddedPreconditions(req, response http.Header) bool {
 	// and length when middleware has already set representation headers.
 	_, hasType := response[headerContentType]
 	return hasType || firstHeader(response, "Content-Encoding") != ""
+}
+
+// ServeContent checks preconditions before its first Read or Seek. A 304 or
+// 412 can therefore finish without starting or waiting for gzip compression.
+type conditionalGzip struct {
+	http.ResponseWriter
+	load     func() (assetBody, error)
+	identity []byte
+	selected *bytes.Reader
+}
+
+func (g *conditionalGzip) reader() *bytes.Reader {
+	if g.selected == nil {
+		data := g.identity
+		if body, err := g.load(); err == nil {
+			data = body.data
+			// Publish the encoding only when ServeContent writes a 200.
+			g.ResponseWriter = &staticGzipResponseWriter{g.ResponseWriter}
+		}
+		g.selected = bytes.NewReader(data)
+	}
+	return g.selected
+}
+
+func (g *conditionalGzip) Read(p []byte) (int, error) {
+	return g.reader().Read(p)
+}
+
+func (g *conditionalGzip) Seek(offset int64, whence int) (int64, error) {
+	return g.reader().Seek(offset, whence)
 }
 
 type staticGzipResponseWriter struct {

@@ -36,6 +36,34 @@ func BenchmarkStaticColdGzip(b *testing.B) {
 	}
 }
 
+// Reset only the asset cache, keeping the compressor and response buffer reusable.
+func BenchmarkEmbeddedColdConditional(b *testing.B) {
+	asset := newStaticAllowlistHandler(nil).embedded[homeHTML]
+	data := asset.content.identity.data
+	for _, tc := range []struct{ name, header, value string }{
+		{"unchanged", "If-None-Match", "*"},
+		{"failed", "If-Match", `"old"`},
+		{"full", "If-None-Match", `"old"`},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			req.Header.Set(tc.header, tc.value)
+			var w benchJSONWriter
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				asset.content = newCachedContent(data, true)
+				asset.serve(&w, req, homeHTML, valueNoStore)
+			}
+			if (w.buf.Len() > 0) != (tc.name == "full") {
+				b.Fatal("unexpected response body")
+			}
+		})
+	}
+}
+
 // Run with -benchtime=1x in a fresh process to include cold writer allocation.
 // The HTML request precedes the parallel requests for the release page assets.
 func BenchmarkHomeGzipBurst(b *testing.B) {

@@ -121,8 +121,11 @@ page once for both `/` and `/index.html`. Embedded files have no modification
 time, so date validators alone still allow a direct write. The same applies
 to `If-Match: *` and to specific `If-None-Match` tags when the response has
 no ETag. Ranges, conditions that might change the status, and development
-files still use `http.ServeContent`. `BenchmarkEmbeddedConditional` covers
-full responses, 304s and 412s.
+files still use `http.ServeContent`. For embedded assets it checks the
+conditions before the first read or seek, so a 304 or 412 skips compression
+even on a cold cache. A successful HEAD still selects the same encoding and
+length as GET. `BenchmarkEmbeddedConditional` measures warm requests and
+`BenchmarkEmbeddedColdConditional` resets the asset cache on every request.
 
 Full GETs of the embedded home page advertise both stylesheets,
 `openbyte.js`, `state.js` and the metadata ping in a `Link` header.
