@@ -38,8 +38,10 @@ func ReadAssets(source fs.FS) map[string][]byte {
 // Revisions maps public filenames to the revisions used by pages and preloads.
 type Revisions map[string]string
 
+const assetPrefix = "/assets/"
+
 func (r Revisions) URL(name string) string {
-	return "/assets/" + r[name] + "/" + name
+	return assetPrefix + r[name] + "/" + name
 }
 
 func contentRevision(data []byte) string {
@@ -48,8 +50,8 @@ func contentRevision(data []byte) string {
 }
 
 // Prepare expands stylesheets and rewrites page links in place. It returns
-// the resulting revisions and the same URL replacer for dynamic theme CSS.
-func Prepare(files map[string][]byte) (Revisions, *strings.Replacer) {
+// the resulting revisions for page preloads and dynamic theme CSS.
+func Prepare(files map[string][]byte) Revisions {
 	names := slices.Sorted(maps.Keys(files))
 	revisions := make(Revisions, len(names))
 	// Relative module imports and the worker inherit one JavaScript prefix.
@@ -78,7 +80,6 @@ func Prepare(files map[string][]byte) (Revisions, *strings.Replacer) {
 			revisions[name] = contentRevision(data)
 		}
 	}
-	cssURLs := revisions.CSSReplacer()
 	if site, ok := files["site.css"]; ok {
 		files["site.css"] = expandCSS(strings.NewReplacer(imports...), site, cssSize)
 	}
@@ -94,7 +95,7 @@ func Prepare(files map[string][]byte) (Revisions, *strings.Replacer) {
 			}
 		case ".css":
 			// Hash the delivered CSS, including expanded imports and font URLs.
-			data := RewriteCSS(cssURLs, files[name])
+			data := revisions.RewriteCSS(files[name])
 			files[name] = data
 			revisions[name] = contentRevision(data)
 		}
@@ -117,23 +118,7 @@ func Prepare(files map[string][]byte) (Revisions, *strings.Replacer) {
 			files[name] = bytes.Clone(page.Bytes())
 		}
 	}
-	return revisions, cssURLs
-}
-
-// CSSReplacer also rewrites artwork in theme stylesheets loaded on demand.
-func (r Revisions) CSSReplacer() *strings.Replacer {
-	var cssURLs []string
-	for name := range r {
-		switch path.Ext(name) {
-		case ".woff2", ".webp", ".svg":
-			url := `url("` + r.URL(name) + `")`
-			// esbuild can remove quotes around simple CSS URLs.
-			for _, ref := range []string{name, "/" + name} {
-				cssURLs = append(cssURLs, `url("`+ref+`")`, url, "url("+ref+")", url)
-			}
-		}
-	}
-	return strings.NewReplacer(cssURLs...)
+	return revisions
 }
 
 func expandCSS(r *strings.Replacer, data []byte, extra int) []byte {
@@ -144,12 +129,58 @@ func expandCSS(r *strings.Replacer, data []byte, extra int) []byte {
 }
 
 // RewriteCSS replaces local font and artwork links with their immutable URLs.
-func RewriteCSS(urls *strings.Replacer, data []byte) []byte {
-	count := bytes.Count(data, []byte("url("))
-	if count == 0 {
+func (r Revisions) RewriteCSS(data []byte) []byte {
+	const prefix = "url("
+	const growth = len(assetPrefix) + 2*RevisionBytes + len("/") + 2
+	// Only allocate for a match. Keep unmatched references in data while
+	// search advances, so the surrounding CSS is copied just once.
+	var out []byte
+	for search := data; ; {
+		_, ref, ok := bytes.Cut(search, []byte(prefix))
+		if !ok {
+			break
+		}
+		name, revision, rest := r.cssAsset(ref)
+		if name == "" {
+			search = ref
+			continue
+		}
+		if out == nil {
+			out = make([]byte, 0, len(data)+growth*bytes.Count(data, []byte(prefix)))
+		}
+		out = append(out, data[:len(data)-len(ref)]...)
+		out = append(out, `"`+assetPrefix...)
+		out = append(out, revision...)
+		out = append(out, '/')
+		out = append(out, name...)
+		out = append(out, `")`...)
+		search, data = rest, rest
+	}
+	if out == nil {
 		return data
 	}
-	// Allow for a revision prefix and quotes around each unquoted URL.
-	const growth = len("/assets/") + 2*RevisionBytes + len("/") + 2
-	return expandCSS(urls, data, count*growth)
+	return append(out, data...)
+}
+
+// Match the exact path and closing delimiter. A filename can contain
+// parentheses and esbuild may remove quotes around simple URLs.
+func (r Revisions) cssAsset(ref []byte) (string, string, []byte) {
+	end := ")"
+	if unquoted, ok := bytes.CutPrefix(ref, []byte(`"`)); ok {
+		ref, end = unquoted, `")`
+	}
+	ref = bytes.TrimPrefix(ref, []byte("/"))
+	for name, revision := range r {
+		tail, ok := bytes.CutPrefix(ref, []byte(name))
+		if !ok {
+			continue
+		}
+		if rest, ok := bytes.CutPrefix(tail, []byte(end)); ok {
+			switch path.Ext(name) {
+			case ".woff2", ".webp", ".svg":
+				return name, revision, rest
+			}
+		}
+	}
+	return "", "", nil
 }

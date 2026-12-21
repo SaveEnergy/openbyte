@@ -106,8 +106,10 @@ these references to the preloads even when esbuild removes the quotes.
 `WEB_ROOT` uses the original paths directly.
 
 Theme previews and publications reuse the four fixed scene stylesheets.
-The first use of each stylesheet resolves artwork URLs once for that
-serving mode. Embedded and `WEB_ROOT` routers keep separate copies.
+The first use of each embedded theme stylesheet resolves artwork URLs
+against the existing revision map. Only matching font or artwork references
+require an output buffer. Embedded and `WEB_ROOT` routers keep separate
+copies, so development URLs remain unversioned.
 Each edit validates its colors and assembles its own CSS, including the
 current logo and legal link settings. A preview borrows a private buffer
 for one response and clears it after the write. Only buffers up to 32 KiB

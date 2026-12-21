@@ -121,7 +121,7 @@ func main() {
 
 	// Snapshot every public file together with its revision, including files
 	// that esbuild left untouched. Later source edits cannot change these URLs.
-	revisions, _ := web.Prepare(assets)
+	revisions := web.Prepare(assets)
 	for _, name := range names {
 		write(name, assets[name])
 	}

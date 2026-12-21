@@ -160,9 +160,21 @@ func TestEmbeddedCSSURLs(t *testing.T) {
 			}
 		}
 	}
-	const other = `url(/themes/nebelwald.webp?v=2),url(/themes/unknown.webp)`
+	const other = `url(/themes/nebelwald.webp?v=2),url(/themes/unknown.webp),url(site.css),url(/openbyte.js),url(data:image/svg+xml,...)`
 	if got := string(release.rewriteCSS([]byte(other))); got != other {
 		t.Errorf("unexpected rewritten URLs: %s", got)
+	}
+
+	// A closing parenthesis in a filename isn't the end of the reference.
+	// Unknown paths between matches must survive the rewrite byte for byte.
+	const name = "themes/hill(2).svg"
+	revisions := web.Revisions{name: contentRevision([]byte("hill"))}
+	input := `a{background:url("/themes/hill(2).svg"),` + other + `,url(themes/hill(2).svg)}`
+	link := `url("` + revisions.URL(name) + `")`
+	want := `a{background:` + link + "," + other + "," + link + "}"
+	got := revisions.RewriteCSS([]byte(input))
+	if string(got) != want || string(revisions.RewriteCSS(got)) != want {
+		t.Errorf("mixed stylesheet rewrite = %q, want %q", got, want)
 	}
 }
 
@@ -188,7 +200,7 @@ func TestEmbeddedStylesheet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		source = []byte(release.cssURLs.Replace(string(source)))
+		source = release.rewriteCSS(source)
 		var found bool
 		_, css, found = bytes.Cut(css, source)
 		if !found {

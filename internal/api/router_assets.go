@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"path"
-	"strings"
 	"sync"
 
 	"github.com/saveenergy/openbyte/web"
@@ -13,7 +12,6 @@ import (
 type assetRelease struct {
 	files     map[string][]byte
 	revisions web.Revisions
-	cssURLs   *strings.Replacer
 }
 
 var embeddedRelease = sync.OnceValue(buildEmbeddedRelease)
@@ -27,11 +25,8 @@ func buildEmbeddedRelease() *assetRelease {
 }
 
 func buildAssetRelease(files map[string][]byte, revisions web.Revisions) *assetRelease {
-	var cssURLs *strings.Replacer
 	if len(revisions) == 0 {
-		revisions, cssURLs = web.Prepare(files)
-	} else {
-		cssURLs = revisions.CSSReplacer()
+		revisions = web.Prepare(files)
 	}
 	// Only the embedded public files may define versioned routes. Reject
 	// incomplete or extra manifest entries before registering any patterns.
@@ -51,7 +46,7 @@ func buildAssetRelease(files map[string][]byte, revisions web.Revisions) *assetR
 	if versioned != len(revisions) {
 		panic("unexpected embedded asset revision")
 	}
-	return &assetRelease{files: files, revisions: revisions, cssURLs: cssURLs}
+	return &assetRelease{files: files, revisions: revisions}
 }
 
 // PrepareAssets lets server startup overlap the immutable release build with
@@ -65,7 +60,7 @@ func (release *assetRelease) url(name string) string {
 }
 
 func (release *assetRelease) rewriteCSS(data []byte) []byte {
-	return web.RewriteCSS(release.cssURLs, data)
+	return release.revisions.RewriteCSS(data)
 }
 
 func validRevision(revision string) bool {
