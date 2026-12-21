@@ -115,6 +115,8 @@ func BenchmarkWebRootResponse(b *testing.B) {
 		{"unchanged", "If-Modified-Since", info.ModTime().UTC().Format(http.TimeFormat), http.StatusNotModified},
 		{"failed", "If-Match", `"old"`, http.StatusPreconditionFailed},
 		{"cached", "", "", http.StatusOK},
+		{"identity", "Accept-Encoding", "identity", http.StatusOK},
+		{"range", "Range", "bytes=0-4095", http.StatusPartialContent},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			h := newStaticAllowlistHandler(http.Dir(root))
@@ -131,7 +133,7 @@ func BenchmarkWebRootResponse(b *testing.B) {
 			var w benchJSONWriter
 			b.ReportAllocs()
 			for b.Loop() {
-				if tc.status != http.StatusOK {
+				if tc.status == http.StatusNotModified || tc.status == http.StatusPreconditionFailed {
 					clear(h.gzipCache)
 				}
 				clear(w.hdr)

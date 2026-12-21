@@ -308,7 +308,40 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	}
-	http.ServeContent(w, r, name, modTime, f)
+	// Preserve native file copies (including HTTP/1.1 sendfile). Writers
+	// without ReadFrom, such as HTTP/2, would allocate a buffer per body.
+	if _, ok := w.(io.ReaderFrom); ok || r.Method == http.MethodHead {
+		http.ServeContent(w, r, name, modTime, f)
+		return
+	}
+	reply := webRootResponses.Get().(*webRootResponse)
+	reply.ResponseWriter = w
+	http.ServeContent(reply, r, name, modTime, f)
+	reply.ResponseWriter = nil
+	webRootResponses.Put(reply)
+}
+
+var webRootResponses = sync.Pool{New: func() any { return new(webRootResponse) }}
+
+type webRootResponse struct {
+	http.ResponseWriter
+	scratch []byte
+}
+
+func (w *webRootResponse) ReadFrom(src io.Reader) (int64, error) {
+	// Match io.Copy's buffer size, including small ranges. Pass the original
+	// LimitedReader through so ServeContent still controls the byte limit.
+	size := 32 << 10
+	if limit, ok := src.(*io.LimitedReader); ok && limit.N < int64(size) {
+		size = int(max(1, limit.N))
+	}
+	if len(w.scratch) < size {
+		w.scratch = make([]byte, size)
+	}
+	buf := w.scratch[:size:size]
+	n, err := io.CopyBuffer(w.ResponseWriter, src, buf)
+	clear(buf)
+	return n, err
 }
 
 func (v gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, checkTags bool) {

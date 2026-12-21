@@ -209,6 +209,37 @@ func TestStaticAssetHandlerSkipsFontGzip(t *testing.T) {
 	}
 }
 
+func TestWebRootRangeWrites(t *testing.T) {
+	const name = "fonts/dm-sans-latin.woff2"
+	data := bytes.Repeat([]byte("font-data"), 8192)
+	h := newStaticAllowlistHandler(http.FS(fstest.MapFS{name: {Data: data}}))
+	for _, mode := range []string{"complete", "short", "error"} {
+		req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
+		req.Header.Set("Range", "bytes=17-70000")
+		rec := httptest.NewRecorder()
+		want := data[17:70001]
+		calls := 0
+		w := assetWriter{rec, func(p []byte) (int, error) {
+			calls++
+			if len(p) > 32<<10 || len(p) == 0 || !bytes.HasPrefix(want, p) {
+				t.Fatalf("%s: unexpected chunk of %d bytes", mode, len(p))
+			}
+			want = want[len(p):]
+			switch mode {
+			case "short":
+				return len(p) - 1, nil
+			case "error":
+				return 0, io.ErrClosedPipe
+			}
+			return len(p), nil
+		}}
+		h.ServeHTTP(w, req)
+		if rec.Code != http.StatusPartialContent || (mode == "complete" && len(want) != 0) || (mode != "complete" && calls != 1) {
+			t.Errorf("%s: status=%d, writes=%d, remaining=%d", mode, rec.Code, calls, len(want))
+		}
+	}
+}
+
 func TestEmbeddedConditionalGzip(t *testing.T) {
 	asset := newStaticAllowlistHandler(nil).embedded[homeHTML]
 	load := asset.content.compressed

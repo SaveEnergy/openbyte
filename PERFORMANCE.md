@@ -278,11 +278,15 @@ to the cache. `WEB_ROOT` files use a separate pool with 32 KiB input buffers
 so slow reads cannot occupy the embedded slots. `BenchmarkWebRootColdGzip`
 measures recompression of a changed script from an open file.
 `BenchmarkWebRootResponse` includes opening the file and checking its metadata.
-It measures cold 304 and 412 responses and a cached gzip GET. The server
-still opens and checks the file on every request. Each `WEB_ROOT` gzip
-version keeps its compressed length and formatted modification time with
-its bytes. For gzip GET and HEAD requests without a range, the handler
-checks date conditions before compression. An exact match for the current
+It measures cold 304 and 412 responses, a cached gzip GET, an identity GET
+and a 4 KiB range. The server still opens and checks the file on every
+request. For uncompressed bodies, `http.ServeContent` keeps control of
+preconditions, ranges and byte limits. Writers without `io.ReaderFrom`,
+including HTTP/2, reuse a copy buffer that grows on demand up to 32 KiB.
+The handler clears it after each copy. HTTP/1.1 keeps its native file path.
+Each `WEB_ROOT` gzip version keeps its compressed length and formatted
+modification time with its bytes. For gzip GET and HEAD requests without
+a range, the handler checks dates before compression. A match for the current
 HTTP date avoids parsing it. Older date formats use `http.ParseTime`.
 The same tag checks used for embedded assets let the handler skip
 compression for known 304 and 412 responses and send cached headers
