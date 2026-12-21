@@ -220,26 +220,34 @@ func TestRateLimiterIPDenialExpiresAtCleanup(t *testing.T) {
 func TestRateLimiterOverlappingDenials(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 60, GlobalRateLimit: 600})
-		const first, second = "192.0.2.1", "192.0.2.2"
-		for _, ip := range []string{first, second} {
+		ips := []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"}
+		const offset = 250 * time.Millisecond
+		for i, ip := range ips {
 			// Offset the client clocks from each other and the global clock.
-			time.Sleep(250 * time.Millisecond)
+			time.Sleep(offset)
 			for range 60 {
 				if !rl.Allow(ip) {
 					t.Fatalf("early rejection for %s", ip)
 				}
 			}
-			if rl.Allow(ip) || rl.Allow(first) {
-				t.Fatal("exhausted client admitted")
+			for _, exhausted := range ips[:i+1] {
+				if rl.Allow(exhausted) {
+					t.Fatalf("exhausted client %s admitted", exhausted)
+				}
 			}
 		}
-		time.Sleep(750 * time.Millisecond)
-		if !rl.Allow(first) || rl.Allow(second) {
-			t.Fatal("only the first client's refill is due")
-		}
-		time.Sleep(250 * time.Millisecond)
-		if !rl.Allow(second) || rl.Allow(first) {
-			t.Fatal("only the second client's refill is due")
+		time.Sleep(offset) // The global bucket refills before any client does.
+		for _, due := range ips {
+			time.Sleep(offset - time.Nanosecond)
+			if rl.Allow(due) {
+				t.Fatalf("admitted %s before refill", due)
+			}
+			time.Sleep(time.Nanosecond)
+			for _, ip := range ips {
+				if rl.Allow(ip) != (ip == due) {
+					t.Fatalf("checking %s when only %s is due", ip, due)
+				}
+			}
 		}
 	})
 }
@@ -287,6 +295,27 @@ func TestRateLimiterCleanupWithTokensRemaining(t *testing.T) {
 			t.Fatal("must spend from the new bucket after cleanup")
 		}
 	})
+}
+
+func BenchmarkRateLimiterDenialBurst(b *testing.B) {
+	cfg := &config.Config{RateLimitPerIP: 1, GlobalRateLimit: 1000}
+	for _, n := range []int{1, 2, 3, 8} {
+		b.Run(fmt.Sprintf("Clients%d", n), func(b *testing.B) {
+			ips := make([]string, n)
+			for i := range ips {
+				ips[i] = fmt.Sprintf("192.0.2.%d", i+1)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				rl := NewRateLimiter(cfg)
+				for _, ip := range ips {
+					if !rl.Allow(ip) || rl.Allow(ip) {
+						b.Fatal("expected one admission per client")
+					}
+				}
+			}
+		})
+	}
 }
 
 func BenchmarkRateLimiterPerIP(b *testing.B) {

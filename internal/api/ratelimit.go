@@ -29,12 +29,12 @@ type IPLimit struct {
 	lastRefill time.Time
 }
 
-// Keep a single immutable denial inline until a second active IP needs
-// the table. Publish a new cache on promotion so readers can finish using
-// the original denial without locking.
+// Track the first two denials directly. Records never change after
+// publication, so readers can finish using them as the cache grows.
 type denialCache struct {
-	single ipDenial
-	slots  *ipDenials
+	first  ipDenial
+	second atomic.Pointer[ipDenial]
+	slots  atomic.Pointer[ipDenials]
 }
 
 // A hash collision only costs a cache miss.
@@ -69,9 +69,11 @@ func NewRateLimiter(cfg *config.Config) *RateLimiter {
 
 func (rl *RateLimiter) Allow(ip string) bool {
 	if d := rl.denials.Load(); d != nil {
-		hit := &d.single
-		if d.slots != nil {
-			hit = d.slots.slot(ip).Load()
+		hit := &d.first
+		if slots := d.slots.Load(); slots != nil {
+			hit = slots.slot(ip).Load()
+		} else if second := d.second.Load(); second != nil && hit.ip != ip {
+			hit = second
 		}
 		if hit != nil && hit.ip == ip && time.Until(hit.until) > 0 {
 			return false
@@ -152,28 +154,48 @@ func earliestRefill(last time.Time, rate int) time.Time {
 // bucket nor run cleanup. A cleanup could remove the exhausted bucket.
 func (rl *RateLimiter) rememberDenial(ip string, limit *IPLimit, now time.Time) {
 	d := rl.denials.Load()
-	if d == nil || (d.slots == nil && !now.Before(d.single.until)) {
-		if until := rl.denialUntil(limit); now.Before(until) {
-			rl.denials.Store(&denialCache{single: ipDenial{ip: ip, until: until}})
-		}
-		return
-	}
-	if d.slots == nil {
-		// Another request for this IP may have published while we waited.
-		if ip == d.single.ip {
+	var second *ipDenial
+	if d != nil {
+		if slots := d.slots.Load(); slots != nil {
+			slot := slots.slot(ip)
+			if prior := slot.Load(); prior != nil && now.Before(prior.until) {
+				return
+			}
+			if until := rl.denialUntil(limit); now.Before(until) {
+				slot.Store(&ipDenial{ip: ip, until: until})
+			}
 			return
 		}
-		slots := new(ipDenials)
-		slots.slot(d.single.ip).Store(&d.single)
-		d = &denialCache{slots: slots}
-		rl.denials.Store(d)
+		second = d.second.Load()
 	}
-	slot := d.slots.slot(ip)
-	if prior := slot.Load(); prior != nil && now.Before(prior.until) {
+
+	// Another request may have recorded this IP while we waited for the lock.
+	firstActive := d != nil && now.Before(d.first.until)
+	secondActive := second != nil && now.Before(second.until)
+	if (firstActive && d.first.ip == ip) || (secondActive && second.ip == ip) {
 		return
 	}
-	if until := rl.denialUntil(limit); now.Before(until) {
-		slot.Store(&ipDenial{ip: ip, until: until})
+	until := rl.denialUntil(limit)
+	if !now.Before(until) {
+		return
+	}
+	switch {
+	case firstActive && secondActive:
+		// Publish only after populating the table. On collision keep the
+		// existing denial and let the other client use the locked check.
+		slots := new(ipDenials)
+		slots.slot(ip).Store(&ipDenial{ip: ip, until: until})
+		slots.slot(second.ip).Store(second)
+		slots.slot(d.first.ip).Store(&d.first)
+		d.slots.Store(slots)
+	case firstActive:
+		d.second.Store(&ipDenial{ip: ip, until: until})
+	default:
+		next := &denialCache{first: ipDenial{ip: ip, until: until}}
+		if secondActive {
+			next.second.Store(second)
+		}
+		rl.denials.Store(next)
 	}
 }
 

@@ -181,13 +181,15 @@ proxy after the global bucket empties. Until the earliest possible refill,
 the middleware can send a 429 without resolving the address or locking the
 limiter. API access logs still resolve the client address when enabled.
 `BenchmarkRateLimiterPerIP` measures repeated denials and admissions
-before and after another client exhausts its quota. A limiter stores one
-denial directly and allocates a 64-slot table only when denials overlap
-for different addresses. Each expires by the next possible client refill,
-global refill or cleanup, whichever comes first. Collisions fall back to
-the locked check. Every admission still holds the lock and spends both
-tokens. When both buckets have tokens, a single clock reading can rule
-out a refill or cleanup.
+before and after another client exhausts its quota.
+`BenchmarkRateLimiterDenialBurst` measures a fresh limiter with one
+admission and one rejection per client.
+The limiter stores up to two denials directly and allocates a 64-slot table
+when a third address is denied while both are active. Each denial expires
+by the next possible client refill, global refill or cleanup, whichever
+comes first. Collisions fall back to the locked check. Every admission
+still holds the lock and spends both tokens. When both buckets have
+tokens, a single clock reading can rule out a refill or cleanup.
 
 `BenchmarkClientIPResolver` covers direct IPv6, single forwarded addresses,
 proxy chains and expanded IPv6. After parsing with `netip`, the resolver
