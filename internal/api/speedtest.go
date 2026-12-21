@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/rand"
+	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -29,11 +30,11 @@ type transferSlots struct {
 	full   atomic.Bool
 
 	// Keep the first client's count here until its last transfer ends.
-	// Wait for the map to empty before reusing this slot so an IP can
-	// never have two separate counts.
-	firstIP    string
+	// Only reuse the slot once the direction is idle. The zero Addr
+	// represents all unknown clients, so firstCount marks occupancy.
+	firstIP    netip.Addr
 	firstCount int
-	others     map[string]int
+	others     map[netip.Addr]int
 }
 
 const (
@@ -67,8 +68,8 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 		maxDurationSec:     maxDurationSec,
 		clientIPResolver:   resolver,
 		randomData:         make([]byte, speedtestRandomSize),
-		uploads:            transferSlots{others: make(map[string]int)},
-		downloads:          transferSlots{others: make(map[string]int)},
+		uploads:            transferSlots{others: make(map[netip.Addr]int)},
+		downloads:          transferSlots{others: make(map[netip.Addr]int)},
 		uploadBufPool:      sync.Pool{New: func() any { return new(uploadBuffer) }},
 		uploadTimerPool:    sync.Pool{New: func() any { return new(uploadTimer) }},
 	}
@@ -83,7 +84,7 @@ func (h *SpeedTestHandler) slots(isDownload bool) *transferSlots {
 	return &h.uploads
 }
 
-func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP string, isDownload bool) bool {
+func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP netip.Addr, isDownload bool) bool {
 	s := h.slots(isDownload)
 	// Reject a saturated direction without contending for its lock.
 	// A free slot still has to be confirmed under the lock.
@@ -95,7 +96,7 @@ func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP string, isDownload b
 	if s.active >= h.maxConcurrent {
 		return false
 	}
-	if clientIP != "" && h.maxConcurrentPerIP > 0 && !s.tryAcquireIP(clientIP, h.maxConcurrentPerIP) {
+	if h.maxConcurrentPerIP > 0 && !s.tryAcquireIP(clientIP, h.maxConcurrentPerIP) {
 		return false
 	}
 	s.active++
@@ -106,8 +107,8 @@ func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP string, isDownload b
 }
 
 // Called with s.mu held.
-func (s *transferSlots) tryAcquireIP(clientIP string, limit int) bool {
-	if s.firstIP == clientIP || (s.firstIP == "" && len(s.others) == 0) {
+func (s *transferSlots) tryAcquireIP(clientIP netip.Addr, limit int) bool {
+	if s.active == 0 || (s.firstCount > 0 && s.firstIP == clientIP) {
 		if s.firstCount >= limit {
 			return false
 		}
@@ -123,7 +124,7 @@ func (s *transferSlots) tryAcquireIP(clientIP string, limit int) bool {
 	return true
 }
 
-func (h *SpeedTestHandler) releaseSpeedtestSlot(clientIP string, isDownload bool) {
+func (h *SpeedTestHandler) releaseSpeedtestSlot(clientIP netip.Addr, isDownload bool) {
 	s := h.slots(isDownload)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -131,13 +132,13 @@ func (h *SpeedTestHandler) releaseSpeedtestSlot(clientIP string, isDownload bool
 		s.full.Store(false)
 	}
 	s.active--
-	if clientIP == "" || h.maxConcurrentPerIP == 0 {
+	if h.maxConcurrentPerIP == 0 {
 		return
 	}
-	if s.firstIP == clientIP {
+	if s.firstCount > 0 && s.firstIP == clientIP {
 		s.firstCount--
 		if s.firstCount == 0 {
-			s.firstIP = ""
+			s.firstIP = netip.Addr{}
 		}
 	} else if current := s.others[clientIP]; current > 1 {
 		s.others[clientIP] = current - 1

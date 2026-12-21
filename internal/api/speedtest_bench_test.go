@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -13,9 +14,15 @@ import (
 // BenchmarkUploadHandler includes slot accounting, request deadlines and teardown.
 func BenchmarkUploadHandler(b *testing.B) {
 	for _, size := range []struct {
-		name  string
-		bytes int
-	}{{"4KiB", 4 << 10}, {"64KiB", 64 << 10}, {"8MiB", 8 << 20}} {
+		name   string
+		bytes  int
+		remote string
+	}{
+		{"4KiB", 4 << 10, "192.0.2.1:1234"},
+		{"4KiBIPv6", 4 << 10, "[2001:db8::1]:1234"},
+		{"64KiB", 64 << 10, "192.0.2.1:1234"},
+		{"8MiB", 8 << 20, "192.0.2.1:1234"},
+	} {
 		b.Run(size.name, func(b *testing.B) {
 			handler := NewSpeedTestHandler(200, 300, 64, nil)
 			data := make([]byte, size.bytes)
@@ -24,6 +31,7 @@ func BenchmarkUploadHandler(b *testing.B) {
 			b.ResetTimer()
 			b.RunParallel(func(pb *testing.PB) {
 				req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", nil)
+				req.RemoteAddr = size.remote
 				for pb.Next() {
 					req.Body = io.NopCloser(bytes.NewReader(data))
 					req.ContentLength = int64(len(data))
@@ -50,10 +58,11 @@ func BenchmarkTransferAtCapacity(b *testing.B) {
 	} {
 		b.Run(tc.method, func(b *testing.B) {
 			download := tc.method == http.MethodGet
-			if !h.tryAcquireSpeedtestSlot("198.51.100.1", download) {
+			client := netip.MustParseAddr("198.51.100.1")
+			if !h.tryAcquireSpeedtestSlot(client, download) {
 				b.Fatal("failed to fill the transfer slot")
 			}
-			defer h.releaseSpeedtestSlot("198.51.100.1", download)
+			defer h.releaseSpeedtestSlot(client, download)
 			req := httptest.NewRequest(tc.method, tc.path, nil)
 			var w benchJSONWriter
 			b.ReportAllocs()

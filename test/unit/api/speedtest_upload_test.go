@@ -186,12 +186,15 @@ func TestUploadPerIPLimitRejectsSameIPAllowsDifferentIP(t *testing.T) {
 		}
 	}
 
-	sameReq := httptest.NewRequest(http.MethodPost, uploadEndpoint, bytes.NewReader([]byte("data")))
-	sameReq.RemoteAddr = sameIP
-	sameRec := httptest.NewRecorder()
-	handler.Upload(sameRec, sameReq)
-	if sameRec.Code != statusServiceUnavailable {
-		t.Fatalf(speedtestExpected503AtLimitFmt, sameRec.Code)
+	// IPv4-mapped IPv6 must share the two active IPv4 slots.
+	for _, remote := range []string{sameIP, "[::ffff:203.0.113.10]:5678"} {
+		sameReq := httptest.NewRequest(http.MethodPost, uploadEndpoint, bytes.NewReader([]byte("data")))
+		sameReq.RemoteAddr = remote
+		sameRec := httptest.NewRecorder()
+		handler.Upload(sameRec, sameReq)
+		if sameRec.Code != statusServiceUnavailable {
+			t.Errorf("upload from %s got %d, want 503", remote, sameRec.Code)
+		}
 	}
 
 	otherReq := httptest.NewRequest(http.MethodPost, uploadEndpoint, bytes.NewReader(bytes.Repeat([]byte("x"), 1024)))

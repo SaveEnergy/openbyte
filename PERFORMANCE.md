@@ -223,7 +223,8 @@ the router and access log.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
 
-`BenchmarkUploadHandler` covers 4 KiB probes, 64 KiB bodies and 8 MiB uploads.
+`BenchmarkUploadHandler` covers IPv4 and IPv6 probes at 4 KiB, plus
+64 KiB bodies and 8 MiB uploads over IPv4.
 It includes concurrency checks, deadline setup and teardown. Its in-memory
 byte rate measures handler performance. Use loopback tests for network I/O.
 Compare allocation counts separately from elapsed time, and use `-cpu=1,4` to
@@ -233,6 +234,9 @@ Uploads and downloads track active transfers independently. Each direction
 checks the server and per-IP limits under one lock and keeps the first
 client's count directly in the handler. Additional clients use a map while
 transfers overlap. The last release for an IP removes its address.
+Transfer limits use parsed addresses, with IPv4-mapped IPv6 counted as
+IPv4 and all unparseable clients sharing one separate count. Short
+successful uploads skip address formatting when no log entry is needed.
 
 Both handlers reuse fixed JSON bodies for transfer limits, download
 validation errors and upload read failures. Each handler prepares its

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"runtime"
 	"strings"
 	"sync"
@@ -18,12 +19,10 @@ type responseWriter struct {
 	statusCode int
 	resolver   *ClientIPResolver
 	clientIP   string
+	clientAddr netip.Addr
 }
 
 type accessLogWriter struct {
-	// Bring the wrapper to 64 bytes on 64-bit systems to reduce false
-	// sharing when adjacent pooled writers serve concurrent requests.
-	_ [16]byte
 	responseWriter
 }
 
@@ -84,12 +83,26 @@ func (r *ClientIPResolver) resolveForLimit(w http.ResponseWriter, req *http.Requ
 	return ip
 }
 
-// Upload paths expose only the inner writer. Only the upload handler can
-// supply the address for its log, even if another limiter runs first.
-func (r *ClientIPResolver) resolveForUpload(w http.ResponseWriter, req *http.Request) string {
-	ip := r.FromRequest(req)
-	if rw, ok := w.(*responseWriter); ok && rw.resolver == r {
-		rw.clientIP = ip
+// Transfer limits use the parsed address. Defer formatting until a request
+// is logged, retaining any canonical IPv4 text the resolver already has.
+// Uploads expose only the inner writer so an earlier rate limit check
+// cannot supply the upload's address.
+func (r *ClientIPResolver) resolveForTransfer(w http.ResponseWriter, req *http.Request, download bool) netip.Addr {
+	ip, literal := r.addrFromRequest(req)
+	var rw *responseWriter
+	if download {
+		if outer, ok := w.(*accessLogWriter); ok {
+			rw = &outer.responseWriter
+		}
+	} else {
+		rw, _ = w.(*responseWriter)
+	}
+	if rw != nil && rw.resolver == r {
+		if !ip.IsValid() {
+			literal = unknownClientIP
+		}
+		rw.clientIP = literal
+		rw.clientAddr = ip
 	}
 	return ip
 }
@@ -135,7 +148,7 @@ func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 		duration := time.Since(start)
 
 		// Copy the log fields before releasing all request-specific references.
-		status, ip := rw.statusCode, rw.clientIP
+		status, ip, addr := rw.statusCode, rw.clientIP, rw.clientAddr
 		*rw = accessLogWriter{}
 		accessLogWriters.Put(rw)
 
@@ -149,7 +162,11 @@ func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		if ip == "" {
-			ip = r.clientIPResolver.FromRequest(req)
+			if addr.IsValid() {
+				ip = addr.String()
+			} else {
+				ip = r.clientIPResolver.FromRequest(req)
+			}
 		}
 		writeAccessLog(logger, req.Method, path, status, duration, ip)
 	})

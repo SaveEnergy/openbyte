@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -128,7 +129,9 @@ func TestAccessLogAtCompletion(t *testing.T) {
 			if req.Method == http.MethodPost {
 				w.WriteHeader(http.StatusServiceUnavailable)
 			} else if req.URL.Path == "/api/v1/download" {
-				r.clientIPResolver.resolveForLimit(w, req)
+				r.clientIPResolver.resolveForTransfer(w, req, true)
+				// The log must use the address from admission.
+				req.RemoteAddr = "192.0.2.99:8080"
 			}
 			time.Sleep(1234567 * time.Nanosecond)
 		}))
@@ -138,13 +141,14 @@ func TestAccessLogAtCompletion(t *testing.T) {
 		}{
 			// Alternate a resolved IP, an upload error and an implicit 200.
 			{http.MethodGet, "/api/v1/download", "192.0.2.1", http.StatusOK},
+			{http.MethodGet, "/api/v1/download", "2001:db8::1", http.StatusOK},
 			{http.MethodPost, testPathAPIUpload, "192.0.2.2", http.StatusServiceUnavailable},
 			{http.MethodGet, "/api/v1/other", "192.0.2.3", http.StatusOK},
 		} {
 			level.Set(slog.LevelWarn)
 			out.Reset()
 			req := httptest.NewRequest(tc.method, tc.path+"?private=1", nil)
-			req.RemoteAddr = tc.ip + ":8080"
+			req.RemoteAddr = netip.AddrPortFrom(netip.MustParseAddr(tc.ip), 8080).String()
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			var fields map[string]any
@@ -216,10 +220,11 @@ func TestUploadAccessLogIP(t *testing.T) {
 	})
 	direct := NewClientIPResolver(nil)
 	h := NewSpeedTestHandler(1, 60, 1, proxy)
-	if !h.tryAcquireSpeedtestSlot("198.51.100.1", false) {
+	client := netip.MustParseAddr("198.51.100.1")
+	if !h.tryAcquireSpeedtestSlot(client, false) {
 		t.Fatal("failed to fill the upload slot")
 	}
-	defer h.releaseSpeedtestSlot("198.51.100.1", false)
+	defer h.releaseSpeedtestSlot(client, false)
 
 	for _, tc := range []struct {
 		logger          *ClientIPResolver

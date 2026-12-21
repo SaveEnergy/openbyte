@@ -16,7 +16,7 @@ var (
 )
 
 func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
-	clientIP := h.clientIPResolver.resolveForLimit(w, r)
+	clientIP := h.clientIPResolver.resolveForTransfer(w, r, true)
 	if !h.tryAcquireSpeedtestSlot(clientIP, true) {
 		respondEncodedJSON(w, downloadLimitJSON, http.StatusServiceUnavailable)
 		return
@@ -38,7 +38,7 @@ func (h *SpeedTestHandler) Download(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SpeedTestHandler) Upload(w http.ResponseWriter, r *http.Request) {
-	clientIP := h.clientIPResolver.resolveForUpload(w, r)
+	clientIP := h.clientIPResolver.resolveForTransfer(w, r, false)
 	if !h.tryAcquireSpeedtestSlot(clientIP, false) {
 		httpbody.DrainAndClose(w, r)
 		respondEncodedJSON(w, uploadLimitJSON, http.StatusServiceUnavailable)

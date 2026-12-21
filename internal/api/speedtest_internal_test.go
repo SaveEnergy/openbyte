@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"testing"
 	"testing/synctest"
@@ -27,8 +28,8 @@ func TestNewSpeedTestHandlerNormalizesImmutablePolicy(t *testing.T) {
 
 func TestTransferLimitsSurviveClientTurnover(t *testing.T) {
 	h := NewSpeedTestHandler(3, 60, 2, nil)
-	const first, second = "192.0.2.1", "2001:db8::2"
-	upload := func(ip string, want bool) {
+	first, second := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::2")
+	upload := func(ip netip.Addr, want bool) {
 		t.Helper()
 		if got := h.tryAcquireSpeedtestSlot(ip, false); got != want {
 			t.Fatalf("upload admitted for %s = %v, want %v", ip, got, want)
@@ -55,9 +56,43 @@ func TestTransferLimitsSurviveClientTurnover(t *testing.T) {
 	h.releaseSpeedtestSlot(second, false)
 	h.releaseSpeedtestSlot(second, false)
 	for _, s := range []*transferSlots{&h.uploads, &h.downloads} {
-		if s.active != 0 || s.full.Load() || s.firstIP != "" || s.firstCount != 0 || len(s.others) != 0 {
+		if s.active != 0 || s.full.Load() || s.firstIP.IsValid() || s.firstCount != 0 || len(s.others) != 0 {
 			t.Fatal("transfer counts or client addresses retained after final release")
 		}
+	}
+}
+
+func TestTransferLimitsForUnknownClients(t *testing.T) {
+	h := NewSpeedTestHandler(4, 60, 1, nil)
+	known := netip.MustParseAddr("192.0.2.1")
+	unknown := netip.Addr{}
+	if !h.tryAcquireSpeedtestSlot(known, false) || !h.tryAcquireSpeedtestSlot(unknown, false) {
+		t.Fatal("expected separate slots for known and unknown clients")
+	}
+	h.releaseSpeedtestSlot(known, false)
+
+	// The unknown client's count is still in the map. A vacant first
+	// slot has the same zero address and must not absorb a second count.
+	for _, tc := range []struct {
+		remote string
+		want   int
+	}{
+		{"invalid", http.StatusServiceUnavailable},
+		{"[fe80::1%zone]:80", http.StatusServiceUnavailable},
+		{"[::]:80", http.StatusOK},
+		{"0.0.0.0:80", http.StatusOK},
+	} {
+		req := httptest.NewRequest(http.MethodPost, testPathAPIUpload, nil)
+		req.RemoteAddr = tc.remote
+		w := httptest.NewRecorder()
+		h.Upload(w, req)
+		if w.Code != tc.want {
+			t.Errorf("upload from %q got %d, want %d", tc.remote, w.Code, tc.want)
+		}
+	}
+	h.releaseSpeedtestSlot(unknown, false)
+	if h.uploads.active != 0 || h.uploads.firstCount != 0 || len(h.uploads.others) != 0 {
+		t.Fatal("unknown client count retained after release")
 	}
 }
 
