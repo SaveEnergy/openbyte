@@ -100,6 +100,7 @@ func (r *Router) SetupRoutes() http.Handler {
 		// Every share uses the same HTML. Only the data URL depends on the ID.
 		page, embedded := staticHandler.embedded[resultsHTML]
 		moduleLink := "<" + embeddedRelease.url("results.js") + ">; rel=modulepreload"
+		staticLinks := strings.Join([]string{styleLink, brandingLink, moduleLink}, ", ")
 		resultsPageHandler := func(w http.ResponseWriter, req *http.Request) {
 			id := req.PathValue("id")
 			if !validResultID(id) {
@@ -116,7 +117,7 @@ func (r *Router) SetupRoutes() http.Handler {
 				// Start the render-blocking CSS and entry module alongside the
 				// result fetch, before the HTML parser discovers the fonts.
 				resultLink := "<" + apiV1Prefix + "/results/" + id + ">; rel=preload; as=fetch; crossorigin"
-				links = []string{resultLink, styleLink, brandingLink, moduleLink}
+				links = []string{resultLink, staticLinks}
 			}
 			page.serve(w, req, resultsHTML, valueNoStore, links...)
 		}

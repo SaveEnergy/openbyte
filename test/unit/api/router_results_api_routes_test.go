@@ -62,14 +62,17 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 		t.Fatal("result ID leaked into the reusable HTML body")
 	}
 	links := rec.Header().Values("Link")
-	if len(links) != 4 || links[0] != "</api/v1"+resultsPagePath+">; rel=preload; as=fetch; crossorigin" ||
-		links[2] != "</branding.css>; rel=preload; as=style" {
+	if len(links) != 2 || links[0] != "</api/v1"+resultsPagePath+">; rel=preload; as=fetch; crossorigin" {
 		t.Fatalf("unexpected shared result preloads: %q", links)
+	}
+	staticLinks := strings.Split(links[1], ", ")
+	if len(staticLinks) != 3 || staticLinks[1] != "</branding.css>; rel=preload; as=style" {
+		t.Fatalf("unexpected static preloads: %q", staticLinks)
 	}
 	// Each hint must use the exact revision referenced by the document.
 	for _, hint := range []struct{ link, file, rel string }{
-		{links[1], "site.css", "preload; as=style"},
-		{links[3], "results.js", "modulepreload"},
+		{staticLinks[0], "site.css", "preload; as=style"},
+		{staticLinks[2], "results.js", "modulepreload"},
 	} {
 		target, rel, ok := strings.Cut(hint.link, ">; rel=")
 		url := strings.TrimPrefix(target, "<")
@@ -77,6 +80,17 @@ func TestResultsPageUsesStaticGzipHandler(t *testing.T) {
 			!strings.HasSuffix(url, "/"+hint.file) || !bytes.Contains(decompressed, []byte(`"`+url+`"`)) {
 			t.Fatalf("preload does not match shared result HTML: %q", hint.link)
 		}
+	}
+
+	// A second ID changes only the fetch hint, preserving earlier middleware links.
+	const prior = "</other.css>; rel=preload; as=style"
+	const nextFetch = "</api/v1/results/ZyX98765>; rel=preload; as=fetch; crossorigin"
+	next := httptest.NewRecorder()
+	next.Header().Add("Link", prior)
+	h.ServeHTTP(next, httptest.NewRequest(http.MethodGet, "/results/ZyX98765", nil))
+	got := next.Header().Values("Link")
+	if len(got) != 3 || got[0] != prior || got[1] != nextFetch || got[2] != links[1] {
+		t.Fatalf("unexpected preloads for second ID: %q", got)
 	}
 
 	// A byte range addresses the original HTML even when the client accepts gzip.
