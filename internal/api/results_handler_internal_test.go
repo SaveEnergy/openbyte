@@ -53,6 +53,24 @@ func TestResultErrorResponseIsolation(t *testing.T) {
 	}
 }
 
+func TestCreatedResultResponse(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeCreatedResult(rec, "0Az9Zab1")
+	if rec.Code != http.StatusCreated || rec.Body.String() != `{"id":"0Az9Zab1","url":"/results/0Az9Zab1"}` {
+		t.Fatalf("unexpected save response %d %q", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get(headerContentType) != contentTypeJSON || rec.Header().Get(headerCacheControl) != valueNoStore {
+		t.Fatalf("unexpected save headers %v", rec.Header())
+	}
+
+	// A future change to the ID format must never produce unescaped JSON.
+	rec = httptest.NewRecorder()
+	writeCreatedResult(rec, `0123"567`)
+	if rec.Code != http.StatusInternalServerError || rec.Body.String() != `{"error":"failed to save result"}` {
+		t.Fatalf("unexpected invalid ID response %d %q", rec.Code, rec.Body.String())
+	}
+}
+
 func TestRetryableStoreErrorsMapToServiceUnavailable(t *testing.T) {
 	err := errors.Join(results.ErrStoreRetryable, errors.New("sqlite busy"))
 	rec := httptest.NewRecorder()

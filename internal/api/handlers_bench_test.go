@@ -47,6 +47,20 @@ func BenchmarkRespondJSON(b *testing.B) {
 	}
 }
 
+// Isolate the response after SQLite has assigned a share ID.
+func BenchmarkCreatedResult(b *testing.B) {
+	var w benchJSONWriter
+	b.ReportAllocs()
+	for b.Loop() {
+		clear(w.hdr)
+		w.buf.Reset()
+		writeCreatedResult(&w, "0Az9Zab1")
+	}
+	if w.buf.String() != `{"id":"0Az9Zab1","url":"/results/0Az9Zab1"}` {
+		b.Fatal("unexpected save response")
+	}
+}
+
 // Invalid IDs are rejected before the SQLite lookup.
 // Include SQLite on hits and misses with a cancellable request, without
 // timing the router or writing an access log for every iteration.

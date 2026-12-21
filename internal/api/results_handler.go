@@ -29,7 +29,7 @@ func newResultError(status int, message string) resultErrorResponse {
 }
 
 func (e resultErrorResponse) write(w http.ResponseWriter) {
-	setResultHeaders(w.Header())
+	new(resultHeaders).set(w.Header())
 	writeJSONBody(w, e.body, e.status)
 }
 
@@ -69,11 +69,6 @@ type saveResultRequest struct {
 	IPv4             string  `json:"ipv4"`
 	IPv6             string  `json:"ipv6"`
 	ServerName       string  `json:"server_name"`
-}
-
-type saveResultResponse struct {
-	ID  string `json:"id"`
-	URL string `json:"url"`
 }
 
 func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +129,28 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respondResultJSON(w, saveResultResponse{ID: id, URL: "/results/" + id}, http.StatusCreated)
+	writeCreatedResult(w, id)
+}
+
+func writeCreatedResult(w http.ResponseWriter, id string) {
+	// Only the generated base62 ID can be inserted without JSON escaping.
+	if !validResultID(id) {
+		saveResultFailed.write(w)
+		return
+	}
+
+	// Keep the headers and the 43-byte response in one allocation per save.
+	var response struct {
+		headers resultHeaders
+		body    [48]byte
+	}
+	response.headers.set(w.Header())
+	body := append(response.body[:0], `{"id":"`...)
+	body = append(body, id...)
+	body = append(body, `","url":"/results/`...)
+	body = append(body, id...)
+	body = append(body, `"}`...)
+	writeJSONBody(w, body, http.StatusCreated)
 }
 
 func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
@@ -154,19 +170,21 @@ func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	respondResultJSON(w, result, http.StatusOK)
+	new(resultHeaders).set(w.Header())
+	marshalAndWriteJSON(w, result, http.StatusOK)
 }
 
-func respondResultJSON(w http.ResponseWriter, payload any, code int) {
-	setResultHeaders(w.Header())
-	marshalAndWriteJSON(w, payload, code)
+// Separate single-element arrays keep Header.Add from overwriting the next field.
+type resultHeaders struct {
+	cacheControl [1]string
+	contentType  [1]string
 }
 
-func setResultHeaders(h http.Header) {
-	// Allocate once per response. Header.Add must not overwrite the next field.
-	values := [...][1]string{{valueNoStore}, {contentTypeJSON}}
-	h[headerCacheControl] = values[0][:]
-	h[headerContentType] = values[1][:]
+func (values *resultHeaders) set(h http.Header) {
+	values.cacheControl[0] = valueNoStore
+	values.contentType[0] = contentTypeJSON
+	h[headerCacheControl] = values.cacheControl[:]
+	h[headerContentType] = values.contentType[:]
 }
 
 func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {

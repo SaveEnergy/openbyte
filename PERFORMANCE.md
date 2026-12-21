@@ -221,7 +221,11 @@ isolates lookups of one ID in memory.
 database, plus an invalid ID rejected before lookup. It uses a cancellable
 request and excludes the router and access log. Fixed result errors and
 the health response reuse encoded JSON bytes. Each result response allocates
-its own cache and content type headers together.
+its own cache and content type headers together. `BenchmarkCreatedResult`
+isolates the successful save response after SQLite returns. The server
+checks the generated ID for eight ASCII letters or digits before inserting
+it into the JSON and share URL. The body and headers share one allocation
+private to that response.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
 `BenchmarkStoreCleanupOverCapacity` restores 2,000 older rows outside the
