@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/config"
@@ -166,12 +168,12 @@ func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
 				themeError(w, errInvalidLogo.Error(), http.StatusBadRequest)
 				return
 			}
-			snapshot, err := s.render(edit.Theme, logos)
+			prepared, err := s.prepare(edit.Theme)
 			if err != nil {
 				themeError(w, errInvalidTheme.Error(), http.StatusBadRequest)
 				return
 			}
-			writeBrandingAsset(w, req, snapshot.css.identity, brandingCSSContentType)
+			prepared.preview(w, req, logos.visible(), s.impressum)
 			return
 		}
 	}
@@ -183,5 +185,20 @@ func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
 		themeError(w, err.Error(), http.StatusBadRequest)
 	default:
 		themeError(w, "could not save theme", http.StatusServiceUnavailable)
+	}
+}
+
+var previewBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+func (p *preparedTheme) preview(w http.ResponseWriter, req *http.Request, logo, impressum bool) {
+	buf := previewBuffers.Get().(*bytes.Buffer)
+	data := renderBrandingCSS(buf, p.palette, logo, impressum, p.layers[:]...)
+	writeBrandingAsset(w, req, newAssetBody(data), brandingCSSContentType)
+	// Write has returned. Clear the draft before reusing its storage and
+	// discard oversized buffers if future stylesheets grow.
+	clear(data)
+	buf.Reset()
+	if buf.Cap() <= 32<<10 {
+		previewBuffers.Put(buf)
 	}
 }

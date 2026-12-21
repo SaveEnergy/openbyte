@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -47,7 +48,7 @@ const (
 )
 
 func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
-	palette, configured := cfg.BrandPalette()
+	palette, _ := cfg.BrandPalette()
 	classic := results.Theme{Name: "classic", PrimaryDark: "#00d4aa", PrimaryLight: "#00796b", SecondaryDark: "#667eea", SecondaryLight: "#667eea"}
 	if palette.HasPrimary {
 		classic.PrimaryDark, classic.PrimaryLight = palette.Dark.Primary, palette.Light.Primary
@@ -69,7 +70,7 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 		logos.dark = cfg.BrandLogoForTheme("dark")
 	}
 	s.defaultPalette = palette
-	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(palette, configured, logos.visible(), s.impressum))
+	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(new(bytes.Buffer), palette, logos.visible(), s.impressum))
 	s.active.Store(s.defaults)
 	if store != nil {
 		saved, err := store.LoadTheme(context.Background())
@@ -120,20 +121,25 @@ func themeStylesheet(name string) themeStyle {
 	}
 }
 
-func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot, error) {
+// Previews and publications share validation and layer selection. Only a
+// published theme needs its own permanent CSS, gzip cache and preload link.
+type preparedTheme struct {
+	theme   results.Theme
+	palette config.BrandPalette
+	layers  [3][]byte
+}
+
+func (s *siteThemes) prepare(t results.Theme) (preparedTheme, error) {
 	cfg := config.Config{
 		BrandPrimaryColorDark: t.PrimaryDark, BrandPrimaryColorLight: t.PrimaryLight,
 		BrandSecondaryColorDark: t.SecondaryDark, BrandSecondaryColorLight: t.SecondaryLight,
 	}
 	palette, _, err := cfg.ParseBrandPalette()
 	if err != nil || !palette.HasPrimary || !palette.HasSecondary {
-		return nil, errors.New("invalid colors")
+		return preparedTheme{}, errors.New("invalid colors")
 	}
 	t.PrimaryDark, t.PrimaryLight = palette.Dark.Primary, palette.Light.Primary
 	t.SecondaryDark, t.SecondaryLight = palette.Dark.Secondary, palette.Light.Secondary
-	if t == s.defaults.theme && logos == s.defaults.logos {
-		return s.defaults, nil
-	}
 	if t == s.presets[classicPreset] {
 		palette = s.defaultPalette
 	} else if t == s.presets[nebelwaldPreset] {
@@ -142,29 +148,43 @@ func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot,
 		palette = config.BrandPalette{}
 	}
 
-	var styles []themeStyle
+	prepared := preparedTheme{theme: t, palette: palette}
+	var styles [len(prepared.layers)]themeStyle
 	switch t.Name {
 	case "classic":
 	case "nebelwald":
-		if t == s.presets[nebelwaldPreset] {
-			styles = []themeStyle{scenicCSS, nebelwaldCSS}
-		} else {
-			styles = []themeStyle{scenicCSS, nebelwaldCSS, customNebelwaldCSS}
+		styles[0], styles[1] = scenicCSS, nebelwaldCSS
+		if t != s.presets[nebelwaldPreset] {
+			styles[2] = customNebelwaldCSS
 		}
 	case "feldberg":
-		styles = []themeStyle{scenicCSS, feldbergCSS}
+		styles[0], styles[1] = scenicCSS, feldbergCSS
 	default:
-		return nil, errors.New("unknown theme")
+		return preparedTheme{}, errors.New("unknown theme")
 	}
-	layers := make([][]byte, 0, len(styles))
-	for _, style := range styles {
+	for i, style := range styles {
+		if style == nil {
+			break
+		}
 		data, err := style(s.embedded)
 		if err != nil {
-			return nil, err
+			return preparedTheme{}, err
 		}
-		layers = append(layers, data)
+		prepared.layers[i] = data
 	}
-	css := renderBrandingCSS(palette, palette.HasPrimary || palette.HasSecondary, logos.visible(), s.impressum, layers...)
+	return prepared, nil
+}
+
+func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot, error) {
+	prepared, err := s.prepare(t)
+	if err != nil {
+		return nil, err
+	}
+	t = prepared.theme
+	if t == s.defaults.theme && logos == s.defaults.logos {
+		return s.defaults, nil
+	}
+	css := renderBrandingCSS(new(bytes.Buffer), prepared.palette, logos.visible(), s.impressum, prepared.layers[:]...)
 	snapshot := newThemeSnapshot(t, logos, css)
 	if s.embedded && t.Name != "classic" {
 		snapshot.preload = "<" + embeddedRelease.url("themes/"+t.Name+".webp") + ">; rel=preload; as=image"

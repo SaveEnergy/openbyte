@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -139,7 +140,7 @@ func BenchmarkGetResult(b *testing.B) {
 	}
 }
 
-// Rendering is shared by previews and publications. Alternate validated
+// Measure publication before compression or storage. Alternate validated
 // colors so the output must change even when the artwork stays the same.
 func BenchmarkThemeRender(b *testing.B) {
 	s := newSiteThemes(config.DefaultConfig(), nil)
@@ -155,6 +156,46 @@ func BenchmarkThemeRender(b *testing.B) {
 					b.Fatalf("invalid theme render: %v", err)
 				}
 				i ^= 1
+			}
+		})
+	}
+}
+
+// Include request decoding and the CSS response, after authentication.
+func BenchmarkThemePreview(b *testing.B) {
+	s := newSiteThemes(config.DefaultConfig(), nil)
+	for _, preset := range s.presets {
+		b.Run(preset.Name, func(b *testing.B) {
+			var bodies, want [2][]byte
+			for i, color := range []string{"#abcdef", "#ffcc00"} {
+				preset.PrimaryDark = color
+				body, err := json.Marshal(preset)
+				if err != nil {
+					b.Fatal(err)
+				}
+				snap, err := s.render(preset, s.defaults.logos)
+				if err != nil {
+					b.Fatal(err)
+				}
+				bodies[i], want[i] = body, snap.css.identity.data
+			}
+			reader := bytes.NewReader(bodies[0])
+			req := httptest.NewRequest(http.MethodPost, themeAPI+"/preview", reader)
+			req.Header.Set("Content-Type", contentTypeJSON)
+			body := req.Body
+			var w benchJSONWriter
+			i := 0
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				reader.Reset(bodies[i])
+				req.Body = body
+				s.update(&w, req)
+				i ^= 1
+			}
+			if !bytes.Equal(w.buf.Bytes(), want[i^1]) {
+				b.Fatal("preview differs from published CSS")
 			}
 		})
 	}

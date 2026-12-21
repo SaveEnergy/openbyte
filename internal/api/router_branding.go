@@ -14,10 +14,9 @@ const (
 	brandingLogoPath       = "/branding/logo"
 )
 
-// Keep each preview or publication independent. Write the dynamic rules
-// and the selected scene styles into a single buffer in cascade order.
-func renderBrandingCSS(palette config.BrandPalette, colorsConfigured, logoConfigured, impressumConfigured bool, styles ...[]byte) []byte {
-	var css bytes.Buffer
+// The returned bytes belong to css. Append the scene layers in cascade order.
+func renderBrandingCSS(css *bytes.Buffer, palette config.BrandPalette, logoConfigured, impressumConfigured bool, styles ...[]byte) []byte {
+	colorsConfigured := palette.HasPrimary || palette.HasSecondary
 	size := 0
 	if colorsConfigured {
 		size = 1280 // Approximate space for the dark and two light rule sets.
@@ -37,14 +36,14 @@ func renderBrandingCSS(palette config.BrandPalette, colorsConfigured, logoConfig
 	}
 	if colorsConfigured {
 		css.WriteString(":root {\n")
-		writeBrandTheme(&css, palette.Dark, palette.HasPrimary, palette.HasSecondary, "  ")
+		writeBrandTheme(css, palette.Dark, palette.HasPrimary, palette.HasSecondary, "  ")
 		css.WriteString("}\n")
 		css.WriteString("@media (prefers-color-scheme: light) {\n")
 		css.WriteString("  :root:not([data-theme=\"dark\"]) {\n")
-		writeBrandTheme(&css, palette.Light, palette.HasPrimary, palette.HasSecondary, "    ")
+		writeBrandTheme(css, palette.Light, palette.HasPrimary, palette.HasSecondary, "    ")
 		css.WriteString("  }\n}\n")
 		css.WriteString(":root[data-theme=\"light\"] {\n")
-		writeBrandTheme(&css, palette.Light, palette.HasPrimary, palette.HasSecondary, "  ")
+		writeBrandTheme(css, palette.Light, palette.HasPrimary, palette.HasSecondary, "  ")
 		css.WriteString("}\n")
 	}
 	for _, data := range styles {
@@ -60,29 +59,29 @@ func writeBrandTheme(
 	hasSecondary bool,
 	indent string,
 ) {
+	data := css.AvailableBuffer()
 	if hasPrimary {
-		writeCSSVariable(css, indent, "brand-primary", theme.Primary)
-		writeCSSVariable(css, indent, "brand-secondary", theme.AccentSecondary)
-		writeCSSVariable(css, indent, "on-brand", theme.OnBrand)
-		writeCSSVariable(css, indent, "accent-primary", theme.Primary)
-		writeCSSVariable(css, indent, "accent-secondary", theme.AccentSecondary)
-		writeCSSVariable(css, indent, "accent-glow", theme.AccentGlow)
-		writeCSSVariable(css, indent, "ambient-primary", theme.AmbientPrimary)
-		writeCSSVariable(css, indent, "download-color", theme.Primary)
+		data = appendCSSVariable(data, indent, "--brand-primary: ", theme.Primary)
+		data = appendCSSVariable(data, indent, "--brand-secondary: ", theme.AccentSecondary)
+		data = appendCSSVariable(data, indent, "--on-brand: ", theme.OnBrand)
+		data = appendCSSVariable(data, indent, "--accent-primary: ", theme.Primary)
+		data = appendCSSVariable(data, indent, "--accent-secondary: ", theme.AccentSecondary)
+		data = appendCSSVariable(data, indent, "--accent-glow: ", theme.AccentGlow)
+		data = appendCSSVariable(data, indent, "--ambient-primary: ", theme.AmbientPrimary)
+		data = appendCSSVariable(data, indent, "--download-color: ", theme.Primary)
 	}
 	if hasSecondary {
-		writeCSSVariable(css, indent, "ambient-secondary", theme.AmbientSecondary)
-		writeCSSVariable(css, indent, "upload-color", theme.Secondary)
+		data = appendCSSVariable(data, indent, "--ambient-secondary: ", theme.AmbientSecondary)
+		data = appendCSSVariable(data, indent, "--upload-color: ", theme.Secondary)
 	}
+	css.Write(data)
 }
 
-func writeCSSVariable(css *bytes.Buffer, indent, name, value string) {
-	css.WriteString(indent)
-	css.WriteString("--")
-	css.WriteString(name)
-	css.WriteString(": ")
-	css.WriteString(value)
-	css.WriteString(";\n")
+func appendCSSVariable(data []byte, indent, property, value string) []byte {
+	data = append(data, indent...)
+	data = append(data, property...)
+	data = append(data, value...)
+	return append(data, ";\n"...)
 }
 
 func (r *Router) serveBrandingCSS(w http.ResponseWriter, req *http.Request) {

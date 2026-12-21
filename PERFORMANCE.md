@@ -102,9 +102,13 @@ these references to the preloads even when esbuild removes the quotes.
 Theme previews and publications reuse the four fixed scene stylesheets.
 The first use of each stylesheet resolves artwork URLs once for that
 serving mode. Embedded and `WEB_ROOT` routers keep separate copies.
-Each edit still validates its colors and assembles its own CSS, including
-the current logo and legal link settings. `BenchmarkThemeRender` alternates
-two colors per theme and measures this work before compression or storage.
+Each edit validates its colors and assembles its own CSS, including the
+current logo and legal link settings. A preview borrows a private buffer
+for one response and clears it after the write. Only buffers up to 32 KiB
+return to the pool. Publication keeps an independent, immutable copy.
+`BenchmarkThemePreview` measures decoding through response writing after
+authentication. `BenchmarkThemeRender` measures publication before compression
+or storage. Both alternate two colors per theme.
 
 The server retains one immutable copy of the public assets (about 1 MiB
 in the current build). Each embedded text file gets a lazy gzip cache.

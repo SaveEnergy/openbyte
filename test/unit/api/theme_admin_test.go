@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -276,6 +277,36 @@ func TestClassicDefaultAndExplicitSceneSurviveRestart(t *testing.T) {
 	checkClassic()
 	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
 	checkClassic()
+}
+
+func TestConcurrentThemePreviews(t *testing.T) {
+	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
+	var drafts []string
+	var styles []string
+	for _, name := range []string{"nebelwald", "classic", "feldberg"} {
+		body := `{"name":"` + name + `","primaryDark":"#abcdef","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
+		if got := themeRequest(h, "PUT", adminPath, testToken, body).Code; got != 200 {
+			t.Fatalf("publish %s: %d", name, got)
+		}
+		drafts = append(drafts, body)
+		styles = append(styles, themeRequest(h, "GET", "/branding.css", "", "").Body.String())
+	}
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Go(func() {
+			for j := range drafts {
+				k := (i + j) % len(drafts)
+				rec := themeRequest(h, "POST", adminPath+"/preview", testToken, drafts[k])
+				if rec.Code != 200 || rec.Header().Get("Content-Length") != strconv.Itoa(len(styles[k])) || rec.Body.String() != styles[k] {
+					t.Errorf("preview %d does not match the published stylesheet", k)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if themeRequest(h, "GET", "/branding.css", "", "").Body.String() != styles[len(styles)-1] {
+		t.Fatal("preview changed the active stylesheet")
+	}
 }
 
 func TestConcurrentThemePublication(t *testing.T) {
