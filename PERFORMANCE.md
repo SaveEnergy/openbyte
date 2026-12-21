@@ -224,6 +224,10 @@ the health response reuse encoded JSON bytes. Each result response allocates
 its own cache and content type headers together.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
+`BenchmarkStoreCleanupOverCapacity` restores 2,000 older rows outside the
+timer and measures the pass that trims them. SQLite selects the oldest
+results by creation time, breaking ties by share ID. The same statement
+deletes them by internal rowid without looking up each share ID again.
 
 `BenchmarkUploadHandler` covers IPv4 and IPv6 probes at 4 KiB, plus
 64 KiB bodies and 8 MiB uploads over IPv4. The `4KiBClients` case uses a

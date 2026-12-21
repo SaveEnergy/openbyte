@@ -100,7 +100,9 @@ func TestStoreTrimToMaxDeterministicWithEqualCreatedAt(t *testing.T) {
 	// Use a recent timestamp so age-based retention (90 days) does not delete rows
 	// before max-count trimming is exercised.
 	ts := time.Now().UTC().Truncate(time.Second)
-	ids := []string{"AAAA0001", "BBBB0001", "CCCC0001"}
+	// Put the lowest share ID last so neither insertion order nor the
+	// internal rowid can substitute for the public ID tie-breaker.
+	ids := []string{"BBBB0001", "CCCC0001", "AAAA0001"}
 	for _, id := range ids {
 		_, execErr := db.Exec(
 			`INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms, loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at)

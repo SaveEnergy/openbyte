@@ -22,14 +22,15 @@ func (s *Store) cleanup() {
 		s.logCleanupCount("results cleanup: removed expired", "count", res)
 	}
 
-	// Count and trim in the same SQLite snapshot. Walk the oldest rows
-	// only when over capacity, skipping the whole ordering step otherwise.
+	// Count and trim in one SQLite snapshot. Keep the public ID as the
+	// tie-breaker, but delete by rowid to avoid a second lookup by text ID.
+	// A zero limit skips the ordering step when already within capacity.
 	if s.maxResults > 0 {
 		res, err = s.execWrite(
 			ctx, time.Now().Add(busyRetryBudget),
 			`DELETE FROM results
-			WHERE id IN (
-				SELECT id FROM results
+			WHERE rowid IN (
+				SELECT rowid FROM results
 				ORDER BY created_at, id
 				LIMIT max(0, (SELECT count(*) FROM results) - ?)
 			)`, s.maxResults)
