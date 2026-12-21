@@ -325,6 +325,12 @@ func BenchmarkVersionedAssets(b *testing.B) {
 	}, "public, max-age=31536000, immutable")
 }
 
+func BenchmarkUnversionedAssets(b *testing.B) {
+	benchmarkPageRequests(b, []string{
+		"/site.css", "/openbyte.js", "/state.js", "/favicon.svg", "/fonts/dm-sans-latin.woff2",
+	}, "")
+}
+
 func benchmarkPageRequests(b *testing.B, paths []string, cacheControl string) {
 	b.Helper()
 	h := NewRouter(nil, nil).SetupRoutes()

@@ -155,6 +155,16 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 		if !strings.Contains(rec.Header().Get(headerCacheControl), "immutable") {
 			t.Errorf("missing immutable cache header for %s", file)
 		}
+		plain := serveStaticRequest(h, "GET", "/"+file, "gzip", "")
+		wantCache := ""
+		if strings.HasPrefix(file, "themes/") {
+			wantCache = "public, max-age=86400"
+		}
+		if plain.Code != http.StatusOK || plain.Header().Get(headerCacheControl) != wantCache ||
+			plain.Header().Get("Content-Encoding") != rec.Header().Get("Content-Encoding") ||
+			!bytes.Equal(plain.Body.Bytes(), rec.Body.Bytes()) {
+			t.Errorf("incorrect unversioned response for %s: %d %v", file, plain.Code, plain.Header())
+		}
 		body := rec.Body.Bytes()
 		if rec.Header().Get("Content-Encoding") == "gzip" {
 			body = gunzipBody(t, body)
@@ -203,7 +213,9 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 			t.Errorf("unexpected versioned access to %q", name)
 		}
 	}
-	dev := newStaticAllowlistHandler(http.FS(web.Assets))
+	router := NewRouter(nil, nil)
+	router.webFS = http.FS(web.Assets)
+	dev := router.SetupRoutes()
 	rec := serveStaticRequest(dev, "GET", "/", "", "")
 	if strings.Contains(rec.Body.String(), "/assets/") || serveStaticRequest(dev, "GET", url("site.css"), "", "").Code != 404 {
 		t.Fatal("WEB_ROOT must not use immutable links")

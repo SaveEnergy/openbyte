@@ -324,11 +324,13 @@ through the full router, including rate limiting and the preload headers.
 The browser fetches the result data separately.
 `BenchmarkVersionedAssets` measures eight versioned requests through the
 same router with warm server caches, covering scripts, CSS, fonts and theme art.
-The embedded server registers each current asset URL as a literal route
-to avoid allocating a revision capture on every request. A second route
-per file handles older revisions with `no-store` so tabs opened before
-a rollout can still load their worker. This adds a small one-time cost
-when the server builds its router.
+`BenchmarkUnversionedAssets` measures five requests for plain asset URLs.
+The router registers these URLs as literal routes for both embedded files
+and `WEB_ROOT`, avoiding a second lookup for a trailing slash. This adds a
+one-time cost when the server builds its router. Only embedded files also
+get a literal route for the current revision and a wildcard route for older
+revisions. Older URLs use `no-store` so tabs opened before a rollout can
+still load their worker without caching new bytes under an old URL.
 `BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed
 database, including the wait for the last share ID. A standalone insert
 benchmark cannot show contention between writers.
