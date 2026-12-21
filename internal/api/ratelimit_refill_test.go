@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -297,7 +298,7 @@ func TestRateLimiterDenialCollisions(t *testing.T) {
 	var ips []string
 	for i := 0; len(ips) < 4; i++ {
 		ip := fmt.Sprintf("2001:db8::%x", i+1)
-		slot := table.slot(ip, true)
+		slot, _ := table.insertionSlot(ip)
 		ips = append(groups[slot], ip)
 		groups[slot] = ips
 	}
@@ -311,7 +312,10 @@ func TestRateLimiterDenialCollisions(t *testing.T) {
 		slots := rl.denials.Load().slots.Load()
 		cached := 0
 		for _, ip := range ips {
-			if hit := slots.slot(ip, false).Load(); hit != nil && hit.ip == ip {
+			if hit := slots.lookup(strings.Clone(ip)); hit != nil {
+				if hit.ip != ip {
+					t.Fatalf("lookup for %s matched %s", ip, hit.ip)
+				}
 				cached++
 			}
 		}
@@ -469,6 +473,8 @@ func BenchmarkRateLimiterDeniedClients(b *testing.B) {
 				if rl.Allow(ips[i]) {
 					b.Fatal("expected initial denial")
 				}
+				// A later request supplies the same address in a different buffer.
+				ips[i] = strings.Clone(ips[i])
 			}
 			b.ReportAllocs()
 			b.ResetTimer()

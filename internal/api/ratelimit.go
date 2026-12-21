@@ -68,24 +68,38 @@ func (d *denialCache) newRecord(ip string, until time.Time) *ipDenial {
 
 var denialSeed = maphash.MakeSeed()
 
-// Only writers holding rl.mu may create a group. Readers must still check
-// the full address, even when the primary slot has no overflow group.
-func (d *ipDenials) slot(ip string, insert bool) *atomic.Pointer[ipDenial] {
+// A lookup returns only an exact match. Writers holding rl.mu also need
+// the current occupant of a colliding slot to check its expiry.
+func (d *ipDenials) probe(ip string, insert bool) (*atomic.Pointer[ipDenial], *ipDenial) {
 	h := maphash.String(denialSeed, ip)
 	slot := &d[h%uint64(len(d))]
 	hit := slot.Load()
 	if hit == nil || hit.ip == ip {
-		return slot
+		return slot, hit
 	}
 	group := hit.overflow.Load()
 	if group == nil {
 		if !insert {
-			return slot
+			return nil, nil
 		}
 		group = new(denialGroup)
 		hit.overflow.Store(group)
 	}
-	return &group[(h/uint64(len(d)))%uint64(len(group))]
+	slot = &group[(h/uint64(len(d)))%uint64(len(group))]
+	hit = slot.Load()
+	if !insert && hit != nil && hit.ip != ip {
+		return nil, nil
+	}
+	return slot, hit
+}
+
+func (d *ipDenials) lookup(ip string) *ipDenial {
+	_, hit := d.probe(ip, false)
+	return hit
+}
+
+func (d *ipDenials) insertionSlot(ip string) (*atomic.Pointer[ipDenial], *ipDenial) {
+	return d.probe(ip, true)
 }
 
 func NewRateLimiter(cfg *config.Config) *RateLimiter {
@@ -110,17 +124,16 @@ func (rl *RateLimiter) Allow(ip string) bool {
 
 func (rl *RateLimiter) allowIP(ip string, partial bool) bool {
 	if d := rl.denials.Load(); d != nil {
-		hit := &d.first
+		var hit *ipDenial
 		if slots := d.slots.Load(); slots != nil {
-			hit = slots.slot(ip, false).Load()
-		} else if second := d.second.Load(); second != nil && hit.ip != ip {
+			hit = slots.lookup(ip)
+		} else if d.first.ip == ip {
+			hit = &d.first
+		} else if second := d.second.Load(); second != nil && second.ip == ip {
 			hit = second
 		}
-		if hit != nil && hit.ip == ip {
-			until := time.Duration(hit.until.Load())
-			if time.Since(d.start) < until {
-				return false
-			}
+		if hit != nil && time.Duration(hit.until.Load()) > time.Since(d.start) {
+			return false
 		}
 	}
 
@@ -212,8 +225,7 @@ func (rl *RateLimiter) rememberDenial(key requestIP, limit *IPLimit, now time.Ti
 	if d != nil {
 		elapsed := now.Sub(d.start)
 		if slots := d.slots.Load(); slots != nil {
-			slot := slots.slot(ip, true)
-			prior := slot.Load()
+			slot, prior := slots.insertionSlot(ip)
 			if prior != nil && elapsed < time.Duration(prior.until.Load()) {
 				return
 			}
@@ -253,9 +265,10 @@ func (rl *RateLimiter) rememberDenial(key requestIP, limit *IPLimit, now time.Ti
 	case firstActive && secondActive:
 		// Publish only after populating the table and any overflow group.
 		slots := new(ipDenials)
-		slots.slot(ip, true).Store(d.newRecord(ip, until))
-		slots.slot(second.ip, true).Store(second)
-		slots.slot(d.first.ip, true).Store(&d.first)
+		for _, record := range []*ipDenial{d.newRecord(ip, until), second, &d.first} {
+			slot, _ := slots.insertionSlot(record.ip)
+			slot.Store(record)
+		}
 		d.slots.Store(slots)
 	case firstActive:
 		d.second.Store(d.newRecord(ip, until))

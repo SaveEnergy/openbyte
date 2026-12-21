@@ -184,7 +184,8 @@ limiter. API access logs still resolve the client address when enabled.
 before and after another client exhausts its quota.
 `BenchmarkRateLimiterDenialBurst` measures a fresh limiter with one
 admission and one rejection per client. `BenchmarkRateLimiterDeniedClients`
-cycles through 8 to 256 exhausted clients in parallel. Compare multiple
+cycles through 8 to 256 exhausted clients in parallel using address
+strings stored separately from the cached keys. Compare multiple
 processes to sample different hash seeds. `BenchmarkRateLimiterDenialRenewal`
 isolates recording another round of denials for the same clients.
 `BenchmarkRateLimitProxyClients` measures concurrent admissions through
@@ -198,7 +199,8 @@ a slot, the limiter attaches a 16-entry overflow group to that record.
 Records retain an immutable client address. The limiter renews a matching
 record by updating its deadline atomically in nanoseconds relative to
 the cache's monotonic start time.
-Lookups check at most two records and require an exact address match.
+Lookups compare each of at most two records once and require an exact
+address match.
 A second collision falls back to the locked check. Each denial expires by
 the next possible client refill, global refill or cleanup, whichever comes
 first. Every admission still holds the lock and spends both tokens.
