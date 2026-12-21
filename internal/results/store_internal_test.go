@@ -186,8 +186,14 @@ func TestMigrateRetriesBusyError(t *testing.T) {
 	if err := migrate(execer); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if len(execer.queries) != 5 || !strings.Contains(execer.queries[3], "site_theme") || !strings.Contains(execer.queries[4], "site_logo") {
-		t.Fatalf("expected a retry, index, theme and logo migrations, got %v", execer.queries)
+	want := []string{"CREATE TABLE", "CREATE TABLE", "CREATE INDEX", "DROP INDEX", "site_theme", "site_logo"}
+	if len(execer.queries) != len(want) {
+		t.Fatalf("unexpected migrations: %v", execer.queries)
+	}
+	for i, fragment := range want {
+		if !strings.Contains(execer.queries[i], fragment) {
+			t.Fatalf("migration %d = %q, want %q", i, execer.queries[i], fragment)
+		}
 	}
 	if execer.queries[0] != execer.queries[1] {
 		t.Fatal("migration did not retry the busy statement")

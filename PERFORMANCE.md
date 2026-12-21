@@ -228,6 +228,11 @@ file-backed database containing 10,000 recent results with no excess rows.
 timer and measures the pass that trims them. SQLite selects the oldest
 results by creation time, breaking ties by share ID. The same statement
 deletes them by internal rowid without looking up each share ID again.
+The retention index covers both ordering columns so SQLite can read the
+oldest rows without a temporary sort. Expiry uses the same index by date.
+On the first start with an older database, SQLite builds the wider index
+before dropping the date-only index. Allow disk space for both during the
+upgrade. SQLite can reuse the released pages for future writes.
 
 `BenchmarkUploadHandler` covers IPv4 and IPv6 probes at 4 KiB, plus
 64 KiB bodies and 8 MiB uploads over IPv4. The `4KiBClients` case uses a

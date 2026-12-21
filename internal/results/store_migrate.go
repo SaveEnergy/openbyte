@@ -33,12 +33,18 @@ func migrate(execer execContexter) error {
 	if err != nil {
 		return err
 	}
+	// Match the complete trim order, including ties. The leading column
+	// still supports expiry. Build the replacement first so an interrupted
+	// upgrade can safely resume with the old index intact.
 	_, err = execWithBusyRetry(
 		ctx,
 		execer,
-		`CREATE INDEX IF NOT EXISTS idx_results_created_at ON results(created_at)`,
+		`CREATE INDEX IF NOT EXISTS idx_results_retention ON results(created_at, id)`,
 	)
 	if err != nil {
+		return err
+	}
+	if _, err = execWithBusyRetry(ctx, execer, `DROP INDEX IF EXISTS idx_results_created_at`); err != nil {
 		return err
 	}
 	_, err = execWithBusyRetry(ctx, execer, `CREATE TABLE IF NOT EXISTS site_theme (

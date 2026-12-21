@@ -97,6 +97,13 @@ func TestStoreTrimToMaxDeterministicWithEqualCreatedAt(t *testing.T) {
 	}
 	defer db.Close()
 
+	// Recreate the previous index so reopening must upgrade a populated
+	// database before trimming the tied results.
+	if _, err := db.Exec(`DROP INDEX idx_results_retention;
+		CREATE INDEX idx_results_created_at ON results(created_at)`); err != nil {
+		t.Fatal(err)
+	}
+
 	// Use a recent timestamp so age-based retention (90 days) does not delete rows
 	// before max-count trimming is exercised.
 	ts := time.Now().UTC().Truncate(time.Second)
@@ -119,6 +126,15 @@ func TestStoreTrimToMaxDeterministicWithEqualCreatedAt(t *testing.T) {
 		t.Fatalf(storeReopenFmt, err)
 	}
 	defer store2.Close()
+
+	var columns string
+	var legacy bool
+	err = db.QueryRow(`SELECT
+		(SELECT group_concat(name) FROM (SELECT name FROM pragma_index_info('idx_results_retention') ORDER BY seqno)),
+		EXISTS(SELECT 1 FROM pragma_index_list('results') WHERE name = 'idx_results_created_at')`).Scan(&columns, &legacy)
+	if err != nil || columns != "created_at,id" || legacy {
+		t.Fatalf("retention index columns = %q, old index present = %t, error = %v", columns, legacy, err)
+	}
 
 	trimmed, err := store2.Get(context.Background(), "AAAA0001")
 	if err != nil {
