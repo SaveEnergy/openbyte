@@ -330,6 +330,70 @@ func TestForwardedLiteralRequiresWholeHeader(t *testing.T) {
 	}
 }
 
+func TestCanonicalClientIPv6(t *testing.T) {
+	resolver := NewClientIPResolver(&config.Config{
+		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"127.0.0.0/8", "10.0.0.0/8"},
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil)
+	router := &Router{clientIPResolver: resolver}
+	for _, text := range []string{
+		"::", "::1", "2001:db8::1", "2001:DB8::A", "2001:0db8::01",
+		"1:2:3:4:5:6:7::", "::1:2:3:4:5:6:7", "1:2:3::4:5:6:7",
+		"1:2:3:0:5:6:7:8", "1:2:3:0:0:6:7:8", "1:0:0:4::7:8",
+		"2001:db8:0::1", "2001:db8::0:1", "2001:db8::192.0.2.1",
+		"::ffff:192.0.2.1", "::ffff:c000:201",
+	} {
+		want := netip.MustParseAddr(text).Unmap().String()
+		req.RemoteAddr = "[" + text + "]:443"
+		req.Header.Del("X-Forwarded-For")
+		if got := resolver.FromRequest(req); got != want {
+			t.Errorf("socket %q resolved to %q, want %q", text, got, want)
+		}
+		req.RemoteAddr = "127.0.0.1:8080"
+		for _, header := range []string{text, "198.51.100.5, " + text + ", 10.1.1.1"} {
+			req.Header.Set("X-Forwarded-For", header)
+			if got := resolver.FromRequest(req); got != want {
+				t.Errorf("header %q resolved to %q, want %q", header, got, want)
+			}
+			if got := string(router.appendPingJSON(nil, req)); got != pingPrefix+want+`"}` {
+				t.Errorf("header %q produced ping %q, want IP %q", header, got, want)
+			}
+			if _, literal := resolver.addrFromRequest(req); literal != "" && literal != header {
+				t.Errorf("transfer retained %q from %q", literal, header)
+			}
+		}
+	}
+}
+
+func BenchmarkClientIPResolver(b *testing.B) {
+	resolver := NewClientIPResolver(&config.Config{
+		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"127.0.0.0/8", "10.0.0.0/8"},
+	})
+	for _, tc := range []struct{ name, remote, forwarded, want string }{
+		{"direct", "[2001:db8::1]:443", "", "2001:db8::1"},
+		{"singleIPv4", "127.0.0.1:8080", "203.0.113.10", "203.0.113.10"},
+		{"singleIPv6", "127.0.0.1:8080", "2001:db8::1", "2001:db8::1"},
+		{"chain", "127.0.0.1:8080", "198.51.100.5, 2001:db8::1, 10.1.1.1", "2001:db8::1"},
+		{"expanded", "127.0.0.1:8080", "2001:0db8:0:0:0:0:0:1", "2001:db8::1"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/ping", nil)
+			req.RemoteAddr = tc.remote
+			if tc.forwarded != "" {
+				req.Header.Set("X-Forwarded-For", tc.forwarded)
+			}
+			var got string
+			b.ReportAllocs()
+			for b.Loop() {
+				got = resolver.FromRequest(req)
+			}
+			if got != tc.want {
+				b.Fatalf("resolved %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func BenchmarkRateLimitedAccessLog(b *testing.B) {
 	useAccessLogger(b, slog.NewTextHandler(io.Discard, nil))
 	for _, tc := range []struct{ name, remote, forwarded string }{

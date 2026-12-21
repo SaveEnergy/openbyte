@@ -36,8 +36,13 @@ func NewClientIPResolver(cfg *config.Config) *ClientIPResolver {
 }
 
 func (r *ClientIPResolver) FromRequest(req *http.Request) string {
-	ip, literal := r.addrFromRequest(req)
+	ip, literal, partial := r.resolve(req)
 	if literal != "" {
+		if partial {
+			// A rate limit bucket can outlive the request. Copy just the
+			// selected address so it cannot retain a whole proxy chain.
+			return strings.Clone(literal)
+		}
 		return literal
 	}
 	if !ip.IsValid() {
@@ -46,37 +51,40 @@ func (r *ClientIPResolver) FromRequest(req *http.Request) string {
 	return ip.String()
 }
 
-// Return the resolved address and, when available, its canonical IPv4 text.
+// Transfers need the parsed address and can defer formatting a partial
+// header until a log entry is actually written.
 func (r *ClientIPResolver) addrFromRequest(req *http.Request) (netip.Addr, string) {
+	ip, literal, partial := r.resolve(req)
+	if partial {
+		literal = ""
+	}
+	return ip, literal
+}
+
+// resolve returns the address, optional canonical text and whether that
+// text is a substring of a forwarding header. The parser only strips bytes
+// from the input, so equal lengths mean the entire header was used.
+func (r *ClientIPResolver) resolve(req *http.Request) (netip.Addr, string, bool) {
 	remoteIP, literal := parseClientAddress(req.RemoteAddr)
 	if r == nil || !r.trustProxyHeaders || !r.isTrustedProxy(remoteIP) {
-		return remoteIP, literal
+		return remoteIP, literal, false
 	}
 
 	// Read only the first value, as Header.Get does.
 	if xff := req.Header["X-Forwarded-For"]; len(xff) > 0 && xff[0] != "" {
 		if ip, text := r.rightmostUntrustedIP(xff[0]); ip.IsValid() {
-			return ip, wholeHeaderIP(text, xff[0])
+			return ip, text, len(text) != len(xff[0])
 		}
 		// A nonempty chain of trusted or invalid hops must never fall
 		// back to a potentially spoofed X-Real-IP.
-		return remoteIP, literal
+		return remoteIP, literal, false
 	}
 	if real := req.Header["X-Real-Ip"]; len(real) > 0 && real[0] != "" {
 		if ip, text := parseClientAddress(real[0]); ip.IsValid() {
-			return ip, wholeHeaderIP(text, real[0])
+			return ip, text, len(text) != len(real[0])
 		}
 	}
-	return remoteIP, literal
-}
-
-// Reuse only a whole, validated IPv4 header value. A substring could
-// keep an arbitrarily long proxy chain alive in a rate limit bucket.
-func wholeHeaderIP(literal, header string) string {
-	if literal == header {
-		return literal
-	}
-	return ""
+	return remoteIP, literal, false
 }
 
 // rightmostUntrustedIP walks X-Forwarded-For entries from right to left,
@@ -178,9 +186,38 @@ func parseClientAddress(value string) (netip.Addr, string) {
 		return netip.Addr{}, ""
 	}
 	// ParseAddr accepts native IPv4 only in canonical dotted decimal.
-	if ip.Is4() {
+	if ip.Is4() || (!ip.Is4In6() && reusableIPv6(addr)) {
 		return ip, addr
 	}
 	// Keep IPv4-mapped IPv6 on the same trust checks and per-IP limits as IPv4.
 	return ip.Unmap(), ""
+}
+
+// reusableIPv6 is only called for a parsed, unzoned, native IPv6 address.
+// Require lowercase hex and no leading zeros. Leave ambiguous zero runs
+// and embedded dotted decimal to netip's canonical formatter.
+func reusableIPv6(s string) bool {
+	fields, zeros := 0, 0
+	for i := range len(s) {
+		c := s[i]
+		if c == ':' {
+			continue
+		}
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+		if i == 0 || s[i-1] == ':' {
+			fields++
+			if c == '0' {
+				if i+1 < len(s) && s[i+1] != ':' {
+					return false
+				}
+				zeros++
+			}
+		}
+	}
+	// With at most one zero field, eight fields cannot be compressed.
+	// Otherwise accept only a single implicit run of at least two zeros
+	// with no other zeros that could extend it or compete with it.
+	return (fields == 8 && zeros <= 1) || (fields <= 6 && zeros == 0)
 }

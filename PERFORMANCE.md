@@ -181,9 +181,13 @@ proxy after the global bucket empties. Until the earliest possible refill,
 the middleware can send a 429 without resolving the address or locking the
 limiter. API access logs still resolve the client address when enabled.
 
-For a trusted proxy, the resolver can reuse a validated IPv4 address
-when it fills the entire header value. It never keeps a slice of a
-forwarding chain in a rate limit bucket.
+`BenchmarkClientIPResolver` covers direct IPv6, single forwarded addresses,
+proxy chains and expanded IPv6. After parsing with `netip`, the resolver
+can reuse canonical IPv4 and common lowercase IPv6 text. Other forms use
+`netip` formatting, including IPv4-mapped addresses after unmapping.
+Ping copies the selected text into its response. For rate limits the
+resolver copies an address that occupies only part of a header so the
+bucket cannot retain the entire forwarding chain.
 
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
 text assets. Up to two embedded assets or generated theme stylesheets can

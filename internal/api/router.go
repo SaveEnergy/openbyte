@@ -193,9 +193,9 @@ func (r *Router) appendPingJSON(buf []byte, req *http.Request) []byte {
 		metadata = r.pingMetadata
 	}
 
-	ip, literal := r.clientIPResolver.addrFromRequest(req)
+	ip, literal, _ := r.clientIPResolver.resolve(req)
 	buf = append(buf, pingPrefix...)
-	// The resolver only returns a literal for validated canonical IPv4.
+	// Appending copies canonical text, even when it came from a proxy chain.
 	if literal != "" {
 		buf = append(buf, literal...)
 	} else if ip.IsValid() && ip.Zone() == "" {
