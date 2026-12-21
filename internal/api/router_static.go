@@ -322,7 +322,7 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 	h := w.Header()
 	var status int
 	if asset.contentType != "" {
-		status = embeddedStatus(r.Header, h)
+		status = embeddedStatus(r.Header, h, ranged)
 	}
 	// Full responses can skip ServeContent's temporary copy buffer.
 	if status == http.StatusOK && !ranged {
@@ -335,16 +335,32 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 		return
 	}
 
-	// A range that passed preconditions can use the cached type unless
-	// middleware set or explicitly suppressed it.
+	// Only range requests can still have status OK here. Preserve any
+	// explicit Content-Type, including a nil entry that suppresses it.
+	var partial embeddedRange
 	var contentType string
 	if status == http.StatusOK {
 		if _, set := h[headerContentType]; !set {
 			contentType = asset.contentType
 		}
+		if len(ranges) == 1 && len(r.Header["If-Range"]) == 0 {
+			partial = asset.content.identity.singleRange(ranges[0])
+		}
 	}
 	compressible := asset.content.compressed != nil
-	setEmbeddedCacheHeaders(h, contentType, cacheControl, compressible, links)
+	setEmbeddedCacheHeaders(h, contentType, cacheControl, compressible, links, partial)
+	if partial.data != nil {
+		w.WriteHeader(http.StatusPartialContent)
+		if r.Method == http.MethodGet {
+			// Match ServeContent's maximum write size and stop on short writes.
+			for chunk := range slices.Chunk(partial.data, 32<<10) {
+				if _, err := bytes.NewReader(chunk).WriteTo(w); err != nil {
+					return
+				}
+			}
+		}
+		return
+	}
 	if status == http.StatusNotModified || status == http.StatusPreconditionFailed {
 		w.WriteHeader(status)
 		return
@@ -373,7 +389,80 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 	}
 }
 
-func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, vary bool, links []string) {
+// A zero embeddedRange leaves selection and error handling to ServeContent.
+type embeddedRange struct {
+	data                 []byte
+	contentRange, length string
+}
+
+// Any nonnegative int64 fits in 19 digits, and any 19 digits fit in uint64.
+const maxRangeDigits = 19
+
+func (body assetBody) singleRange(value string) embeddedRange {
+	start, end, ok := rangeBounds(value, len(body.data))
+	if !ok {
+		return embeddedRange{}
+	}
+
+	// Share a string allocation between Content-Range and Content-Length.
+	var buf [len("bytes -/") + 4*maxRangeDigits]byte
+	v := append(buf[:0], "bytes "...)
+	v = strconv.AppendInt(v, int64(start), 10)
+	v = append(v, '-')
+	v = strconv.AppendInt(v, int64(end-1), 10)
+	v = append(v, '/')
+	v = append(v, body.length...)
+	n := len(v)
+	v = strconv.AppendInt(v, int64(end-start), 10)
+	pair := string(v)
+	return embeddedRange{data: body.data[start:end:end], contentRange: pair[:n], length: pair[n:]}
+}
+
+// rangeBounds accepts only a single, nonempty span entirely within the
+// file. Return an exclusive end. Defer clipping, lists, unusual syntax
+// and unsatisfiable ranges to ServeContent.
+func rangeBounds(value string, size int) (int, int, bool) {
+	spec, ok := strings.CutPrefix(value, "bytes=")
+	if !ok || size == 0 || len(spec) > 2*maxRangeDigits+1 {
+		return 0, 0, false
+	}
+	first, last, ok := strings.Cut(spec, "-")
+	if !ok || first == "" && last == "" {
+		return 0, 0, false
+	}
+	// Avoid allocating parse errors for lists, oversized or non-decimal input.
+	for _, field := range [...]string{first, last} {
+		if len(field) > maxRangeDigits {
+			return 0, 0, false
+		}
+		for i := range len(field) {
+			if field[i] < '0' || field[i] > '9' {
+				return 0, 0, false
+			}
+		}
+	}
+	if first == "" {
+		suffix, err := strconv.ParseUint(last, 10, 64)
+		if err != nil || suffix == 0 || suffix > uint64(size) {
+			return 0, 0, false
+		}
+		return size - int(suffix), size, true
+	}
+	start, err := strconv.ParseUint(first, 10, 64)
+	if err != nil || start >= uint64(size) {
+		return 0, 0, false
+	}
+	if last == "" {
+		return int(start), size, true
+	}
+	end, err := strconv.ParseUint(last, 10, 64)
+	if err != nil || end < start || end >= uint64(size) {
+		return 0, 0, false
+	}
+	return int(start), int(end) + 1, true
+}
+
+func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, vary bool, links []string, partial embeddedRange) {
 	// Append to existing fields so we can reuse any spare capacity.
 	if len(links) > 0 && len(h["Link"]) > 0 {
 		h["Link"] = append(h["Link"], links...)
@@ -387,6 +476,9 @@ func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, va
 	// Pack the remaining fields into one response-local array. Cap each
 	// slice so Header.Add cannot overwrite a neighboring field.
 	n := len(links)
+	if partial.data != nil {
+		n += 3
+	}
 	if cacheControl != "" {
 		n++
 	}
@@ -411,6 +503,11 @@ func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, va
 	if contentType != "" {
 		set(headerContentType, contentType)
 	}
+	if partial.data != nil {
+		set("Accept-Ranges", "bytes")
+		set("Content-Range", partial.contentRange)
+		set("Content-Length", partial.length)
+	}
 	if len(links) > 0 {
 		copy(fields, links)
 		h["Link"] = fields
@@ -420,7 +517,7 @@ func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, va
 // embeddedStatus evaluates preconditions before range selection. Zero
 // leaves the decision to ServeContent. A 200 still permits a byte range.
 // Embedded files exist and have no modification date. Check If-Match first.
-func embeddedStatus(req, response http.Header) int {
+func embeddedStatus(req, response http.Header, ranged bool) int {
 	match := firstHeader(req, "If-Match")
 	if match != "" && match != "*" {
 		if !strings.Contains(match, "*") && firstHeader(response, "Etag") == "" {
@@ -443,9 +540,10 @@ func embeddedStatus(req, response http.Header) int {
 	if none != "" && (strings.Contains(none, "*") || firstHeader(response, "Etag") != "") {
 		return 0
 	}
-	// Embedded files have zero modtime, so neither date can affect status.
-	if match == "" && none == "" &&
-		firstHeader(req, "If-Modified-Since") == "" && firstHeader(req, "If-Unmodified-Since") == "" {
+	// Embedded files have zero modtime. Ranges already preserve a preset
+	// type and handle length separately, so date headers need no lookup.
+	if match == "" && none == "" && (ranged ||
+		firstHeader(req, "If-Modified-Since") == "" && firstHeader(req, "If-Unmodified-Since") == "") {
 		return http.StatusOK
 	}
 	// On conditional requests, preserve ServeContent's handling of type

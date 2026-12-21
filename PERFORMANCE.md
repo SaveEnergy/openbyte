@@ -139,7 +139,7 @@ A 304 or 412 skips compression even on a
 cold cache. A successful HEAD still selects the same encoding and
 length as GET. When `ServeContent` sends a full embedded file after checking
 the conditions, it writes the selected bytes in chunks of at most 32 KiB
-without a temporary copy buffer. Conditional requests and single ranges
+without a temporary copy buffer. Embedded requests that reach `ServeContent`
 reuse a response wrapper and reader, cleared after each use. Comma-separated
 ranges and repeated Range fields keep a private reader because multipart
 writes can outlive the handler.
@@ -298,9 +298,12 @@ from network and TLS costs.
 `BenchmarkEmbeddedRange` exercises versioned script, font and artwork
 requests through the router. After preconditions pass, the router supplies
 the embedded content type unless middleware has set or suppressed it.
-Go's `http.ServeContent` selects the byte ranges and handles `If-Range`.
-For single ranges the server writes directly
-from the uncompressed embedded bytes in chunks of at most 32 KiB. Multipart
+For a single in-bounds byte range, the server can send a 206 directly.
+It accepts decimal start and end offsets, an open end or a nonzero suffix
+length. `Content-Range` and `Content-Length` share one string allocation.
+Clipped ranges, lists, repeated fields, `If-Range`, unresolved preconditions
+and invalid inputs go through Go's `http.ServeContent`. Single ranges use
+the uncompressed embedded bytes in chunks of at most 32 KiB. Multipart
 responses use the standard library's MIME stream.
 `BenchmarkReturningVisit` runs the three requests that still reach the
 server after a browser caches the site assets. It measures the home page,

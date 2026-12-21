@@ -237,7 +237,12 @@ func TestEmbeddedConditionalGzip(t *testing.T) {
 	}
 	partial.Header().Add(headerCacheControl, "private")
 	partial.Header().Add("Vary", "Origin")
-	if partial.Header().Get("Vary") != "Accept-Encoding" || partial.Header().Get(headerContentType) != asset.contentType {
+	partial.Header().Add(headerContentType, "application/custom")
+	partial.Header().Add("Accept-Ranges", "none")
+	partial.Header().Add("Content-Range", "extra")
+	if partial.Header().Get("Vary") != "Accept-Encoding" || partial.Header().Get(headerContentType) != asset.contentType ||
+		partial.Header().Get("Accept-Ranges") != "bytes" || partial.Header().Get("Content-Length") != "10" ||
+		partial.Header().Get("Content-Range") != "bytes 3-12/"+asset.content.identity.length {
 		t.Fatalf("appending range headers corrupted another field: %v", partial.Header())
 	}
 	identity := request("GET", "identity", "If-Match", `"live"`, http.StatusOK)
@@ -323,7 +328,7 @@ func TestEmbeddedRangeWrites(t *testing.T) {
 		rec := httptest.NewRecorder()
 		pos := 17
 		w := assetWriter{rec, func(p []byte) (int, error) {
-			if len(p) == 0 || len(p) > 32<<10 || pos+len(p) > 70001 || &p[0] != &data[pos] {
+			if len(p) == 0 || len(p) > 32<<10 || cap(p) != len(p) || pos+len(p) > 70001 || &p[0] != &data[pos] {
 				t.Fatalf("expected direct range write at %d, length %d", pos, len(p))
 			}
 			if stop {
@@ -401,6 +406,16 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 			{"HEAD", "identity", "If-Match", "*", http.Header{"Content-Encoding": {"custom"}}},
 			{"GET", "gzip", "Range", "bytes=10-20", nil},
 			{"HEAD", "gzip", "Range", "bytes=10-20", nil},
+			{"GET", "gzip", "Range", "bytes=0000-0000", nil},
+			{"GET", "gzip", "Range", "bytes=0-", http.Header{"Content-Length": {"42"}, "Content-Encoding": {"custom"}}},
+			{"GET", "gzip", "Range", "bytes=-1", nil},
+			{"GET", "gzip", "Range", "bytes=-0", nil},
+			{"GET", "gzip", "Range", "bytes=0-9223372036854775807", nil},
+			{"GET", "gzip", "Range", "bytes=-9223372036854775808", nil},
+			{"GET", "gzip", "Range", "bytes= 3 - 10 ", nil},
+			{"GET", "gzip", "Range", "bytes=10-3", nil},
+			{"GET", "gzip", "If-Range", `"absent"`, nil},
+			{"GET", "gzip", "If-Range", `"live"`, http.Header{"Etag": {`"live"`}}},
 			{"GET", "gzip", "Range", "bytes=10-20", http.Header{"Content-Type": nil}},
 			{"GET", "gzip", "Range", "bytes=10-20", http.Header{"Content-Type": {"application/custom"}, "Vary": {"Origin"}}},
 			{"GET", "gzip", "Range", "bytes=10-20,9999999-", nil},
