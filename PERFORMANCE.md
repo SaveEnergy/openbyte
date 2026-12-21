@@ -268,6 +268,11 @@ selected entry needs its quality weight parsed.
 `BenchmarkEmbeddedAsset` measures warm embedded responses using a reusable
 request and response buffer. It isolates handler time and allocations
 from network and TLS costs.
+`BenchmarkEmbeddedRange` exercises versioned script, font and artwork
+requests through the router. Go's `http.ServeContent` still checks validators
+and selects the byte ranges. For single ranges the server writes directly
+from the uncompressed embedded bytes in chunks of at most 32 KiB. Multipart
+responses use the standard library's MIME stream.
 `BenchmarkReturningVisit` runs the three requests that still reach the
 server after a browser caches the site assets. It measures the home page,
 `/branding.css` and the metadata ping together through the full router.

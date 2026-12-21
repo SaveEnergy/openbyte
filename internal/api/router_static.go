@@ -345,7 +345,45 @@ func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, c
 			return
 		}
 	}
+	if ranged && r.Method == http.MethodGet {
+		reply := &embeddedRangeResponse{ResponseWriter: w, data: data}
+		reply.reader.Reset(data)
+		http.ServeContent(reply, r, name, time.Time{}, &reply.reader)
+		return
+	}
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+}
+
+// ServeContent handles validators and range parsing. For a single range it
+// seeks our reader and uses CopyN, which would copy through a temporary buffer.
+type embeddedRangeResponse struct {
+	http.ResponseWriter
+	data   []byte
+	reader bytes.Reader
+}
+
+func (w *embeddedRangeResponse) ReadFrom(r io.Reader) (int64, error) {
+	limit, ok := r.(*io.LimitedReader)
+	if !ok || limit.R != &w.reader || limit.N <= 0 || limit.N > int64(w.reader.Len()) {
+		// Multipart responses arrive on a pipe with their own MIME framing.
+		return io.Copy(w.ResponseWriter, r)
+	}
+	start := len(w.data) - w.reader.Len()
+	var written int64
+	for limit.N > 0 {
+		// Preserve CopyN's 32 KiB writes and stop on the first write error.
+		size := min(limit.N, 32<<10)
+		end := start + int(size)
+		limit.N -= size
+		_, _ = w.reader.Seek(size, io.SeekCurrent)
+		n, err := bytes.NewReader(w.data[start:end:end]).WriteTo(w.ResponseWriter)
+		written += n
+		if err != nil {
+			return written, err
+		}
+		start = end
+	}
+	return written, nil
 }
 
 func needsEmbeddedPreconditions(req, response http.Header) bool {

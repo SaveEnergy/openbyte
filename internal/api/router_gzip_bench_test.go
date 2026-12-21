@@ -93,6 +93,40 @@ func BenchmarkEmbeddedAsset(b *testing.B) {
 	}
 }
 
+// Include the versioned route and reuse the output buffer across requests.
+func BenchmarkEmbeddedRange(b *testing.B) {
+	h := NewRouter(nil, nil).SetupRoutes()
+	for _, tc := range []struct{ name, file, span string }{
+		{"script", "openbyte.js", "bytes=10-1033"},
+		{"font", "fonts/dm-sans-latin.woff2", "bytes=4096-"},
+		{"artwork", "themes/nebelwald.webp", "bytes=16384-49151"},
+		{"suffix", "themes/feldberg.webp", "bytes=-65536"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, embeddedRelease.url(tc.file), nil)
+			req.Header.Set("Accept-Encoding", "gzip, deflate, br, zstd")
+			req.Header.Set("Range", tc.span)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusPartialContent || rec.Header().Get("Content-Encoding") != "" {
+				b.Fatalf("status = %d, headers = %v", rec.Code, rec.Header())
+			}
+			var w benchJSONWriter
+			w.buf.Grow(rec.Body.Len())
+			b.SetBytes(int64(rec.Body.Len()))
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				h.ServeHTTP(&w, req)
+			}
+			if !bytes.Equal(w.buf.Bytes(), rec.Body.Bytes()) {
+				b.Fatal("range contents changed")
+			}
+		})
+	}
+}
+
 // Compare conditional full responses with the 304 and 412 paths.
 func BenchmarkEmbeddedConditional(b *testing.B) {
 	h := NewRouter(nil, nil).SetupRoutes()

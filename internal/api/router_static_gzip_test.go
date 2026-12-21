@@ -5,6 +5,8 @@ import (
 	"compress/gzip"
 	"io"
 	"math/rand/v2"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -248,6 +250,68 @@ func TestEmbeddedConditionalGzip(t *testing.T) {
 	}
 }
 
+type rangeWriter struct {
+	http.ResponseWriter
+	write func([]byte) (int, error)
+}
+
+func (w rangeWriter) Write(p []byte) (int, error) { return w.write(p) }
+
+func TestEmbeddedRangeWrites(t *testing.T) {
+	h := newStaticAllowlistHandler(nil)
+	const name = "themes/nebelwald.webp"
+	data := h.embedded[name].content.identity.data
+	req := httptest.NewRequest(http.MethodGet, embeddedRelease.url(name), nil)
+	req.Header.Set("Range", "bytes=17-70000")
+	req.Header.Set("Accept-Encoding", "gzip")
+	for _, stop := range []bool{false, true} {
+		rec := httptest.NewRecorder()
+		pos := 17
+		w := rangeWriter{rec, func(p []byte) (int, error) {
+			if len(p) == 0 || len(p) > 32<<10 || pos+len(p) > 70001 || &p[0] != &data[pos] {
+				t.Fatalf("expected direct range write at %d, length %d", pos, len(p))
+			}
+			if stop {
+				if pos != 17 {
+					t.Fatal("continued after write error")
+				}
+				pos++
+				return 1, io.ErrClosedPipe
+			}
+			pos += len(p)
+			return len(p), nil
+		}}
+		h.ServeHTTP(w, req)
+		if rec.Code != http.StatusPartialContent || rec.Header().Get("Content-Encoding") != "" ||
+			(stop && pos != 18) || (!stop && pos != 70001) {
+			t.Fatalf("stop=%t, position=%d, status=%d, headers=%v", stop, pos, rec.Code, rec.Header())
+		}
+	}
+}
+
+func TestEmbeddedMultipartRange(t *testing.T) {
+	h := newStaticAllowlistHandler(nil)
+	data := h.embedded["openbyte.js"].content.identity.data
+	rec := serveStaticRequest(h, http.MethodGet, "/openbyte.js", "gzip", "bytes=10-20,1-7")
+	kind, params, err := mime.ParseMediaType(rec.Header().Get("Content-Type"))
+	if err != nil || kind != "multipart/byteranges" || rec.Code != http.StatusPartialContent || rec.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("multipart status=%d headers=%v err=%v", rec.Code, rec.Header(), err)
+	}
+	parts := multipart.NewReader(rec.Body, params["boundary"])
+	for _, want := range [][]byte{data[10:21], data[1:8]} {
+		part, err := parts.NextPart()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := io.ReadAll(part); err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("part = %q, want %q, err=%v", got, want, err)
+		}
+	}
+	if _, err := parts.NextPart(); err != io.EOF {
+		t.Fatalf("expected end of ranges, got %v", err)
+	}
+}
+
 func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 	// The filesystem handler uses ServeContent even for full responses.
 	// Compare files whose bytes are identical in both modes.
@@ -273,6 +337,8 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 			{"GET", "gzip", "If-Modified-Since", date, http.Header{"Content-Type": nil}},
 			{"HEAD", "identity", "If-Match", "*", http.Header{"Content-Encoding": {"custom"}}},
 			{"GET", "gzip", "Range", "bytes=10-20", nil},
+			{"GET", "gzip", "Range", "bytes=123-", nil},
+			{"GET", "gzip", "Range", "bytes=-5000", nil},
 			{"GET", "gzip", "Range", "bytes=9999999-", nil},
 		} {
 			req := httptest.NewRequest(tc.method, path, nil)
