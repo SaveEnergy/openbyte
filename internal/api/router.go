@@ -133,8 +133,7 @@ func (r *Router) SetupRoutes() http.Handler {
 		serveHome := func(w http.ResponseWriter, req *http.Request) {
 			var links []string
 			// ServeMux can also match an escaped slash on the root route.
-			if req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/"+homeHTML) &&
-				!hasRange(req.Header) {
+			if req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/"+homeHTML) {
 				links = []string{homeLink, r.themes.active.Load().preload}
 				if links[1] == "" {
 					links = links[:1]

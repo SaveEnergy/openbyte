@@ -439,6 +439,10 @@ func firstHeader(h http.Header, name string) string {
 func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string, links ...string) {
 	ranges := r.Header["Range"]
 	ranged := len(ranges) > 0 && ranges[0] != ""
+	if ranged {
+		// Suppress page preloads even when a precondition wins over Range.
+		links = nil
+	}
 	h := w.Header()
 	var status int
 	if asset.contentType != "" {
@@ -596,31 +600,38 @@ func rangeBounds(value string, size int) (int, int, bool) {
 }
 
 func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, vary bool, links []string, partial embeddedRange) {
-	// Append to existing fields so we can reuse any spare capacity.
-	if len(links) > 0 && len(h["Link"]) > 0 {
-		h["Link"] = append(h["Link"], links...)
-		links = nil
+	// Reuse existing fields only when they can grow in place. Otherwise
+	// include their prior values in the same allocation as the new fields.
+	var priorLinks, priorVary []string
+	n := 0
+	if len(links) > 0 {
+		priorLinks = h["Link"]
+		if len(priorLinks) > 0 && cap(priorLinks)-len(priorLinks) >= len(links) {
+			h["Link"] = append(priorLinks, links...)
+			links = nil
+		} else {
+			n += len(priorLinks) + len(links)
+		}
 	}
-	if vary && len(h["Vary"]) > 0 {
-		h["Vary"] = append(h["Vary"], "Accept-Encoding")
-		vary = false
+	if vary {
+		priorVary = h["Vary"]
+		if len(priorVary) > 0 && len(priorVary) < cap(priorVary) {
+			h["Vary"] = append(priorVary, "Accept-Encoding")
+			vary = false
+		} else {
+			n += len(priorVary) + 1
+		}
 	}
-
-	// Pack the remaining fields into one response-local array. Cap each
-	// slice so Header.Add cannot overwrite a neighboring field.
-	n := len(links)
 	if partial.data != nil {
 		n += 3
 	}
 	if cacheControl != "" {
 		n++
 	}
-	if vary {
-		n++
-	}
 	if contentType != "" {
 		n++
 	}
+	// Cap each slice so a later Header.Add cannot overwrite another field.
 	fields := make([]string, n)
 	set := func(key, value string) {
 		fields[0] = value
@@ -630,9 +641,6 @@ func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, va
 	if cacheControl != "" {
 		set(headerCacheControl, cacheControl)
 	}
-	if vary {
-		set("Vary", "Accept-Encoding")
-	}
 	if contentType != "" {
 		set(headerContentType, contentType)
 	}
@@ -641,8 +649,15 @@ func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, va
 		set("Content-Range", partial.contentRange)
 		set("Content-Length", partial.length)
 	}
+	if vary {
+		i := copy(fields, priorVary)
+		fields[i] = "Accept-Encoding"
+		h["Vary"] = fields[: i+1 : i+1]
+		fields = fields[i+1:]
+	}
 	if len(links) > 0 {
-		copy(fields, links)
+		i := copy(fields, priorLinks)
+		copy(fields[i:], links)
 		h["Link"] = fields
 	}
 }

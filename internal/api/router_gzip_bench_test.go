@@ -161,6 +161,32 @@ func BenchmarkEmbeddedConditional(b *testing.B) {
 	}
 }
 
+// Both middleware fields must grow to include the home page's own values.
+func BenchmarkEmbeddedConditionalHeaders(b *testing.B) {
+	h := NewRouter(nil, nil).SetupRoutes()
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	req.Header.Set("If-None-Match", `W/"current"`)
+	serve := func(w http.ResponseWriter) {
+		hdr := w.Header()
+		hdr.Set("ETag", `"current"`)
+		hdr.Add("Link", "</other.css>; rel=preload; as=style")
+		hdr.Add("Vary", "Origin")
+		h.ServeHTTP(w, req)
+	}
+	rec := httptest.NewRecorder()
+	serve(rec)
+	if rec.Code != http.StatusNotModified || len(rec.Header()["Link"]) < 2 || len(rec.Header()["Vary"]) != 2 {
+		b.Fatalf("status = %d, headers = %v", rec.Code, rec.Header())
+	}
+	var w benchJSONWriter
+	b.ReportAllocs()
+	for b.Loop() {
+		clear(w.hdr)
+		serve(&w)
+	}
+}
+
 // Simulate middleware supplying a current ETag that differs from the client's.
 func BenchmarkEmbeddedConditionalBody(b *testing.B) {
 	h := NewRouter(nil, nil).SetupRoutes()

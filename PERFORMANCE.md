@@ -133,10 +133,13 @@ tag using strong comparison for `If-Match` and weak comparison for
 `If-None-Match`. It also handles wildcards and rules out matches when
 neither the tag nor a wildcard appears in the field. Possible matches in
 lists and ambiguous syntax still go through `http.ServeContent`.
-The router groups preload links and cache headers in one allocation when
-middleware has not supplied links or Vary values. A 304 or 412 skips
-compression even on a cold cache. A successful HEAD still selects the
-same encoding and length as GET. Full responses that previously needed
+For 304 and 412 responses, the router appends to existing `Link` and
+`Vary` fields when they have room. Fields that need to grow share one
+allocation with the other cache headers. `BenchmarkEmbeddedConditionalHeaders`
+measures a home page 304 with a middleware ETag and both fields already set.
+Both 304 and 412 responses skip compression even on a cold cache.
+A successful HEAD still selects the same encoding and length as GET.
+Full responses that previously needed
 `ServeContent` to check a middleware ETag retain its 32 KiB write limit
 and stop on short writes. Embedded requests that reach `ServeContent`
 reuse a response wrapper and reader, cleared after each use. Comma-separated

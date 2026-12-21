@@ -232,7 +232,14 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 			t.Errorf("appending Link changed Content-Type to %q", got)
 		}
 	}
-	for _, status := range []int{http.StatusOK, http.StatusNotModified, http.StatusPreconditionFailed} {
+	for _, tc := range []struct{ status, linkCap, varyCap int }{
+		{http.StatusOK, 1, 1},
+		{http.StatusNotModified, 1, 1},
+		{http.StatusNotModified, 4, 1},
+		{http.StatusPreconditionFailed, 1, 4},
+		{http.StatusPreconditionFailed, 4, 4},
+	} {
+		status := tc.status
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		req.Header.Set("Accept-Encoding", "gzip")
 		if status != http.StatusOK {
@@ -244,6 +251,8 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 		}
 		rec := httptest.NewRecorder()
 		const prior = "</other.css>; rel=preload; as=style"
+		rec.Header()["Link"] = make([]string, 0, tc.linkCap)
+		rec.Header()["Vary"] = make([]string, 0, tc.varyCap)
 		rec.Header().Add("Link", prior)
 		rec.Header().Add("Vary", "Origin")
 		h.ServeHTTP(rec, req)
@@ -255,9 +264,19 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 		}
 		rec.Header().Add("Link", "extra")
 		rec.Header().Add("Vary", "extra")
-		if rec.Header().Get(headerCacheControl) != valueNoStore || rec.Header().Get("Vary") != "Origin" {
-			t.Errorf("appending headers on %d corrupted another field: %v", status, rec.Header())
+		if rec.Header().Get(headerCacheControl) != valueNoStore || rec.Header().Get("Link") != prior ||
+			!slices.Equal(rec.Header().Values("Vary"), []string{"Origin", "Accept-Encoding", "extra"}) {
+			t.Errorf("appending headers for %+v corrupted another field: %v", tc, rec.Header())
 		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("Range", "bytes=0-5")
+	req.Header.Set("If-None-Match", "*")
+	rec := httptest.NewRecorder()
+	rec.Header().Add("Link", "</other.css>")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotModified || !slices.Equal(rec.Header()["Link"], []string{"</other.css>"}) {
+		t.Errorf("conditional range must keep only the middleware link, got %d %v", rec.Code, rec.Header())
 	}
 	dev := NewRouter(nil, nil)
 	dev.webFS = http.FS(web.Assets)
