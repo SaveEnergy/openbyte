@@ -32,8 +32,10 @@ Measurement pings return only the client IP.
   `scripts/build-web` to bundle the three page entry points and the worker
   with esbuild. The Go embed overlay also compacts public and theme CSS,
   trims HTML indentation and removes redundant module preloads without
-  writing to `web/`. Theme stylesheet sources stay outside the public
-  allowlist. Plain `go build` embeds the source graph.
+  writing to `web/`. It snapshots scripts, fonts and images alongside
+  their SHA-256 digests so startup can reuse those hashes. The digest
+  manifest and theme stylesheet sources stay outside the public allowlist.
+  Plain `go build` embeds the source graph and hashes it at startup.
 - The release build marks the self-contained results and privacy scripts
   for independent caching. The home page, shared state and worker keep one
   URL prefix so relative imports resolve consistently. Plain Go builds use

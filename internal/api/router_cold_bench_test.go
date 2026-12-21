@@ -9,15 +9,13 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/saveenergy/openbyte/web"
 )
 
 func BenchmarkBuildAssetRelease(b *testing.B) {
 	want := len(embeddedRelease().files)
 	b.ReportAllocs()
 	for b.Loop() {
-		release := buildAssetRelease(web.Assets, embeddedAssetNames())
+		release := buildEmbeddedRelease()
 		if len(release.files) != want {
 			b.Fatal("incomplete embedded release")
 		}

@@ -4,9 +4,12 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"io/fs"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -16,8 +19,10 @@ import (
 const out = "bin/web"
 
 func main() {
-	if err := os.MkdirAll(filepath.Join(out, "themes"), 0755); err != nil {
-		log.Fatal(err)
+	for _, dir := range []string{"themes", "fonts"} {
+		if err := os.MkdirAll(filepath.Join(out, dir), 0755); err != nil {
+			log.Fatal(err)
+		}
 	}
 	files := make(map[string]string)
 	write := func(name string, data []byte) {
@@ -26,6 +31,15 @@ func main() {
 			log.Fatal(err)
 		}
 		files[filepath.Join("web", name)] = target
+	}
+	digests := make(map[string][]byte)
+	writeHashed := func(name string, data []byte) {
+		write(name, data)
+		if path.Ext(name) == ".js" {
+			data = bytes.TrimPrefix(data, []byte(web.StandaloneBundlePrefix))
+		}
+		sum := sha256.Sum256(data)
+		digests[name] = sum[:]
 	}
 
 	// Minify state separately so direct imports and the page share one instance.
@@ -61,8 +75,33 @@ func main() {
 		if entry == "results.js" || entry == "privacy.js" {
 			data = append([]byte(web.StandaloneBundlePrefix), data...)
 		}
-		write(entry, data)
+		writeHashed(entry, data)
 	}
+
+	// Snapshot unbundled scripts, fonts and images alongside their hashes so
+	// later source edits can't change the embedded bytes under a stale revision.
+	err := fs.WalkDir(web.Assets, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || digests[name] != nil {
+			return err
+		}
+		switch path.Ext(name) {
+		case ".js", ".woff2", ".webp", ".svg":
+			data, err := web.Assets.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			writeHashed(name, data)
+		}
+		return nil
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	manifest, err := json.Marshal(digests)
+	if err != nil {
+		log.Fatal(err)
+	}
+	write("digests.json", manifest)
 
 	// Compact both public styles and private theme sources. Keep site.css
 	// intact so the server can expand its imports in cascade order.

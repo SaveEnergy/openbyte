@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"path"
 	"slices"
@@ -21,10 +22,16 @@ type assetRelease struct {
 	cssURLs   *strings.Replacer
 }
 
-var embeddedRelease = sync.OnceValue(func() *assetRelease {
-	release := buildAssetRelease(web.Assets, embeddedAssetNames())
+var embeddedRelease = sync.OnceValue(buildEmbeddedRelease)
+
+func buildEmbeddedRelease() *assetRelease {
+	var digests assetDigests
+	if err := json.Unmarshal(web.AssetDigests, &digests); err != nil {
+		panic("read embedded asset digests: " + err.Error())
+	}
+	release := buildAssetRelease(web.Assets, embeddedAssetNames(), digests)
 	return &release
-})
+}
 
 // PrepareAssets lets server startup overlap the immutable release build with
 // opening SQLite. Routers and themes also wait for the same completed release.
@@ -54,9 +61,21 @@ func (release *assetRelease) url(name string) string {
 	return "/assets/" + release.revisions[name] + "/" + name
 }
 
-func contentRevision(data []byte) string {
-	digest := sha256.Sum256(data)
+type assetDigests map[string][]byte
+
+func (d assetDigests) sum(name string, data []byte) [sha256.Size]byte {
+	if sum := d[name]; len(sum) == sha256.Size {
+		return [sha256.Size]byte(sum)
+	}
+	return sha256.Sum256(data)
+}
+
+func digestRevision(digest [sha256.Size]byte) string {
 	return hex.EncodeToString(digest[:revisionBytes])
+}
+
+func contentRevision(data []byte) string {
+	return digestRevision(sha256.Sum256(data))
 }
 
 func validRevision(revision string) bool {
@@ -71,7 +90,7 @@ func validRevision(revision string) bool {
 	return true
 }
 
-func buildAssetRelease(files fs.FS, names []string) assetRelease {
+func buildAssetRelease(files fs.FS, names []string, digests assetDigests) assetRelease {
 	release := assetRelease{
 		files:     make(map[string][]byte, len(names)),
 		revisions: make(map[string]string, len(names)),
@@ -91,10 +110,10 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 		case ".js":
 			if bundle, ok := bytes.CutPrefix(data, []byte(web.StandaloneBundlePrefix)); ok {
 				release.files[name] = bundle
-				release.revisions[name] = contentRevision(bundle)
+				release.revisions[name] = digestRevision(digests.sum(name, bundle))
 				continue
 			}
-			digest := sha256.Sum256(data)
+			digest := digests.sum(name, data)
 			scripts.Write([]byte(name))
 			scripts.Write([]byte{0})
 			scripts.Write(digest[:])
@@ -104,7 +123,7 @@ func buildAssetRelease(files fs.FS, names []string) assetRelease {
 				imports = append(imports, `@import "`+name+`";`, string(data))
 			}
 		case ".woff2", ".webp", ".svg":
-			release.revisions[name] = contentRevision(data)
+			release.revisions[name] = digestRevision(digests.sum(name, data))
 			url := `url("` + release.url(name) + `")`
 			// esbuild can remove quotes around simple CSS URLs.
 			for _, ref := range []string{name, "/" + name} {

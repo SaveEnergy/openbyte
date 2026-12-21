@@ -32,6 +32,19 @@ func TestConcurrentAssetPreparation(t *testing.T) {
 	wg.Wait()
 }
 
+func TestEmbeddedAssetRevisionsMatchContent(t *testing.T) {
+	want := buildAssetRelease(web.Assets, embeddedAssetNames(), nil)
+	got := embeddedRelease()
+	for name, revision := range want.revisions {
+		if got.revisions[name] != revision {
+			t.Errorf("%s revision = %q, want %q", name, got.revisions[name], revision)
+		}
+	}
+	if _, ok := got.files["digests.json"]; ok {
+		t.Fatal("build metadata must not be a public asset")
+	}
+}
+
 func TestAssetReleaseTracksDependencies(t *testing.T) {
 	files := fstest.MapFS{
 		"index.html":       {Data: []byte(`<script src="main.js"></script><link rel="modulepreload" href="/dep.js"><link href="/site.css"><link href="/fonts/a.woff2"><link href="/branding.css">`)},
@@ -46,7 +59,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		"themes/mist.webp": {Data: []byte("art")},
 	}
 	names := slices.Sorted(maps.Keys(files))
-	before := buildAssetRelease(files, names)
+	before := buildAssetRelease(files, names, nil)
 	if string(before.files["results.js"]) != "showResult()" || before.revisions["results.js"] != contentRevision([]byte("showResult()")) {
 		t.Fatal("standalone revisions must cover exactly the delivered script")
 	}
@@ -67,7 +80,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		t.Run(change.file, func(t *testing.T) {
 			data := files[change.file].Data
 			files[change.file].Data = append(data, '!')
-			after := buildAssetRelease(files, names)
+			after := buildAssetRelease(files, names, nil)
 			files[change.file].Data = data
 			for _, name := range names {
 				if name == "index.html" {
