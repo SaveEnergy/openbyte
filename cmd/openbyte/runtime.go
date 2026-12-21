@@ -25,9 +25,10 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 		return nil, nil, err
 	}
 
-	// Prepare embedded assets while SQLite opens. Join even on a store error.
-	var assets sync.WaitGroup
-	assets.Go(func() {
+	// Open SQLite and prepare assets while the caller fills the download buffer.
+	// Join both before using the store or returning a startup error.
+	var startup sync.WaitGroup
+	startup.Go(func() {
 		api.PrepareAssets()
 		if cfg.WebRoot == "" && runtime.GOMAXPROCS(0) > 1 {
 			// The first lookup loads the system MIME database. Embedded routes
@@ -35,9 +36,14 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 			_ = mime.TypeByExtension(".html")
 		}
 	})
-	defer assets.Wait()
 
-	resultsStore, err := results.New(cfg.DataDir+"/results.db", cfg.MaxStoredResults)
+	var resultsStore *results.Store
+	var err error
+	startup.Go(func() {
+		resultsStore, err = results.New(cfg.DataDir+"/results.db", cfg.MaxStoredResults)
+	})
+	newRouter := api.PrepareRouter(cfg)
+	startup.Wait()
 	if err != nil {
 		slog.Error("Failed to open results store", "error", err)
 		return nil, nil, err
@@ -46,7 +52,7 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 		"path", cfg.DataDir+"/results.db",
 		"max_results", cfg.MaxStoredResults)
 
-	router := api.NewRouter(cfg, resultsStore)
+	router := newRouter(resultsStore)
 	return router.SetupRoutes(), resultsStore, nil
 }
 

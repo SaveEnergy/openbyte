@@ -26,6 +26,12 @@ type Router struct {
 }
 
 func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
+	return PrepareRouter(cfg)(resultsStore)
+}
+
+// PrepareRouter builds the transfer handler while the server opens SQLite.
+// Call the returned constructor once, after the store is ready.
+func PrepareRouter(cfg *config.Config) func(*results.Store) *Router {
 	if cfg == nil {
 		cfg = config.DefaultConfig()
 	}
@@ -35,6 +41,12 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 	resolver := NewClientIPResolver(cfg)
 	speedtest := NewSpeedTestHandler(cfg.MaxConcurrentTransfers, maxDur, cfg.MaxConcurrentPerIP, resolver)
 
+	return func(store *results.Store) *Router {
+		return newRouter(cfg, store, speedtest)
+	}
+}
+
+func newRouter(cfg *config.Config, resultsStore *results.Store, speedtest *SpeedTestHandler) *Router {
 	serverName := strings.TrimSpace(cfg.ServerName)
 	if serverName == "" {
 		serverName = config.DefaultServerName
@@ -61,7 +73,7 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 		speedtest:        speedtest,
 		resultsHandler:   newResultHandler(resultsStore),
 		limiter:          NewRateLimiter(cfg),
-		clientIPResolver: resolver,
+		clientIPResolver: speedtest.clientIPResolver,
 		webFS:            webFS,
 	}
 }

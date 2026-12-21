@@ -82,8 +82,8 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 	return handler
 }
 
-// Prepare the entire source before serving requests. Splitting the 4 MiB
-// buffer into 16 independent reads keeps cores busy during startup.
+// Keep the 4 MiB fill bounded to 16 workers. Short reads let the scheduler
+// run the other startup work between calls to the random source.
 func fillDownloadData(data []byte) {
 	if runtime.GOMAXPROCS(0) == 1 {
 		rand.Read(data)
@@ -92,7 +92,11 @@ func fillDownloadData(data []byte) {
 
 	var wg sync.WaitGroup
 	for part := range slices.Chunk(data, 256<<10) {
-		wg.Go(func() { rand.Read(part) })
+		wg.Go(func() {
+			for chunk := range slices.Chunk(part, 32<<10) {
+				rand.Read(chunk)
+			}
+		})
 	}
 	wg.Wait()
 }

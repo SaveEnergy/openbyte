@@ -135,6 +135,12 @@ when they have room. Fields that need more space share one allocation
 with the other new header values. `BenchmarkEmbeddedFullHeaders` measures
 a gzip home page GET after middleware adds three values to each field.
 
+The server prepares the full 4 MiB download source while opening SQLite
+and preparing web assets. On multiple CPUs, 16 workers each fill a
+separate 256 KiB region using 32 KiB reads from `crypto/rand`. With one
+CPU the server keeps a single read. Startup waits for all three tasks
+before serving requests or reporting a store error.
+
 When `GOMAXPROCS` exceeds one, the server starts loading the host's MIME
 database for embedded files while SQLite opens. This can reduce startup
 time on hosts with large MIME databases at the cost of some extra CPU.
