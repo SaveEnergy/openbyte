@@ -161,6 +161,41 @@ func BenchmarkEmbeddedConditional(b *testing.B) {
 	}
 }
 
+// Simulate middleware supplying a current ETag that differs from the client's.
+func BenchmarkEmbeddedConditionalBody(b *testing.B) {
+	h := NewRouter(nil, nil).SetupRoutes()
+	for _, tc := range []struct{ name, path, encoding string }{
+		{"home", "/", "gzip"},
+		{"script", embeddedRelease.url("openbyte.js"), "gzip"},
+		{"styles", embeddedRelease.url("site.css"), "gzip"},
+		{"identity", embeddedRelease.url("openbyte.js"), "identity"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req.Header.Set("Accept-Encoding", tc.encoding)
+			req.Header.Set("If-None-Match", `"old"`)
+			rec := httptest.NewRecorder()
+			rec.Header().Set("ETag", `"current"`)
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || rec.Body.Len() == 0 || (rec.Header().Get("Content-Encoding") == "gzip") != (tc.encoding == "gzip") {
+				b.Fatalf("status = %d, headers = %v", rec.Code, rec.Header())
+			}
+			var w benchJSONWriter
+			w.buf.Grow(rec.Body.Len())
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				w.Header().Set("ETag", `"current"`)
+				h.ServeHTTP(&w, req)
+			}
+			if !bytes.Equal(w.buf.Bytes(), rec.Body.Bytes()) {
+				b.Fatal("response changed")
+			}
+		})
+	}
+}
+
 // A repeat visit still fetches the HTML, live theme and metadata ping.
 // Run all three through the full middleware stack with warm server caches.
 func BenchmarkReturningVisit(b *testing.B) {

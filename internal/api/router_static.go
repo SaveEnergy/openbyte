@@ -340,13 +340,13 @@ func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, c
 	if asset.content.compressed != nil {
 		h.Add("Vary", "Accept-Encoding")
 		if !ranged && requestAcceptsGzip(r.Header) {
-			g := &conditionalGzip{ResponseWriter: w, load: asset.content.compressed, identity: data}
+			g := &conditionalGzip{ResponseWriter: w, load: asset.content.compressed, data: data}
 			http.ServeContent(g, r, name, time.Time{}, g)
 			return
 		}
 	}
-	if ranged && r.Method == http.MethodGet {
-		reply := &embeddedRangeResponse{ResponseWriter: w, data: data}
+	if r.Method == http.MethodGet {
+		reply := &embeddedIdentityResponse{ResponseWriter: w, data: data}
 		reply.reader.Reset(data)
 		http.ServeContent(reply, r, name, time.Time{}, &reply.reader)
 		return
@@ -354,29 +354,35 @@ func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, c
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
-// ServeContent handles validators and range parsing. For a single range it
-// seeks our reader and uses CopyN, which would copy through a temporary buffer.
-type embeddedRangeResponse struct {
+// ServeContent handles validators and range parsing before writing the
+// selected portion of the uncompressed file.
+type embeddedIdentityResponse struct {
 	http.ResponseWriter
 	data   []byte
 	reader bytes.Reader
 }
 
-func (w *embeddedRangeResponse) ReadFrom(r io.Reader) (int64, error) {
+func (w *embeddedIdentityResponse) ReadFrom(r io.Reader) (int64, error) {
+	return copyEmbedded(w.ResponseWriter, r, &w.reader, w.data, &w.reader)
+}
+
+// ServeContent wraps its source in a LimitedReader for CopyN. Only write
+// from the cached bytes if the source is ours and the entire span is valid.
+// Multipart responses arrive on a separate pipe with their own MIME framing.
+func copyEmbedded(w http.ResponseWriter, r, source io.Reader, data []byte, reader *bytes.Reader) (int64, error) {
 	limit, ok := r.(*io.LimitedReader)
-	if !ok || limit.R != &w.reader || limit.N <= 0 || limit.N > int64(w.reader.Len()) {
-		// Multipart responses arrive on a pipe with their own MIME framing.
-		return io.Copy(w.ResponseWriter, r)
+	if !ok || limit.R != source || reader == nil || limit.N <= 0 || limit.N > int64(reader.Len()) {
+		return io.Copy(w, r)
 	}
-	start := len(w.data) - w.reader.Len()
+	start := len(data) - reader.Len()
 	var written int64
 	for limit.N > 0 {
 		// Preserve CopyN's 32 KiB writes and stop on the first write error.
 		size := min(limit.N, 32<<10)
 		end := start + int(size)
 		limit.N -= size
-		_, _ = w.reader.Seek(size, io.SeekCurrent)
-		n, err := bytes.NewReader(w.data[start:end:end]).WriteTo(w.ResponseWriter)
+		_, _ = reader.Seek(size, io.SeekCurrent)
+		n, err := bytes.NewReader(data[start:end:end]).WriteTo(w)
 		written += n
 		if err != nil {
 			return written, err
@@ -413,19 +419,18 @@ func needsEmbeddedPreconditions(req, response http.Header) bool {
 type conditionalGzip struct {
 	http.ResponseWriter
 	load     func() (assetBody, error)
-	identity []byte
+	data     []byte // Identity until a successful gzip load.
 	selected *bytes.Reader
 }
 
 func (g *conditionalGzip) reader() *bytes.Reader {
 	if g.selected == nil {
-		data := g.identity
 		if body, err := g.load(); err == nil {
-			data = body.data
+			g.data = body.data
 			// Publish the encoding only when ServeContent writes a 200.
 			g.ResponseWriter = &staticGzipResponseWriter{g.ResponseWriter}
 		}
-		g.selected = bytes.NewReader(data)
+		g.selected = bytes.NewReader(g.data)
 	}
 	return g.selected
 }
@@ -436,6 +441,10 @@ func (g *conditionalGzip) Read(p []byte) (int, error) {
 
 func (g *conditionalGzip) Seek(offset int64, whence int) (int64, error) {
 	return g.reader().Seek(offset, whence)
+}
+
+func (g *conditionalGzip) ReadFrom(r io.Reader) (int64, error) {
+	return copyEmbedded(g.ResponseWriter, r, g, g.data, g.selected)
 }
 
 type staticGzipResponseWriter struct {

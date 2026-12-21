@@ -250,12 +250,50 @@ func TestEmbeddedConditionalGzip(t *testing.T) {
 	}
 }
 
-type rangeWriter struct {
+type assetWriter struct {
 	http.ResponseWriter
 	write func([]byte) (int, error)
 }
 
-func (w rangeWriter) Write(p []byte) (int, error) { return w.write(p) }
+func (w assetWriter) Write(p []byte) (int, error) { return w.write(p) }
+
+func TestEmbeddedConditionalWrites(t *testing.T) {
+	const name = "openbyte.js"
+	asset := newStaticAllowlistHandler(nil).embedded[name]
+	compressed, err := asset.content.compressed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"gzip", "identity", "fallback"} {
+		t.Run(mode, func(t *testing.T) {
+			a := asset
+			req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
+			req.Header.Set("If-None-Match", `"old"`)
+			want := a.content.identity.data
+			if mode != "identity" {
+				req.Header.Set("Accept-Encoding", "gzip")
+			}
+			if mode == "gzip" {
+				want = compressed.data
+			} else if mode == "fallback" {
+				a.content.compressed = func() (assetBody, error) { return assetBody{}, io.ErrUnexpectedEOF }
+			}
+			rec := httptest.NewRecorder()
+			rec.Header().Set("ETag", `"live"`)
+			w := assetWriter{rec, func(p []byte) (int, error) {
+				if len(p) == 0 || len(p) > len(want) || &p[0] != &want[0] {
+					t.Fatal("expected a direct write from the selected representation")
+				}
+				want = want[len(p):]
+				return len(p), nil
+			}}
+			a.serve(w, req, name, immutableCache)
+			if rec.Code != http.StatusOK || len(want) != 0 || (rec.Header().Get("Content-Encoding") == "gzip") != (mode == "gzip") {
+				t.Fatalf("status=%d, remaining=%d, headers=%v", rec.Code, len(want), rec.Header())
+			}
+		})
+	}
+}
 
 func TestEmbeddedRangeWrites(t *testing.T) {
 	h := newStaticAllowlistHandler(nil)
@@ -267,7 +305,7 @@ func TestEmbeddedRangeWrites(t *testing.T) {
 	for _, stop := range []bool{false, true} {
 		rec := httptest.NewRecorder()
 		pos := 17
-		w := rangeWriter{rec, func(p []byte) (int, error) {
+		w := assetWriter{rec, func(p []byte) (int, error) {
 			if len(p) == 0 || len(p) > 32<<10 || pos+len(p) > 70001 || &p[0] != &data[pos] {
 				t.Fatalf("expected direct range write at %d, length %d", pos, len(p))
 			}

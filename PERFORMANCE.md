@@ -124,7 +124,11 @@ no ETag. Ranges, conditions that might change the status, and development
 files still use `http.ServeContent`. For embedded assets it checks the
 conditions before the first read or seek, so a 304 or 412 skips compression
 even on a cold cache. A successful HEAD still selects the same encoding and
-length as GET. `BenchmarkEmbeddedConditional` measures warm requests and
+length as GET. When `ServeContent` sends a full embedded file after checking
+the conditions, it writes the selected bytes in chunks of at most 32 KiB
+without a temporary copy buffer. `BenchmarkEmbeddedConditionalBody` measures this path
+with a middleware-supplied ETag that differs from the client's tag.
+`BenchmarkEmbeddedConditional` covers warm requests and
 `BenchmarkEmbeddedColdConditional` resets the asset cache on every request.
 
 Full GETs of the embedded home page advertise both stylesheets,
