@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/config"
@@ -165,6 +166,82 @@ func TestRateLimiterGlobalExhaustionDoesNotTrackIP(t *testing.T) {
 	}
 	if _, exists := limiter.ipLimits["10.0.0.2"]; exists {
 		t.Fatal("global rejection should not create an IP bucket")
+	}
+}
+
+func TestRateLimiterRepeatedIPDenial(t *testing.T) {
+	for _, rate := range []int{7, 120} {
+		synctest.Test(t, func(t *testing.T) {
+			rl := NewRateLimiter(&config.Config{RateLimitPerIP: rate, GlobalRateLimit: 600})
+			const ip = "192.0.2.1"
+			// Start the client's refill clock half a second after the global one.
+			time.Sleep(500 * time.Millisecond)
+			for range rate {
+				if !rl.Allow(ip) {
+					t.Fatalf("rate %d: rejected before quota exhausted", rate)
+				}
+			}
+			if rl.Allow(ip) || rl.Allow(ip) || !rl.Allow("192.0.2.2") {
+				t.Fatal("denial must apply only to the exhausted client")
+			}
+			time.Sleep(500 * time.Millisecond)
+			if rl.Allow(ip) || !rl.globalLastRefill.Equal(time.Now()) {
+				t.Fatal("repeated denial skipped the global refill")
+			}
+			wait := max(time.Second, (time.Minute+time.Duration(rate)-1)/time.Duration(rate))
+			time.Sleep(wait - 500*time.Millisecond - time.Nanosecond)
+			if rl.Allow(ip) {
+				t.Fatalf("rate %d: admitted before refill", rate)
+			}
+			time.Sleep(time.Nanosecond)
+			if !rl.Allow(ip) {
+				t.Fatalf("rate %d: rejected at refill", rate)
+			}
+		})
+	}
+}
+
+func TestRateLimiterIPDenialExpiresAtCleanup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 1, GlobalRateLimit: 10})
+		rl.cleanupInterval = 500 * time.Millisecond
+		rl.ipLimitTTL = rl.cleanupInterval
+		const ip = "192.0.2.1"
+		if !rl.Allow(ip) || rl.Allow(ip) {
+			t.Fatal("expected to exhaust the client quota")
+		}
+		time.Sleep(rl.cleanupInterval)
+		if !rl.Allow(ip) || rl.globalTokens != 8 {
+			t.Fatal("due cleanup must replace the expired bucket before checking quota")
+		}
+	})
+}
+
+func BenchmarkRateLimiterPerIP(b *testing.B) {
+	for _, tc := range []struct {
+		name string
+		rate int
+		want bool
+	}{
+		{"Allowed", 1_000_000_000, true},
+		{"Denied", 1, false},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			rl := NewRateLimiter(&config.Config{RateLimitPerIP: tc.rate, GlobalRateLimit: 1_000_000_000})
+			const ip = "192.0.2.1"
+			rl.Allow(ip)
+			rl.ipLimits[ip].lastRefill = time.Now().Add(time.Hour)
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() {
+					if rl.Allow(ip) != tc.want {
+						b.Error("unexpected rate limit decision")
+						return
+					}
+				}
+			})
+		})
 	}
 }
 

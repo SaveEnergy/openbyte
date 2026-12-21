@@ -180,6 +180,11 @@ that the same resolver picked for the limit check.
 proxy after the global bucket empties. Until the earliest possible refill,
 the middleware can send a 429 without resolving the address or locking the
 limiter. API access logs still resolve the client address when enabled.
+`BenchmarkRateLimiterPerIP` compares admissions with repeated denials for
+one client. After the first per-IP denial, a limiter can remember up to 64
+denials by exact address. Each expires by the next possible client refill,
+global refill or cleanup, whichever comes first. Collisions fall back to
+the locked check, which still handles every admission.
 
 `BenchmarkClientIPResolver` covers direct IPv6, single forwarded addresses,
 proxy chains and expanded IPv6. After parsing with `netip`, the resolver
