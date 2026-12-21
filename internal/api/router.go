@@ -84,9 +84,7 @@ func (r *Router) SetupRoutes() http.Handler {
 	mux.HandleFunc("GET "+brandingCSSPath, r.serveBrandingCSS)
 	mux.HandleFunc("GET "+brandingLogoPath, r.serveBrandLogo)
 	mux.HandleFunc("GET "+impressumPath, r.serveImpressumRedirect)
-	privacyHandler := func(w http.ResponseWriter, req *http.Request) {
-		r.servePrivacy(w, req, staticHandler)
-	}
+	privacyHandler := r.privacyHandler(staticHandler)
 	mux.HandleFunc("GET "+privacyPath, privacyHandler)
 	mux.HandleFunc("GET "+privacyPath+"/", privacyHandler)
 	mux.HandleFunc("GET "+privacyPath+".html", privacyHandler)
@@ -151,7 +149,7 @@ func (r *Router) SetupRoutes() http.Handler {
 		// The static allowlist intentionally cleans paths before resolving assets.
 		// Apply the privacy policy first so aliases cannot bypass an operator URL.
 		if (req.Method == http.MethodGet || req.Method == http.MethodHead) && isPrivacyPath(req.URL.Path) {
-			r.servePrivacy(w, req, staticHandler)
+			privacyHandler(w, req)
 			return
 		}
 		staticHandler.ServeHTTP(w, req)

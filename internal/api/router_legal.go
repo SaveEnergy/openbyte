@@ -25,17 +25,29 @@ func (r *Router) serveImpressumRedirect(w http.ResponseWriter, req *http.Request
 // PRIVACY_URL lets each deployment provide the controller-specific Article 13
 // notice that generic self-hosted software cannot author. Without it, /privacy
 // serves openByte's bundled technical data-handling summary.
-func (r *Router) servePrivacy(w http.ResponseWriter, req *http.Request, fallback http.Handler) {
-	w.Header().Set(headerCacheControl, valueNoStore)
-	if !isPrivacyPath(req.URL.Path) {
-		http.NotFound(w, req)
-		return
+func (r *Router) privacyHandler(static *staticAssetHandler) http.HandlerFunc {
+	const name = "privacy.html"
+	page, embedded := static.embedded[name]
+	return func(w http.ResponseWriter, req *http.Request) {
+		p := req.URL.Path
+		direct := p == privacyPath || p == privacyPath+"/" || p == "/"+name || p == "/"+name+"/"
+		switch {
+		case !direct && !isPrivacyPath(p):
+			// The /privacy/ pattern also matches unrelated nested paths.
+			w.Header().Set(headerCacheControl, valueNoStore)
+			http.NotFound(w, req)
+		case r.privacyURL != "":
+			w.Header().Set(headerCacheControl, valueNoStore)
+			http.Redirect(w, req, r.privacyURL, http.StatusFound)
+		case !direct:
+			// Aliases still need the static handler's asset-root checks.
+			static.ServeHTTP(w, req)
+		case embedded:
+			page.serve(w, req, name, valueNoStore)
+		default:
+			static.serveAsset(w, req, name)
+		}
 	}
-	if r.privacyURL != "" {
-		http.Redirect(w, req, r.privacyURL, http.StatusFound)
-		return
-	}
-	fallback.ServeHTTP(w, req)
 }
 
 func isPrivacyPath(requestPath string) bool {

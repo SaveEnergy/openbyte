@@ -202,6 +202,10 @@ func BenchmarkReturningVisit(b *testing.B) {
 	benchmarkPageRequests(b, []string{"/", brandingCSSPath, "/api/v1/ping?meta=1"}, valueNoStore)
 }
 
+func BenchmarkPrivacyPage(b *testing.B) {
+	benchmarkPageRequests(b, []string{privacyPath}, valueNoStore)
+}
+
 // Measure the shared HTML route, including the limiter and fetch preload.
 // The browser retrieves the result data in a separate API request.
 func BenchmarkSharedResultPage(b *testing.B) {

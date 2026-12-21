@@ -3,6 +3,8 @@ package api_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -79,7 +81,7 @@ func TestBrandingCSSTogglesImpressumFooterLink(t *testing.T) {
 
 func TestPrivacyPageServedAtStaticPaths(t *testing.T) {
 	handler := api.NewRouter(config.DefaultConfig(), nil).SetupRoutes()
-	for _, requestPath := range []string{"/privacy", "/privacy/", "/privacy.html"} {
+	for _, requestPath := range []string{"/privacy", "/privacy/", "/privacy.html", "/privacy.html/", "/alias/%2e%2e/privacy"} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, exampleBaseURL+requestPath, nil))
 		if rec.Code != http.StatusOK {
@@ -90,6 +92,34 @@ func TestPrivacyPageServedAtStaticPaths(t *testing.T) {
 		}
 		if got := rec.Header().Get(cacheControlKey); got != noStoreHeader {
 			t.Fatalf("%s cache-control = %q, want no-store", requestPath, got)
+		}
+	}
+}
+
+func TestPrivacyPageUsesCurrentWebRoot(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.WebRoot = t.TempDir()
+	handler := api.NewRouter(cfg, nil).SetupRoutes()
+	for _, path := range []string{"/privacy", "/privacy/", "/privacy.html", "/privacy.html/"} {
+		body := "<p>" + path + "</p>"
+		if err := os.WriteFile(filepath.Join(cfg.WebRoot, "privacy.html"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || rec.Body.String() != body || rec.Header().Get(cacheControlKey) != noStoreHeader {
+			t.Fatalf("%s: status=%d body=%q headers=%v", path, rec.Code, rec.Body.String(), rec.Header())
+		}
+	}
+}
+
+func TestPrivacyPageRejectsInvalidPaths(t *testing.T) {
+	handler := api.NewRouter(config.DefaultConfig(), nil).SetupRoutes()
+	for _, path := range []string{"/privacy/not-a-page", "/%2e%2e/privacy", "/%2f/privacy.html"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound || rec.Header().Get(cacheControlKey) != noStoreHeader {
+			t.Fatalf("%s: status=%d headers=%v", path, rec.Code, rec.Header())
 		}
 	}
 }

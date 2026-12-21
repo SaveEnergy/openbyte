@@ -123,7 +123,9 @@ exceeds 1 KiB. Each representation keeps its own `Content-Length`.
 Full responses write the selected bytes directly and allocate header
 values together in request-local storage, including the preload links
 on home and shared result pages. The router resolves the embedded home
-page once for both `/` and `/index.html`. Embedded files have no modification
+and privacy pages once at startup. A configured `PRIVACY_URL` still takes
+precedence over the bundled page. `BenchmarkPrivacyPage` measures a warm
+GET to `/privacy` through the full router. Embedded files have no modification
 time, so date validators alone still allow a direct write. The same applies
 to `If-Match: *` and to specific `If-None-Match` tags when the response has
 no ETag. Ranges, conditions that might change the status, and development
