@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -222,23 +223,41 @@ func contrastRatio(a, b rgbColor) float64 {
 	return (lighter + 0.05) / (darker + 0.05)
 }
 
-func relativeLuminance(color rgbColor) float64 {
-	channel := func(value uint8) float64 {
-		normalized := float64(value) / 255
+// sRGB channels are eight bits. Evaluate the same transfer function once
+// for each possible input, keeping the full float64 values for contrast.
+var linearRGB = func() [256]float64 {
+	var linear [256]float64
+	for i := range linear {
+		normalized := float64(i) / 255
 		if normalized <= 0.04045 {
-			return normalized / 12.92
+			linear[i] = normalized / 12.92
+		} else {
+			linear[i] = math.Pow((normalized+0.055)/1.055, 2.4)
 		}
-		return math.Pow((normalized+0.055)/1.055, 2.4)
 	}
-	return 0.2126*channel(color.r) + 0.7152*channel(color.g) + 0.0722*channel(color.b)
+	return linear
+}()
+
+func relativeLuminance(color rgbColor) float64 {
+	return 0.2126*linearRGB[color.r] + 0.7152*linearRGB[color.g] + 0.0722*linearRGB[color.b]
 }
 
 func (color rgbColor) hex() string {
-	return fmt.Sprintf("#%02x%02x%02x", color.r, color.g, color.b)
+	var text [7]byte
+	text[0] = '#'
+	hex.Encode(text[1:], []byte{color.r, color.g, color.b})
+	return string(text[:])
 }
 
 func (color rgbColor) rgba(alpha float64) string {
-	return fmt.Sprintf("rgba(%d, %d, %d, %.2f)", color.r, color.g, color.b, alpha)
+	var buf [32]byte
+	text := append(buf[:0], "rgba("...)
+	for _, c := range [...]uint8{color.r, color.g, color.b} {
+		text = strconv.AppendUint(text, uint64(c), 10)
+		text = append(text, ',', ' ')
+	}
+	text = strconv.AppendFloat(text, alpha, 'f', 2, 64)
+	return string(append(text, ')'))
 }
 
 func (c *Config) loadBrandLogo() error {

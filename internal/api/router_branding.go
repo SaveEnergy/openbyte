@@ -1,10 +1,9 @@
 package api
 
 import (
-	"fmt"
+	"bytes"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/saveenergy/openbyte/internal/config"
 )
@@ -15,15 +14,20 @@ const (
 	brandingLogoPath       = "/branding/logo"
 )
 
-// renderBrandingCSS produces the deployment-configured presentation overrides
-// served at /branding.css: brand colors, the header logo swap, and the footer
-// legal-notice link that only configured deployments show.
-func renderBrandingCSS(palette config.BrandPalette, colorsConfigured, logoConfigured, impressumConfigured bool) []byte {
-	if !colorsConfigured && !logoConfigured && !impressumConfigured {
-		return nil
+// Keep each preview or publication independent. Write the dynamic rules
+// and the selected scene styles into a single buffer in cascade order.
+func renderBrandingCSS(palette config.BrandPalette, colorsConfigured, logoConfigured, impressumConfigured bool, styles ...[]byte) []byte {
+	var css bytes.Buffer
+	size := 0
+	if colorsConfigured {
+		size = 1280 // Approximate space for the dark and two light rule sets.
+	} else if logoConfigured || impressumConfigured {
+		size = 128
 	}
-
-	var css strings.Builder
+	for _, data := range styles {
+		size += len(data)
+	}
+	css.Grow(size)
 	if logoConfigured {
 		css.WriteString(".brand-wordmark { display: none; }\n")
 		css.WriteString(".brand-logo { display: block; }\n")
@@ -43,11 +47,14 @@ func renderBrandingCSS(palette config.BrandPalette, colorsConfigured, logoConfig
 		writeBrandTheme(&css, palette.Light, palette.HasPrimary, palette.HasSecondary, "  ")
 		css.WriteString("}\n")
 	}
-	return []byte(css.String())
+	for _, data := range styles {
+		css.Write(data)
+	}
+	return css.Bytes()
 }
 
 func writeBrandTheme(
-	css *strings.Builder,
+	css *bytes.Buffer,
 	theme config.BrandTheme,
 	hasPrimary bool,
 	hasSecondary bool,
@@ -69,8 +76,13 @@ func writeBrandTheme(
 	}
 }
 
-func writeCSSVariable(css *strings.Builder, indent, name, value string) {
-	fmt.Fprintf(css, "%s--%s: %s;\n", indent, name, value)
+func writeCSSVariable(css *bytes.Buffer, indent, name, value string) {
+	css.WriteString(indent)
+	css.WriteString("--")
+	css.WriteString(name)
+	css.WriteString(": ")
+	css.WriteString(value)
+	css.WriteString(";\n")
 }
 
 func (r *Router) serveBrandingCSS(w http.ResponseWriter, req *http.Request) {

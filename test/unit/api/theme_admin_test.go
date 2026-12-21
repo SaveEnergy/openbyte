@@ -98,6 +98,23 @@ func TestThemeEditorRequiresSecureTransport(t *testing.T) {
 	}
 }
 
+func TestThemeGuardHeadersAreIndependent(t *testing.T) {
+	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
+	first := themeRequest(h, "GET", adminPath, "", "").Header()
+	second := themeRequest(h, "GET", adminPath, testToken, "").Header()
+	for _, key := range []string{"Cache-Control", "X-Robots-Tag", "Content-Security-Policy"} {
+		want := second.Get(key)
+		if want == "" || first.Get(key) != want {
+			t.Fatalf("missing or inconsistent %s", key)
+		}
+		second[key][0] = "changed"
+		first.Add(key, "extra")
+		if first.Get(key) != want {
+			t.Fatalf("shared %s header", key)
+		}
+	}
+}
+
 func TestThemeEditorRejectsInvalidChanges(t *testing.T) {
 	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
 	original := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
@@ -295,6 +312,17 @@ func TestWebRootKeepsThemeArtworkUnversioned(t *testing.T) {
 	local := strings.Contains(css, `url("/themes/nebelwald.webp")`) || strings.Contains(css, "url(/themes/nebelwald.webp)")
 	if !local || strings.Contains(css, "/assets/") {
 		t.Fatal("WEB_ROOT must resolve local artwork without immutable URLs")
+	}
+	// The same server process may also render a versioned copy of this scene.
+	cfg.WebRoot = ""
+	embedded := api.NewRouter(cfg, newTestResultsStore(t)).SetupRoutes()
+	publishNebelwald(t, embedded)
+	if !strings.Contains(themeRequest(embedded, "GET", "/branding.css", "", "").Body.String(), "/assets/") {
+		t.Fatal("embedded router reused unversioned artwork")
+	}
+	publishNebelwald(t, h)
+	if themeRequest(h, "GET", "/branding.css", "", "").Body.String() != css {
+		t.Fatal("embedded artwork leaked into WEB_ROOT")
 	}
 }
 

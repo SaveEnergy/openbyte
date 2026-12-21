@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/saveenergy/openbyte/internal/config"
 	"github.com/saveenergy/openbyte/internal/results"
 )
 
@@ -133,6 +134,27 @@ func BenchmarkGetResult(b *testing.B) {
 			}
 			if !bytes.Equal(w.buf.Bytes(), rec.Body.Bytes()) {
 				b.Fatal("result response changed during benchmark")
+			}
+		})
+	}
+}
+
+// Rendering is shared by previews and publications. Alternate validated
+// colors so the output must change even when the artwork stays the same.
+func BenchmarkThemeRender(b *testing.B) {
+	s := newSiteThemes(config.DefaultConfig(), nil)
+	for _, preset := range s.presets {
+		b.Run(preset.Name, func(b *testing.B) {
+			colors := [2]string{"#abcdef", "#ffcc00"}
+			i := 0
+			b.ReportAllocs()
+			for b.Loop() {
+				preset.PrimaryDark = colors[i]
+				snap, err := s.render(preset, s.defaults.logos)
+				if err != nil || snap.theme.PrimaryDark != colors[i] || len(snap.css.identity.data) == 0 {
+					b.Fatalf("invalid theme render: %v", err)
+				}
+				i ^= 1
 			}
 		})
 	}

@@ -43,8 +43,9 @@ func TestBrandingColorsLoadNormalizeAndDerive(t *testing.T) {
 	if palette.Dark.OnBrand != "#000000" || palette.Light.OnBrand != "#ffffff" {
 		t.Fatalf("on-brand colors = %q/%q, want black/white", palette.Dark.OnBrand, palette.Light.OnBrand)
 	}
-	if palette.Dark.AccentSecondary == palette.Dark.Primary || palette.Dark.AccentGlow == "" {
-		t.Fatalf("derived dark accent values missing: %#v", palette.Dark)
+	if palette.Dark.AccentSecondary == palette.Dark.Primary || palette.Dark.AccentGlow != "rgba(0, 212, 170, 0.30)" ||
+		palette.Light.AmbientPrimary != "rgba(0, 121, 107, 0.08)" || palette.Dark.AmbientSecondary != "rgba(102, 126, 234, 0.05)" {
+		t.Fatalf("unexpected derived colors: %#v", palette)
 	}
 }
 

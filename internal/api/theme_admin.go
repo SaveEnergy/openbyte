@@ -28,9 +28,17 @@ func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
 	origin := http.NewCrossOriginProtection()
 	guard := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
-			w.Header().Set(headerCacheControl, valueNoStore)
-			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+			// Use separate, capacity-limited slices in one response-local array.
+			fields := [...][1]string{
+				{valueNoStore},
+				{"noindex, nofollow"},
+				{"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; " +
+					"connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"},
+			}
+			h := w.Header()
+			h[headerCacheControl] = fields[0][:]
+			h["X-Robots-Tag"] = fields[1][:]
+			h["Content-Security-Policy"] = fields[2][:]
 			if !r.secureAdminRequest(req) {
 				httpbody.Abort(w, req)
 				http.NotFound(w, req)

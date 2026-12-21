@@ -99,6 +99,13 @@ double-quoted URLs such as `url("fonts/dm-sans-latin.woff2")` and
 these references to the preloads even when esbuild removes the quotes.
 `WEB_ROOT` uses the original paths directly.
 
+Theme previews and publications reuse the four fixed scene stylesheets.
+The first use of each stylesheet resolves artwork URLs once for that
+serving mode. Embedded and `WEB_ROOT` routers keep separate copies.
+Each edit still validates its colors and assembles its own CSS, including
+the current logo and legal link settings. `BenchmarkThemeRender` alternates
+two colors per theme and measures this work before compression or storage.
+
 The server retains one immutable copy of the public assets (about 1 MiB
 in the current build). Each embedded text file gets a lazy gzip cache.
 The active theme stylesheet uses the same cache mechanism when it

@@ -91,6 +91,35 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 	return s
 }
 
+type themeStyle func(embedded bool) ([]byte, error)
+
+// Share only the fixed source files. A process can host routers with
+// different URL policies, so load each representation independently.
+var (
+	scenicCSS          = themeStylesheet("scenic")
+	nebelwaldCSS       = themeStylesheet("nebelwald")
+	customNebelwaldCSS = themeStylesheet("nebelwald-custom")
+	feldbergCSS        = themeStylesheet("feldberg")
+)
+
+func themeStylesheet(name string) themeStyle {
+	read := func() ([]byte, error) { return web.ThemeFiles.ReadFile("themes/" + name + ".css") }
+	local := sync.OnceValues(read)
+	release := sync.OnceValues(func() ([]byte, error) {
+		data, err := read()
+		if err != nil {
+			return nil, err
+		}
+		return []byte(embeddedRelease.cssURLs.Replace(string(data))), nil
+	})
+	return func(embedded bool) ([]byte, error) {
+		if embedded {
+			return release()
+		}
+		return local()
+	}
+}
+
 func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot, error) {
 	cfg := config.Config{
 		BrandPrimaryColorDark: t.PrimaryDark, BrandPrimaryColorLight: t.PrimaryLight,
@@ -112,32 +141,34 @@ func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot,
 		// brand and accessible light-mode tokens for preferences.
 		palette = config.BrandPalette{}
 	}
-	css := renderBrandingCSS(palette, palette.HasPrimary || palette.HasSecondary, logos.visible(), s.impressum)
+
+	var styles []themeStyle
 	switch t.Name {
 	case "classic":
-	case "nebelwald", "feldberg":
-		paths := []string{"themes/scenic.css", "themes/" + t.Name + ".css"}
-		if t.Name == "nebelwald" && t != s.presets[nebelwaldPreset] {
-			paths = append(paths, "themes/nebelwald-custom.css")
+	case "nebelwald":
+		if t == s.presets[nebelwaldPreset] {
+			styles = []themeStyle{scenicCSS, nebelwaldCSS}
+		} else {
+			styles = []themeStyle{scenicCSS, nebelwaldCSS, customNebelwaldCSS}
 		}
-		for _, path := range paths {
-			style, err := web.ThemeFiles.ReadFile(path)
-			if err != nil {
-				return nil, err
-			}
-			css = append(css, style...)
-		}
+	case "feldberg":
+		styles = []themeStyle{scenicCSS, feldbergCSS}
 	default:
 		return nil, errors.New("unknown theme")
 	}
-	if !s.embedded || t.Name == "classic" {
-		return newThemeSnapshot(t, logos, css), nil
+	layers := make([][]byte, 0, len(styles))
+	for _, style := range styles {
+		data, err := style(s.embedded)
+		if err != nil {
+			return nil, err
+		}
+		layers = append(layers, data)
 	}
-	// Resolve artwork once at publication, using the same URLs for CSS and
-	// the preload header. Operator-supplied logos keep their uncached route.
-	css = []byte(embeddedRelease.cssURLs.Replace(string(css)))
+	css := renderBrandingCSS(palette, palette.HasPrimary || palette.HasSecondary, logos.visible(), s.impressum, layers...)
 	snapshot := newThemeSnapshot(t, logos, css)
-	snapshot.preload = "<" + embeddedRelease.url("themes/"+t.Name+".webp") + ">; rel=preload; as=image"
+	if s.embedded && t.Name != "classic" {
+		snapshot.preload = "<" + embeddedRelease.url("themes/"+t.Name+".webp") + ">; rel=preload; as=image"
+	}
 	return snapshot, nil
 }
 
