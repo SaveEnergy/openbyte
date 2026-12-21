@@ -526,7 +526,11 @@ func TestWebRootConditionalGzip(t *testing.T) {
 		status  int
 	}{
 		{"same second", mod, http.Header{"If-Modified-Since": {date}}, 304},
+		{"older format", mod, http.Header{"If-Modified-Since": {mod.UTC().Format(time.ANSIC)}}, 304},
 		{"changed", mod, http.Header{"If-Unmodified-Since": {older}}, 412},
+		{"both dates fail", mod, http.Header{"If-Unmodified-Since": {older}, "If-Modified-Since": {date}}, 412},
+		{"tag fails first", mod, http.Header{"If-Match": {`"old"`}, "If-Modified-Since": {date}}, 412},
+		{"date fails first", mod, http.Header{"If-Unmodified-Since": {older}, "If-None-Match": {"*"}}, 412},
 		{"exists", mod, http.Header{"If-None-Match": {"*"}}, 304},
 		{"missing tag", mod, http.Header{"If-Match": {`"old"`}}, 412},
 		{"stale", mod, http.Header{"If-Modified-Since": {older}}, 200},
@@ -556,6 +560,43 @@ func TestWebRootConditionalGzip(t *testing.T) {
 				t.Fatal("expected the current gzip representation")
 			}
 		})
+	}
+}
+
+func TestWebRootValidatorHeaders(t *testing.T) {
+	const name = "openbyte.js"
+	mod := time.Unix(1_700_000_000, 900_000_000)
+	data := []byte("const test = 1;")
+	h := newStaticAllowlistHandler(http.FS(fstest.MapFS{name: &fstest.MapFile{Data: data, ModTime: mod}}))
+	gzipBody := serveStaticRequest(h, "GET", "/"+name, "gzip", "").Body.Bytes()
+	for _, tc := range []struct {
+		header, value, etag string
+	}{
+		{"If-Modified-Since", mod.UTC().Format(http.TimeFormat), ""},
+		{"If-Modified-Since", mod.Add(time.Hour).UTC().Format(http.TimeFormat), `"current"`},
+		{"If-Unmodified-Since", mod.Add(-time.Hour).UTC().Format(http.TimeFormat), `"current"`},
+		{"If-None-Match", `"old", W/"current"`, `"current"`},
+		{"If-None-Match", `"current"`, `W/"current"`},
+		{"If-None-Match", `"old", *`, `"current"`},
+		{"If-None-Match", `"old"`, `W/"current"`},
+	} {
+		req := httptest.NewRequest("GET", "/"+name, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		req.Header.Set(tc.header, tc.value)
+		want, got := httptest.NewRecorder(), httptest.NewRecorder()
+		for _, rec := range []*httptest.ResponseRecorder{want, got} {
+			if tc.etag != "" {
+				rec.Header().Set("ETag", tc.etag)
+			}
+			rec.Header().Set("Content-Length", "42")
+			rec.Header().Set("Last-Modified", "previous")
+		}
+		want.Header().Add("Vary", "Accept-Encoding")
+		http.ServeContent(&staticGzipResponseWriter{want}, req, name, mod, bytes.NewReader(gzipBody))
+		h.ServeHTTP(got, req)
+		if got.Code != want.Code || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) || !reflect.DeepEqual(got.Header(), want.Header()) {
+			t.Fatalf("%v returned %d %v, want %d %v", tc, got.Code, got.Header(), want.Code, want.Header())
+		}
 	}
 }
 

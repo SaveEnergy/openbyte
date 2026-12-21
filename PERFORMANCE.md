@@ -274,14 +274,16 @@ to the cache. `WEB_ROOT` files use a separate pool with 32 KiB input buffers
 so slow reads cannot occupy the embedded slots. `BenchmarkWebRootColdGzip`
 measures recompression of a changed script from an open file.
 `BenchmarkWebRootResponse` includes opening the file and checking its metadata.
-It measures cold 304 and 412 responses and a cached gzip GET. When a date or
-tag condition guarantees a bodyless response, the handler skips compression
-and lets `http.ServeContent` select the status. Each `WEB_ROOT` gzip version
-keeps its compressed length and formatted modification time with its bytes.
-Unconditional GET and HEAD requests with a known file type use these headers
-directly. The server still opens and checks the file on every request.
-Conditional requests, ranges and middleware overrides of the content type
-or encoding retain `http.ServeContent` handling.
+It measures cold 304 and 412 responses and a cached gzip GET. The server
+still opens and checks the file on every request. Each `WEB_ROOT` gzip
+version keeps its compressed length and formatted modification time with
+its bytes. For gzip GET and HEAD requests without a range, the handler
+checks date conditions before compression. An exact match for the current
+HTTP date avoids parsing it. Older date formats use `http.ParseTime`.
+When the dates permit a full response and any ETag conditions clearly
+pass, the handler can use the cached headers directly. Possible tag
+matches, conflicting validators, ranges and content type or encoding
+overrides on full responses retain `http.ServeContent` handling.
 
 `BenchmarkHomeGzipBurst` serves the HTML followed by four concurrent asset
 requests. To include writer construction, run a single iteration in a fresh

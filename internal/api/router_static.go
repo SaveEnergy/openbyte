@@ -259,15 +259,25 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
 	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) {
-		conditional := firstHeader(r.Header, "If-Match") != "" || firstHeader(r.Header, "If-None-Match") != "" ||
-			firstHeader(r.Header, "If-Modified-Since") != "" || firstHeader(r.Header, "If-Unmodified-Since") != ""
-		if conditional && webRootSkipsBody(r.Header, w.Header(), modTime) {
+		match := firstHeader(r.Header, "If-Match")
+		none := firstHeader(r.Header, "If-None-Match")
+		tagged := match != "" || none != ""
+		status, lastModified := webRootDateStatus(r.Header, modTime, match, none)
+		if tagged && (status != http.StatusOK || none == "*" ||
+			match != "" && !strings.Contains(match, "*") && firstHeader(w.Header(), "Etag") == "") {
+			// A tag can change which precondition fails. Let ServeContent
+			// decide between 304 and 412 without preparing gzip data.
 			http.ServeContent(w, r, name, modTime, f)
+			return
+		}
+		if status != http.StatusOK {
+			writeWebRootDateStatus(w, status, lastModified)
 			return
 		}
 		version, err := h.gzipAsset(f, name, stat.Size(), modTime)
 		if err == nil {
-			version.serve(w, r, name, modTime, conditional)
+			checkTags := tagged && webRootNeedsTagCheck(match, none, w.Header())
+			version.serve(w, r, name, modTime, checkTags)
 			return
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -278,12 +288,12 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 	http.ServeContent(w, r, name, modTime, f)
 }
 
-func (v gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, conditional bool) {
-	// ServeContent owns preconditions, sniffing and middleware overrides,
+func (v gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, checkTags bool) {
+	// ServeContent handles unresolved tags, sniffing and middleware overrides,
 	// including an explicitly suppressed Content-Type.
 	h := w.Header()
 	var contentType string
-	if _, preset := h[headerContentType]; !conditional && !preset && firstHeader(h, "Content-Encoding") == "" {
+	if _, preset := h[headerContentType]; !checkTags && !preset && firstHeader(h, "Content-Encoding") == "" {
 		contentType = mime.TypeByExtension(path.Ext(name))
 	}
 	if contentType == "" {
@@ -306,33 +316,66 @@ func (v gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name stri
 	}
 }
 
-// For GET and HEAD, skip gzip only when ServeContent is certain to return
-// 304 or 412. It still selects the status and writes the response headers.
-func webRootSkipsBody(req, response http.Header, modTime time.Time) bool {
-	none := firstHeader(req, "If-None-Match")
-	if none == "*" {
+// A matching If-None-Match must contain either a wildcard or the current
+// tag without its optional weak prefix. Leave all possible matches to Go.
+func webRootNeedsTagCheck(match, none string, response http.Header) bool {
+	if match != "" && match != "*" {
 		return true
 	}
-	match := firstHeader(req, "If-Match")
-	if match != "" && !strings.Contains(match, "*") && firstHeader(response, "Etag") == "" {
-		return true
-	}
-	// ServeContent ignores unknown timestamps and compares whole seconds.
-	// Each tag condition takes precedence over its corresponding date.
-	if modTime.IsZero() || modTime.Equal(time.Unix(0, 0)) {
+	if none == "" {
 		return false
 	}
-	if since := firstHeader(req, "If-Modified-Since"); none == "" && since != "" {
-		if t, err := http.ParseTime(since); err == nil && modTime.Unix() <= t.Unix() {
-			return true
+	tag := firstHeader(response, "Etag")
+	return strings.Contains(none, "*") || tag != "" && strings.Contains(none, strings.TrimPrefix(tag, "W/"))
+}
+
+func writeWebRootDateStatus(w http.ResponseWriter, status int, lastModified string) {
+	h := w.Header()
+	// As in ServeContent, only a 304 removes representation headers.
+	if status == http.StatusNotModified {
+		delete(h, headerContentType)
+		delete(h, "Content-Length")
+		delete(h, "Content-Encoding")
+	}
+	if status == http.StatusNotModified && firstHeader(h, "Etag") != "" {
+		delete(h, "Last-Modified")
+	} else {
+		h["Last-Modified"] = []string{lastModified}
+	}
+	w.WriteHeader(status)
+}
+
+// Each entity tag takes precedence over its corresponding date. As in
+// ServeContent, check If-Unmodified-Since first and compare whole seconds.
+func webRootDateStatus(req http.Header, modTime time.Time, match, none string) (int, string) {
+	var modified, unmodified string
+	if match == "" {
+		unmodified = firstHeader(req, "If-Unmodified-Since")
+	}
+	if none == "" {
+		modified = firstHeader(req, "If-Modified-Since")
+	}
+	if (modified == "" && unmodified == "") || modTime.IsZero() || modTime.Equal(time.Unix(0, 0)) {
+		return http.StatusOK, ""
+	}
+	if unmodified != "" {
+		if t, err := http.ParseTime(unmodified); err == nil && modTime.Unix() > t.Unix() {
+			return http.StatusPreconditionFailed, modTime.UTC().Format(http.TimeFormat)
 		}
 	}
-	if since := firstHeader(req, "If-Unmodified-Since"); match == "" && since != "" {
-		if t, err := http.ParseTime(since); err == nil && modTime.Unix() > t.Unix() {
-			return true
+	if modified != "" {
+		// A browser usually sends our exact Last-Modified back. Only reuse
+		// the string after comparing every byte with the current file date.
+		var buf [len(http.TimeFormat)]byte
+		date := modTime.UTC().AppendFormat(buf[:0], http.TimeFormat)
+		if len(modified) == len(buf) && modified == string(date) {
+			return http.StatusNotModified, modified
+		}
+		if t, err := http.ParseTime(modified); err == nil && modTime.Unix() <= t.Unix() {
+			return http.StatusNotModified, string(date)
 		}
 	}
-	return false
+	return http.StatusOK, ""
 }
 
 func compressibleAsset(name string) bool {
