@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -269,7 +270,7 @@ func compressibleAsset(name string) bool {
 }
 
 func requestAcceptsGzip(h http.Header) bool {
-	return acceptsGzip(strings.Join(h["Accept-Encoding"], ","))
+	return acceptsGzip(h["Accept-Encoding"]...)
 }
 
 func hasRange(h http.Header) bool {
@@ -431,44 +432,65 @@ func (c *gzipCompressor) finish(err error) ([]byte, error) {
 	return data, nil
 }
 
-func acceptsGzip(header string) bool {
+func acceptsGzip(headers ...string) bool {
 	// Browsers typically list gzip first without weights. A later q=0
-	// can override it, so leave all parameterized lists to the parser.
-	if header == "gzip" || (strings.HasPrefix(header, "gzip,") && !strings.Contains(header, ";")) {
-		return true
+	// can override it, including on another line.
+	if len(headers) == 1 {
+		h := headers[0]
+		if h == "gzip" || (strings.HasPrefix(h, "gzip,") && !strings.Contains(h, ";")) {
+			return true
+		}
 	}
-	gzipQuality, gzipFound := encodingQuality(header, "gzip")
-	if gzipFound {
-		return gzipQuality > 0
+
+	// Last occurrence wins, but explicit gzip always outranks a wildcard.
+	// Visit lines from the end so we can stop at the last one mentioning
+	// gzip. Scan tokens within each line in wire order.
+	var wildcard string
+	var haveWildcard bool
+	for _, line := range slices.Backward(headers) {
+		var gzipParams string
+		var explicit, lineWildcard bool
+		for line != "" {
+			var part string
+			part, line, _ = strings.Cut(line, ",")
+			token, params, _ := strings.Cut(part, ";")
+			token = strings.TrimSpace(token)
+			if strings.EqualFold(token, "gzip") {
+				gzipParams, explicit = params, true
+			} else if token == "*" && !haveWildcard {
+				wildcard, lineWildcard = params, true
+			}
+		}
+		if explicit {
+			return acceptsQuality(gzipParams)
+		}
+		haveWildcard = haveWildcard || lineWildcard
 	}
-	wildcardQuality, wildcardFound := encodingQuality(header, "*")
-	return wildcardFound && wildcardQuality > 0
+	return haveWildcard && acceptsQuality(wildcard)
 }
 
-func encodingQuality(header, wanted string) (float64, bool) {
-	var quality float64
-	found := false
-	for part := range strings.SplitSeq(header, ",") {
-		encoding, params, _ := strings.Cut(part, ";")
-		if !strings.EqualFold(strings.TrimSpace(encoding), wanted) {
-			continue
-		}
-		quality = 1
-		found = true
-		for param := range strings.SplitSeq(params, ";") {
-			key, value, ok := strings.Cut(param, "=")
-			if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") {
-				continue
-			}
-			parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-			if err != nil || parsed < 0 || parsed > 1 {
-				quality = 0
-			} else {
-				quality = parsed
-			}
+// Only the final q parameter of the selected encoding affects the response.
+func acceptsQuality(params string) bool {
+	if params == "" {
+		return true
+	}
+	value := "1"
+	for params != "" {
+		var param string
+		param, params, _ = strings.Cut(params, ";")
+		key, v, ok := strings.Cut(param, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(key), "q") {
+			value = strings.TrimSpace(v)
 		}
 	}
-	return quality, found
+	switch value {
+	case "0", "0.0":
+		return false
+	case "1", "1.0":
+		return true
+	}
+	q, err := strconv.ParseFloat(value, 64)
+	return err == nil && q > 0 && q <= 1
 }
 
 func staticPageName(name string) string {

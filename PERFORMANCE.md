@@ -249,6 +249,11 @@ process after `make build`. Longer runs also measure reuse between cold pages.
 go test -overlay=bin/web/overlay.json ./internal/api -run '^$' -bench '^BenchmarkHomeGzipBurst$' -benchtime=1x -benchmem
 ```
 
+`BenchmarkAcceptEncoding` isolates gzip negotiation for single and repeated
+header lines. The server reads the lines directly, starting with the last.
+The last explicit gzip entry takes precedence over any wildcard. Only the
+selected entry needs its quality weight parsed.
+
 `BenchmarkEmbeddedAsset` measures warm embedded responses using a reusable
 request and response buffer. It isolates handler time and allocations
 from network and TLS costs.

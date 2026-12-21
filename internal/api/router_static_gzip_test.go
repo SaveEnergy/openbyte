@@ -38,6 +38,10 @@ func TestAcceptsGzip(t *testing.T) {
 		{header: "gzip;q=0", want: false},
 		{header: "gzip;q=0, *;q=1", want: false},
 		{header: "gzip;q=invalid", want: false},
+		{header: "gzip;q=0.3;Q=invalid, *", want: false},
+		{header: "gzip;q=invalid; Q = 0.3", want: true},
+		{header: "gzip;q=NaN", want: false},
+		{header: "gzip;q=1.1", want: false},
 		{header: "x-gzip", want: false},
 		{header: "br", want: false},
 		{header: "", want: false},
@@ -49,6 +53,26 @@ func TestAcceptsGzip(t *testing.T) {
 				t.Fatalf("acceptsGzip(%q) = %v, want %v", tt.header, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestGzipAcrossHeaderLines(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		lines []string
+		want  bool
+	}{
+		{nil, false},
+		{[]string{"gzip, br", "gzip;q=0", "*"}, false},
+		{[]string{"gzip;q=0", "br, GZip; q=0.5", "*;q=0"}, true},
+		{[]string{"gzip", "gzip;q=1, gzip;q=0", ""}, false},
+		{[]string{"*;q=0", "br, *;q=0, *;q=0.5", "identity"}, true},
+		{[]string{"*", "*;q=0", "br, deflate"}, false},
+		{[]string{"gzip;q=0", "br, *;q=1"}, false},
+	} {
+		if got := requestAcceptsGzip(http.Header{"Accept-Encoding": tt.lines}); got != tt.want {
+			t.Errorf("Accept-Encoding %q: got %v, want %v", tt.lines, got, tt.want)
+		}
 	}
 }
 

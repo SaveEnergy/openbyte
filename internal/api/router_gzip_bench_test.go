@@ -13,6 +13,34 @@ import (
 	"github.com/saveenergy/openbyte/internal/results"
 )
 
+func BenchmarkAcceptEncoding(b *testing.B) {
+	for _, tc := range []struct {
+		name  string
+		lines []string
+		gzip  bool
+	}{
+		{"absent", nil, false},
+		{"browser", []string{"gzip, deflate, br, zstd"}, true},
+		{"weighted", []string{"br;q=1.0, gzip;q=0.8, *;q=0.2"}, true},
+		{"wildcard", []string{"br, *;q=0.2"}, true},
+		{"separate", []string{"br, deflate", "gzip"}, true},
+		{"refused", []string{"gzip, deflate, br", "gzip;q=0", "*;q=1"}, false},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			h := make(http.Header)
+			for _, line := range tc.lines {
+				h.Add("Accept-Encoding", line)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if requestAcceptsGzip(h) != tc.gzip {
+					b.Fatal("incorrect gzip selection")
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkStaticCachedGzipSmallAsset serves a precompressed static-sized payload.
 func BenchmarkStaticCachedGzipSmallAsset(b *testing.B) {
 	payload := bytes.Repeat([]byte("x"), 8192)
