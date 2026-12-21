@@ -21,7 +21,7 @@ type RateLimiter struct {
 	cleanupInterval  time.Duration
 	ipLimitTTL       time.Duration
 	maxIPEntries     int
-	denials          atomic.Pointer[ipDenials]
+	denials          atomic.Pointer[denialCache]
 }
 
 type IPLimit struct {
@@ -29,7 +29,15 @@ type IPLimit struct {
 	lastRefill time.Time
 }
 
-// A slot holds one immutable denial. Hash collisions only cost a cache miss.
+// Keep a single immutable denial inline until a second active IP needs
+// the table. Publish a new cache on promotion so readers can finish using
+// the original denial without locking.
+type denialCache struct {
+	single ipDenial
+	slots  *ipDenials
+}
+
+// A hash collision only costs a cache miss.
 type ipDenials [64]atomic.Pointer[ipDenial]
 
 type ipDenial struct {
@@ -61,7 +69,11 @@ func NewRateLimiter(cfg *config.Config) *RateLimiter {
 
 func (rl *RateLimiter) Allow(ip string) bool {
 	if d := rl.denials.Load(); d != nil {
-		if hit := d.slot(ip).Load(); hit != nil && hit.ip == ip && time.Until(hit.until) > 0 {
+		hit := &d.single
+		if d.slots != nil {
+			hit = d.slots.slot(ip).Load()
+		}
+		if hit != nil && hit.ip == ip && time.Until(hit.until) > 0 {
 			return false
 		}
 	}
@@ -69,21 +81,49 @@ func (rl *RateLimiter) Allow(ip string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
-	now := time.Now()
+	limit := rl.ipLimits[ip]
+	// Neither bucket can refill within a second of the older refill.
+	// Read the monotonic clock once, even when a refresh is needed.
+	oldest := rl.globalLastRefill
+	if limit != nil && limit.lastRefill.Before(oldest) {
+		oldest = limit.lastRefill
+	}
+	age := time.Since(oldest)
+	cleanupDue := rl.cleanupInterval > 0 && rl.ipLimitTTL > 0 &&
+		oldest.Sub(rl.lastCleanup)+age >= rl.cleanupInterval
+	if limit == nil || limit.tokens <= 0 || rl.globalTokens <= 0 || age >= time.Second || cleanupDue {
+		limit = rl.refresh(ip, limit, oldest.Add(age), cleanupDue)
+		if limit == nil {
+			return false
+		}
+	}
+	rl.globalTokens--
+	limit.tokens--
+	if rl.globalTokens == 0 {
+		until := earliestRefill(rl.globalLastRefill, rl.globalRateLimit)
+		rl.blockedUntil.Store(&until)
+	}
+	return true
+}
+
+// refresh runs under rl.mu and returns a bucket with an available token,
+// or nil if either limit or the address cap prevents admission.
+func (rl *RateLimiter) refresh(ip string, limit *IPLimit, now time.Time, cleanupDue bool) *IPLimit {
 	refillTokens(&rl.globalTokens, &rl.globalLastRefill, rl.globalRateLimit, now)
 	if rl.globalTokens <= 0 {
-		return false
+		return nil
 	}
 
-	if rl.cleanupInterval > 0 && rl.ipLimitTTL > 0 && now.Sub(rl.lastCleanup) >= rl.cleanupInterval {
+	if cleanupDue {
 		rl.cleanupExpiredIPLimits(now)
 		rl.lastCleanup = now
+		// Cleanup may have removed the bucket we looked up before refreshing.
+		limit = rl.ipLimits[ip]
 	}
 
-	limit, exists := rl.ipLimits[ip]
-	if !exists {
+	if limit == nil {
 		if rl.maxIPEntries > 0 && len(rl.ipLimits) >= rl.maxIPEntries {
-			return false
+			return nil
 		}
 		limit = &IPLimit{
 			tokens:     rl.rateLimitPerIP,
@@ -97,16 +137,9 @@ func (rl *RateLimiter) Allow(ip string) bool {
 		if rl.rateLimitPerIP > 0 {
 			rl.rememberDenial(ip, limit, now)
 		}
-		return false
+		return nil
 	}
-
-	rl.globalTokens--
-	limit.tokens--
-	if rl.globalTokens == 0 {
-		until := earliestRefill(rl.globalLastRefill, rl.globalRateLimit)
-		rl.blockedUntil.Store(&until)
-	}
-	return true
+	return limit
 }
 
 // Refill requires both a full second and at least one token. Round down
@@ -119,14 +152,32 @@ func earliestRefill(last time.Time, rate int) time.Time {
 // bucket nor run cleanup. A cleanup could remove the exhausted bucket.
 func (rl *RateLimiter) rememberDenial(ip string, limit *IPLimit, now time.Time) {
 	d := rl.denials.Load()
-	if d == nil {
-		d = new(ipDenials)
+	if d == nil || (d.slots == nil && !now.Before(d.single.until)) {
+		if until := rl.denialUntil(limit); now.Before(until) {
+			rl.denials.Store(&denialCache{single: ipDenial{ip: ip, until: until}})
+		}
+		return
+	}
+	if d.slots == nil {
+		// Another request for this IP may have published while we waited.
+		if ip == d.single.ip {
+			return
+		}
+		slots := new(ipDenials)
+		slots.slot(d.single.ip).Store(&d.single)
+		d = &denialCache{slots: slots}
 		rl.denials.Store(d)
 	}
-	slot := d.slot(ip)
+	slot := d.slots.slot(ip)
 	if prior := slot.Load(); prior != nil && now.Before(prior.until) {
-		return // Don't churn allocations for colliding addresses.
+		return
 	}
+	if until := rl.denialUntil(limit); now.Before(until) {
+		slot.Store(&ipDenial{ip: ip, until: until})
+	}
+}
+
+func (rl *RateLimiter) denialUntil(limit *IPLimit) time.Time {
 	until := earliestRefill(limit.lastRefill, rl.rateLimitPerIP)
 	if global := earliestRefill(rl.globalLastRefill, rl.globalRateLimit); global.Before(until) {
 		until = global
@@ -136,9 +187,7 @@ func (rl *RateLimiter) rememberDenial(ip string, limit *IPLimit, now time.Time) 
 			until = cleanup
 		}
 	}
-	if now.Before(until) {
-		slot.Store(&ipDenial{ip: ip, until: until})
-	}
+	return until
 }
 
 func refillTokens(tokens *int, lastRefill *time.Time, rate int, now time.Time) {

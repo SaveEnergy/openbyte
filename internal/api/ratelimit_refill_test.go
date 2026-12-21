@@ -217,20 +217,101 @@ func TestRateLimiterIPDenialExpiresAtCleanup(t *testing.T) {
 	})
 }
 
+func TestRateLimiterOverlappingDenials(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 60, GlobalRateLimit: 600})
+		const first, second = "192.0.2.1", "192.0.2.2"
+		for _, ip := range []string{first, second} {
+			// Offset the client clocks from each other and the global clock.
+			time.Sleep(250 * time.Millisecond)
+			for range 60 {
+				if !rl.Allow(ip) {
+					t.Fatalf("early rejection for %s", ip)
+				}
+			}
+			if rl.Allow(ip) || rl.Allow(first) {
+				t.Fatal("exhausted client admitted")
+			}
+		}
+		time.Sleep(750 * time.Millisecond)
+		if !rl.Allow(first) || rl.Allow(second) {
+			t.Fatal("only the first client's refill is due")
+		}
+		time.Sleep(250 * time.Millisecond)
+		if !rl.Allow(second) || rl.Allow(first) {
+			t.Fatal("only the second client's refill is due")
+		}
+	})
+}
+
+func TestRateLimiterWarmBucketsRefreshIndependently(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 60, GlobalRateLimit: 120})
+		const ip = "192.0.2.1"
+		check := func(global, client int) {
+			t.Helper()
+			if !rl.Allow(ip) {
+				t.Fatal("expected admission")
+			}
+			if rl.globalTokens != global || rl.ipLimits[ip].tokens != client {
+				t.Fatalf("global/client tokens = %d/%d, want %d/%d",
+					rl.globalTokens, rl.ipLimits[ip].tokens, global, client)
+			}
+		}
+		time.Sleep(500 * time.Millisecond)
+		check(119, 59)
+		time.Sleep(500*time.Millisecond - time.Nanosecond)
+		check(118, 58)
+		time.Sleep(time.Nanosecond)
+		check(119, 57) // Only the global bucket has reached one second.
+		time.Sleep(500 * time.Millisecond)
+		check(118, 57) // Only the client bucket refills.
+	})
+}
+
+func TestRateLimiterCleanupWithTokensRemaining(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(&config.Config{RateLimitPerIP: 3, GlobalRateLimit: 10})
+		rl.cleanupInterval = 500 * time.Millisecond
+		rl.ipLimitTTL = rl.cleanupInterval
+		const ip = "192.0.2.1"
+		if !rl.Allow(ip) {
+			t.Fatal("first admission failed")
+		}
+		time.Sleep(rl.cleanupInterval - time.Nanosecond)
+		if !rl.Allow(ip) || rl.ipLimits[ip].tokens != 1 {
+			t.Fatal("client bucket replaced too soon")
+		}
+		time.Sleep(time.Nanosecond)
+		if !rl.Allow(ip) || rl.ipLimits[ip].tokens != 2 || rl.globalTokens != 7 {
+			t.Fatal("must spend from the new bucket after cleanup")
+		}
+	})
+}
+
 func BenchmarkRateLimiterPerIP(b *testing.B) {
 	for _, tc := range []struct {
-		name string
-		rate int
-		want bool
+		name        string
+		rate        int
+		want        bool
+		afterDenial bool
 	}{
-		{"Allowed", 1_000_000_000, true},
-		{"Denied", 1, false},
+		{"Allowed", 1_000_000_000, true, false},
+		{"AllowedAfterDenial", 1_000_000_000, true, true},
+		{"Denied", 1, false, false},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			rl := NewRateLimiter(&config.Config{RateLimitPerIP: tc.rate, GlobalRateLimit: 1_000_000_000})
 			const ip = "192.0.2.1"
 			rl.Allow(ip)
 			rl.ipLimits[ip].lastRefill = time.Now().Add(time.Hour)
+			if tc.afterDenial {
+				const other = "192.0.2.2"
+				rl.ipLimits[other] = &IPLimit{lastRefill: time.Now().Add(time.Hour)}
+				if rl.Allow(other) {
+					b.Fatal("expected exhausted client to be denied")
+				}
+			}
 			b.ReportAllocs()
 			b.ResetTimer()
 			b.RunParallel(func(pb *testing.PB) {
