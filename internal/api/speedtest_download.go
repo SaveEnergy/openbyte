@@ -9,7 +9,6 @@ import (
 func streamDownload(w http.ResponseWriter, r *http.Request, randomSource []byte, chunkSize int, duration time.Duration) {
 	flusher, canFlush := w.(http.Flusher)
 	streamDeadline := time.Now().Add(duration)
-	writeDeadline := streamDeadline.Add(speedtestCloseGrace)
 	controller := http.NewResponseController(w)
 	writeCount := 0
 	flushInterval := 8
@@ -25,7 +24,7 @@ func streamDownload(w http.ResponseWriter, r *http.Request, randomSource []byte,
 			return
 		}
 		if remaining <= refreshAt {
-			_ = refreshWriteDeadline(controller, writeDeadline)
+			_ = controller.SetWriteDeadline(speedtestIdleDeadline(streamDeadline, remaining, speedtestCloseGrace))
 			refreshAt = remaining - speedtestDeadlineRefreshPeriod
 		}
 		if writeChunkFromSource(w, randomSource, chunkSize, &offset) != nil {
@@ -37,7 +36,8 @@ func streamDownload(w http.ResponseWriter, r *http.Request, randomSource []byte,
 		}
 	}
 	if canFlush {
-		_ = refreshWriteDeadline(controller, writeDeadline)
+		// The stream has ended. The final flush gets only the original grace.
+		_ = controller.SetWriteDeadline(streamDeadline.Add(speedtestCloseGrace))
 		flusher.Flush()
 	}
 }

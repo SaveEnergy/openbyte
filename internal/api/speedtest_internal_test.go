@@ -141,17 +141,18 @@ func TestTransferDeadlineRefresh(t *testing.T) {
 		t.Run(direction, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
-				// Visit both sides of the first refresh, skip two intervals,
-				// then land exactly on the eight-second transfer boundary.
+				// Visit both sides of the first refresh, then hit the idle
+				// cutoff for reads (3s) and writes (4s). Skip two refreshes
+				// before landing exactly on the eight-second boundary.
 				s := &steppedTransfer{ResponseRecorder: httptest.NewRecorder(), delays: []time.Duration{
-					time.Second - 1, 1, time.Second, 3 * time.Second, 3 * time.Second, 1,
+					time.Second - 1, 1, time.Second, time.Second, time.Second, 3 * time.Second, time.Second, 1,
 				}}
 				const duration = 8 * time.Second
-				want := []int{5, 6, 7, 8, 8}
+				want := []int{5, 6, 7, 8, 8, 8, 8}
 				if direction == "upload" {
 					req := httptest.NewRequest(http.MethodPost, testPathAPIUpload, s)
 					n, failed := new(uploadBuffer).readUploadBody(req, http.NewResponseController(s), start.Add(duration))
-					if failed || n != 6 {
+					if failed || n != 8 {
 						t.Fatalf("read %d bytes, failed=%v", n, failed)
 					}
 				} else {
@@ -160,7 +161,7 @@ func TestTransferDeadlineRefresh(t *testing.T) {
 					if !s.Flushed || len(s.delays) != 1 {
 						t.Fatalf("flushed=%v, unused writes=%d", s.Flushed, len(s.delays))
 					}
-					want = []int{5, 6, 7, 9, 9} // Includes the final flush with close grace.
+					want = []int{5, 6, 7, 8, 9, 9, 9} // Includes the final flush with close grace.
 				}
 				if len(s.deadlines) != len(want) {
 					t.Fatalf("deadlines = %v, want offsets %v", s.deadlines, want)

@@ -44,6 +44,10 @@ func uploadReadDeadline(start time.Time, maxDurationSec int) time.Time {
 	return start.Add(time.Duration(maxDurationSec) * time.Second)
 }
 
+func refreshReadDeadline(controller *http.ResponseController, deadline time.Time, remaining time.Duration) {
+	_ = controller.SetReadDeadline(speedtestIdleDeadline(deadline, remaining, 0))
+}
+
 func (buf *uploadBuffer) readUploadBody(
 	r *http.Request,
 	controller *http.ResponseController,
@@ -62,7 +66,7 @@ func (buf *uploadBuffer) readUploadBody(
 			return totalBytes, false
 		}
 		if controller != nil && remaining <= refreshAt {
-			_ = refreshReadDeadline(controller, deadline)
+			refreshReadDeadline(controller, deadline, remaining)
 			refreshAt = remaining - speedtestDeadlineRefreshPeriod
 		}
 		n, err := r.Body.Read(buf[:])

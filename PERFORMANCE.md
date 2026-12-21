@@ -257,8 +257,10 @@ Check browser uploads separately with `MODE=upload-blobs`.
 
 `BenchmarkReadUploadBody` drains 4 MiB in 4, 16 and 64 KiB reads. Smaller
 reads exercise the cancellation and deadline checks more often. Both
-transfer loops use the time remaining to schedule the next socket deadline
-refresh, keeping the per-iteration time check independent of the refresh rate.
+transfer loops use the same remaining-time sample to schedule the next
+refresh and calculate the socket's idle deadline. The deadline is capped
+at the upload cutoff or the download cutoff plus one second of close
+grace. The final flush cannot extend that grace.
 
 An upload reuses its 64 KiB read buffer to encode the JSON acknowledgement
 and returns it to the pool after the response write. At the default limit

@@ -2,7 +2,6 @@ package api
 
 import (
 	"math"
-	"net/http"
 	"time"
 )
 
@@ -10,24 +9,8 @@ import (
 // speedtestDeadlineRefreshPeriod has elapsed since the previous refresh.
 const initialRefreshThreshold = time.Duration(math.MaxInt64)
 
-func speedtestIdleDeadline(absoluteDeadline time.Time) time.Time {
-	idleDeadline := time.Now().Add(speedtestIOIdleTimeout)
-	if idleDeadline.After(absoluteDeadline) {
-		return absoluteDeadline
-	}
-	return idleDeadline
-}
-
-func refreshReadDeadline(controller *http.ResponseController, absoluteDeadline time.Time) error {
-	if controller == nil {
-		return nil
-	}
-	return controller.SetReadDeadline(speedtestIdleDeadline(absoluteDeadline))
-}
-
-func refreshWriteDeadline(controller *http.ResponseController, absoluteDeadline time.Time) error {
-	if controller == nil {
-		return nil
-	}
-	return controller.SetWriteDeadline(speedtestIdleDeadline(absoluteDeadline))
+// Use the loop's time.Until(end) sample. Relative to end, the idle cutoff
+// is idle timeout minus time remaining. Only download writes have grace.
+func speedtestIdleDeadline(end time.Time, remaining, grace time.Duration) time.Time {
+	return end.Add(min(speedtestIOIdleTimeout-remaining, grace))
 }
