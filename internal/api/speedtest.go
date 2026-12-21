@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/rand"
+	"hash/maphash"
 	"net/netip"
 	"strconv"
 	"sync"
@@ -10,7 +11,6 @@ import (
 )
 
 type SpeedTestHandler struct {
-	// Keep the two hot locks apart so uploads and downloads can progress independently.
 	downloads          transferSlots
 	maxConcurrent      int
 	maxConcurrentPerIP int
@@ -23,18 +23,21 @@ type SpeedTestHandler struct {
 	durationErrorJSON  []byte
 }
 
-// Each direction admits a transfer against both limits under the same lock.
+// Each direction has one hard cap. Only clients in the same shard need
+// the same lock to update their per-IP counts.
 type transferSlots struct {
-	mu     sync.Mutex
-	active int
-	full   atomic.Bool
+	active atomic.Int64
+	seed   maphash.Seed
+	_      [48]byte // Separate the shared counter from the first shard.
+	shards [32]clientShard
+}
 
-	// Keep the first client's count here until its last transfer ends.
-	// Only reuse the slot once the direction is idle. The zero Addr
-	// represents all unknown clients, so firstCount marks occupancy.
+type clientShard struct {
+	mu         sync.Mutex
 	firstIP    netip.Addr
 	firstCount int
 	others     map[netip.Addr]int
+	_          [16]byte // Space adjacent locks 64 bytes apart on 64-bit hosts.
 }
 
 const (
@@ -68,8 +71,8 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 		maxDurationSec:     maxDurationSec,
 		clientIPResolver:   resolver,
 		randomData:         make([]byte, speedtestRandomSize),
-		uploads:            transferSlots{others: make(map[netip.Addr]int)},
-		downloads:          transferSlots{others: make(map[netip.Addr]int)},
+		uploads:            transferSlots{seed: maphash.MakeSeed()},
+		downloads:          transferSlots{seed: maphash.MakeSeed()},
 		uploadBufPool:      sync.Pool{New: func() any { return new(uploadBuffer) }},
 		uploadTimerPool:    sync.Pool{New: func() any { return new(uploadTimer) }},
 	}
@@ -84,65 +87,74 @@ func (h *SpeedTestHandler) slots(isDownload bool) *transferSlots {
 	return &h.uploads
 }
 
-func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP netip.Addr, isDownload bool) bool {
-	s := h.slots(isDownload)
-	// Reject a saturated direction without contending for its lock.
-	// A free slot still has to be confirmed under the lock.
-	if s.full.Load() {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.active >= h.maxConcurrent {
-		return false
-	}
-	if h.maxConcurrentPerIP > 0 && !s.tryAcquireIP(clientIP, h.maxConcurrentPerIP) {
-		return false
-	}
-	s.active++
-	if s.active == h.maxConcurrent {
-		s.full.Store(true)
-	}
-	return true
+func (s *transferSlots) shard(ip netip.Addr) *clientShard {
+	return &s.shards[maphash.Comparable(s.seed, ip)%uint64(len(s.shards))]
 }
 
-// Called with s.mu held.
-func (s *transferSlots) tryAcquireIP(clientIP netip.Addr, limit int) bool {
-	if s.active == 0 || (s.firstCount > 0 && s.firstIP == clientIP) {
-		if s.firstCount >= limit {
-			return false
+// Reserve only after checking the per-IP limit under the shard lock.
+// Rejected requests never consume capacity, even temporarily.
+func (s *transferSlots) reserve(limit int64) bool {
+	for n := s.active.Load(); n < limit; n = s.active.Load() {
+		if s.active.CompareAndSwap(n, n+1) {
+			return true
 		}
-		s.firstIP = clientIP
-		s.firstCount++
-		return true
 	}
-	current := s.others[clientIP]
-	if current >= limit {
+	return false
+}
+
+func (h *SpeedTestHandler) tryAcquireSpeedtestSlot(clientIP netip.Addr, isDownload bool) bool {
+	s := h.slots(isDownload)
+	limit := int64(h.maxConcurrent)
+	if h.maxConcurrentPerIP == 0 {
+		return s.reserve(limit)
+	}
+	if s.active.Load() >= limit {
 		return false
 	}
-	s.others[clientIP] = current + 1
+	c := s.shard(clientIP)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	// Reuse the inline count only once the shard empties. An address
+	// still in the map must never acquire a second count. The zero Addr
+	// represents unknown clients, so firstCount marks occupancy.
+	if (c.firstCount == 0 && len(c.others) == 0) || (c.firstCount > 0 && c.firstIP == clientIP) {
+		if c.firstCount >= h.maxConcurrentPerIP || !s.reserve(limit) {
+			return false
+		}
+		c.firstIP = clientIP
+		c.firstCount++
+		return true
+	}
+	current := c.others[clientIP]
+	if current >= h.maxConcurrentPerIP || !s.reserve(limit) {
+		return false
+	}
+	if c.others == nil {
+		c.others = make(map[netip.Addr]int)
+	}
+	c.others[clientIP] = current + 1
 	return true
 }
 
 func (h *SpeedTestHandler) releaseSpeedtestSlot(clientIP netip.Addr, isDownload bool) {
 	s := h.slots(isDownload)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.active == h.maxConcurrent {
-		s.full.Store(false)
-	}
-	s.active--
 	if h.maxConcurrentPerIP == 0 {
+		s.active.Add(-1)
 		return
 	}
-	if s.firstCount > 0 && s.firstIP == clientIP {
-		s.firstCount--
-		if s.firstCount == 0 {
-			s.firstIP = netip.Addr{}
+	c := s.shard(clientIP)
+	c.mu.Lock()
+	if c.firstCount > 0 && c.firstIP == clientIP {
+		c.firstCount--
+		if c.firstCount == 0 {
+			c.firstIP = netip.Addr{}
 		}
-	} else if current := s.others[clientIP]; current > 1 {
-		s.others[clientIP] = current - 1
+	} else if current := c.others[clientIP]; current > 1 {
+		c.others[clientIP] = current - 1
 	} else {
-		delete(s.others, clientIP)
+		delete(c.others, clientIP)
 	}
+	s.active.Add(-1)
+	c.mu.Unlock()
 }

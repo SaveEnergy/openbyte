@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,9 +27,71 @@ func TestNewSpeedTestHandlerNormalizesImmutablePolicy(t *testing.T) {
 	}
 }
 
+func assertSlotsEmpty(t *testing.T, s *transferSlots) {
+	t.Helper()
+	if n := s.active.Load(); n != 0 {
+		t.Fatalf("%d active transfers after final release", n)
+	}
+	for i := range s.shards {
+		c := &s.shards[i]
+		if c.firstIP.IsValid() || c.firstCount != 0 || len(c.others) != 0 {
+			t.Fatalf("client counts retained in shard %d", i)
+		}
+	}
+}
+
+// Exercise the overflow map regardless of the handler's randomized hash seed.
+func collidingClient(t *testing.T, s *transferSlots, peer netip.Addr) netip.Addr {
+	t.Helper()
+	want := s.shard(peer)
+	for i := range 1 << 16 {
+		ip := netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)})
+		if s.shard(ip) == want {
+			return ip
+		}
+	}
+	t.Fatal("no client found in the target shard")
+	return netip.Addr{}
+}
+
+func TestTransferLimitsAcrossShards(t *testing.T) {
+	const capacity = 11
+	h := NewSpeedTestHandler(capacity, 60, 2, nil)
+	for range 3 {
+		start := make(chan struct{})
+		admitted := make(chan netip.Addr, 64)
+		var wg sync.WaitGroup
+		for i := range cap(admitted) {
+			ip := netip.AddrFrom4([4]byte{192, 0, 2, byte(i % 16)})
+			wg.Go(func() {
+				<-start
+				if h.tryAcquireSpeedtestSlot(ip, false) {
+					admitted <- ip
+				}
+			})
+		}
+		close(start)
+		wg.Wait()
+		close(admitted)
+		if len(admitted) != capacity {
+			t.Fatalf("admitted %d requests, want %d", len(admitted), capacity)
+		}
+		counts := make(map[netip.Addr]int)
+		for ip := range admitted {
+			counts[ip]++
+			if counts[ip] > h.maxConcurrentPerIP {
+				t.Fatalf("exceeded per-IP limit for %s", ip)
+			}
+			h.releaseSpeedtestSlot(ip, false)
+		}
+		assertSlotsEmpty(t, &h.uploads)
+	}
+}
+
 func TestTransferLimitsSurviveClientTurnover(t *testing.T) {
 	h := NewSpeedTestHandler(3, 60, 2, nil)
-	first, second := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::2")
+	second := netip.MustParseAddr("2001:db8::2")
+	first := collidingClient(t, &h.uploads, second)
 	upload := func(ip netip.Addr, want bool) {
 		t.Helper()
 		if got := h.tryAcquireSpeedtestSlot(ip, false); got != want {
@@ -55,17 +118,14 @@ func TestTransferLimitsSurviveClientTurnover(t *testing.T) {
 	h.releaseSpeedtestSlot(first, false)
 	h.releaseSpeedtestSlot(second, false)
 	h.releaseSpeedtestSlot(second, false)
-	for _, s := range []*transferSlots{&h.uploads, &h.downloads} {
-		if s.active != 0 || s.full.Load() || s.firstIP.IsValid() || s.firstCount != 0 || len(s.others) != 0 {
-			t.Fatal("transfer counts or client addresses retained after final release")
-		}
-	}
+	assertSlotsEmpty(t, &h.uploads)
+	assertSlotsEmpty(t, &h.downloads)
 }
 
 func TestTransferLimitsForUnknownClients(t *testing.T) {
 	h := NewSpeedTestHandler(4, 60, 1, nil)
-	known := netip.MustParseAddr("192.0.2.1")
 	unknown := netip.Addr{}
+	known := collidingClient(t, &h.uploads, unknown)
 	if !h.tryAcquireSpeedtestSlot(known, false) || !h.tryAcquireSpeedtestSlot(unknown, false) {
 		t.Fatal("expected separate slots for known and unknown clients")
 	}
@@ -91,9 +151,7 @@ func TestTransferLimitsForUnknownClients(t *testing.T) {
 		}
 	}
 	h.releaseSpeedtestSlot(unknown, false)
-	if h.uploads.active != 0 || h.uploads.firstCount != 0 || len(h.uploads.others) != 0 {
-		t.Fatal("unknown client count retained after release")
-	}
+	assertSlotsEmpty(t, &h.uploads)
 }
 
 func TestUploadReadDeadline(t *testing.T) {

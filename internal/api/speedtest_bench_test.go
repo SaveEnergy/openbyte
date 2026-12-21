@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -19,12 +20,14 @@ func BenchmarkUploadHandler(b *testing.B) {
 		remote string
 	}{
 		{"4KiB", 4 << 10, "192.0.2.1:1234"},
+		{"4KiBClients", 4 << 10, ""}, // One address per parallel worker.
 		{"4KiBIPv6", 4 << 10, "[2001:db8::1]:1234"},
 		{"64KiB", 64 << 10, "192.0.2.1:1234"},
 		{"8MiB", 8 << 20, "192.0.2.1:1234"},
 	} {
 		b.Run(size.name, func(b *testing.B) {
 			handler := NewSpeedTestHandler(200, 300, 64, nil)
+			var worker atomic.Uint32
 			data := make([]byte, size.bytes)
 			b.SetBytes(int64(size.bytes))
 			b.ReportAllocs()
@@ -32,6 +35,11 @@ func BenchmarkUploadHandler(b *testing.B) {
 			b.RunParallel(func(pb *testing.PB) {
 				req := httptest.NewRequest(http.MethodPost, "/api/v1/upload", nil)
 				req.RemoteAddr = size.remote
+				if req.RemoteAddr == "" {
+					id := worker.Add(1)
+					ip := netip.AddrFrom4([4]byte{10, byte(id >> 16), byte(id >> 8), byte(id)})
+					req.RemoteAddr = netip.AddrPortFrom(ip, 1234).String()
+				}
 				for pb.Next() {
 					req.Body = io.NopCloser(bytes.NewReader(data))
 					req.ContentLength = int64(len(data))

@@ -224,16 +224,18 @@ the router and access log.
 file-backed database containing 10,000 recent results with no excess rows.
 
 `BenchmarkUploadHandler` covers IPv4 and IPv6 probes at 4 KiB, plus
-64 KiB bodies and 8 MiB uploads over IPv4.
+64 KiB bodies and 8 MiB uploads over IPv4. The `4KiBClients` case uses a
+distinct IPv4 address per parallel worker to exercise multi-client admission.
 It includes concurrency checks, deadline setup and teardown. Its in-memory
 byte rate measures handler performance. Use loopback tests for network I/O.
 Compare allocation counts separately from elapsed time, and use `-cpu=1,4` to
 check both serial and concurrent request overhead.
 
 Uploads and downloads track active transfers independently. Each direction
-checks the server and per-IP limits under one lock and keeps the first
-client's count directly in the handler. Additional clients use a map while
-transfers overlap. The last release for an IP removes its address.
+has one atomic counter for its server-wide limit. A seeded hash distributes
+addresses across 32 locks. The handler checks the per-IP count and reserves
+capacity under the address's lock. Each shard tracks one address inline and
+uses a map for overlapping clients. The last release for an IP removes its address.
 Transfer limits use parsed addresses, with IPv4-mapped IPv6 counted as
 IPv4 and all unparseable clients sharing one separate count. Short
 successful uploads skip address formatting when no log entry is needed.
