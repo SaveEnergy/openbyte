@@ -212,14 +212,26 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 	embedded := newStaticAllowlistHandler(nil)
 	files := newStaticAllowlistHandler(http.FS(web.Assets))
 	for _, path := range []string{"/openbyte.js", "/fonts/dm-sans-latin.woff2"} {
-		for _, tc := range []struct{ method, encoding, header, value string }{
-			{"GET", "gzip, br", "", ""},
-			{"HEAD", "gzip", "", ""},
-			{"GET", "gzip;q=0, *;q=1", "", ""},
-			{"GET", "gzip", "If-None-Match", "*"},
-			{"GET", "gzip", "If-Match", `"absent"`},
-			{"GET", "gzip", "Range", "bytes=10-20"},
-			{"GET", "gzip", "Range", "bytes=9999999-"},
+		const date = "Sun, 06 Nov 1994 08:49:37 GMT"
+		for _, tc := range []struct {
+			method, encoding, header, value string
+			preset                          http.Header
+		}{
+			{"GET", "gzip, br", "", "", nil},
+			{"HEAD", "gzip", "", "", nil},
+			{"GET", "gzip;q=0, *;q=1", "", "", nil},
+			{"GET", "gzip", "If-Modified-Since", date, nil},
+			{"HEAD", "identity", "If-Unmodified-Since", date, nil},
+			{"GET", "gzip", "If-Match", "*", nil},
+			{"GET", "gzip", "If-Match", `"absent"`, nil},
+			{"GET", "gzip", "If-None-Match", `"old"`, nil},
+			{"GET", "gzip", "If-None-Match", "*", nil},
+			{"GET", "gzip", "If-None-Match", `"old", *`, nil},
+			{"GET", "gzip", "If-None-Match", `W/"live"`, http.Header{"Etag": {`"live"`}}},
+			{"GET", "gzip", "If-Modified-Since", date, http.Header{"Content-Type": nil}},
+			{"HEAD", "identity", "If-Match", "*", http.Header{"Content-Encoding": {"custom"}}},
+			{"GET", "gzip", "Range", "bytes=10-20", nil},
+			{"GET", "gzip", "Range", "bytes=9999999-", nil},
 		} {
 			req := httptest.NewRequest(tc.method, path, nil)
 			req.Header.Set("Accept-Encoding", tc.encoding)
@@ -227,6 +239,9 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 				req.Header.Set(tc.header, tc.value)
 			}
 			got, want := httptest.NewRecorder(), httptest.NewRecorder()
+			for key, values := range tc.preset {
+				got.Header()[key], want.Header()[key] = values, values
+			}
 			embedded.ServeHTTP(got, req)
 			files.ServeHTTP(want, req)
 			if got.Code != want.Code || !reflect.DeepEqual(got.Header(), want.Header()) || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) {

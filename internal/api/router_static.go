@@ -274,25 +274,31 @@ func requestAcceptsGzip(h http.Header) bool {
 }
 
 func hasRange(h http.Header) bool {
-	values := h["Range"]
-	return len(values) > 0 && values[0] != ""
+	return firstHeader(h, "Range") != ""
+}
+
+// Like Header.Get for names already in net/http's canonical form.
+func firstHeader(h http.Header, name string) string {
+	if values := h[name]; len(values) > 0 {
+		return values[0]
+	}
+	return ""
 }
 
 func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string, links ...string) {
 	ranged := hasRange(r.Header)
 	body := asset.content.selectBody(r.Header, ranged)
-	// Keep net/http's precondition, range and content sniffing semantics.
-	// Ordinary full responses can skip ServeContent's temporary copy buffer.
-	if asset.contentType == "" || ranged || hasCondition(r.Header) {
+	h := w.Header()
+	// Full responses can skip ServeContent's temporary copy buffer.
+	if asset.contentType == "" || ranged || needsEmbeddedPreconditions(r.Header, h) {
 		if len(links) != 0 {
-			h := w.Header()
 			h["Link"] = append(h["Link"], links...)
 		}
 		if cacheControl != "" {
-			w.Header()[headerCacheControl] = []string{cacheControl}
+			h[headerCacheControl] = []string{cacheControl}
 		}
 		if body.varyEncoding {
-			w.Header().Add("Vary", "Accept-Encoding")
+			h.Add("Vary", "Accept-Encoding")
 		}
 		if body.gzipped {
 			w = &staticGzipResponseWriter{w}
@@ -300,21 +306,33 @@ func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, c
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body.data))
 		return
 	}
-	body.setHeaders(w.Header(), asset.contentType, cacheControl, true, links...)
+	body.setHeaders(h, asset.contentType, cacheControl, true, links...)
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(body.data)
 	}
 }
 
-func hasCondition(h http.Header) bool {
-	// net/http already canonicalized these request header names.
-	for _, key := range [...]string{"If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since"} {
-		if values := h[key]; len(values) > 0 && values[0] != "" {
-			return true
-		}
+func needsEmbeddedPreconditions(req, response http.Header) bool {
+	// The asset exists, so If-Match: * succeeds. Leave other tag checks
+	// to ServeContent unless there's no ETag and no possible wildcard.
+	match := firstHeader(req, "If-Match")
+	if match != "" && match != "*" {
+		return true
 	}
-	return false
+	none := firstHeader(req, "If-None-Match")
+	if none != "" && (strings.Contains(none, "*") || firstHeader(response, "Etag") != "") {
+		return true
+	}
+	// Embedded files have zero modtime, so neither date can affect status.
+	if match == "" && none == "" &&
+		firstHeader(req, "If-Modified-Since") == "" && firstHeader(req, "If-Unmodified-Since") == "" {
+		return false
+	}
+	// On conditional requests, preserve ServeContent's handling of type
+	// and length when middleware has already set representation headers.
+	_, hasType := response[headerContentType]
+	return hasType || firstHeader(response, "Content-Encoding") != ""
 }
 
 type staticGzipResponseWriter struct {

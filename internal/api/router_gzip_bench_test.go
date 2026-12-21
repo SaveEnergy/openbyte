@@ -93,6 +93,40 @@ func BenchmarkEmbeddedAsset(b *testing.B) {
 	}
 }
 
+// Compare conditional full responses with the 304 and 412 paths.
+func BenchmarkEmbeddedConditional(b *testing.B) {
+	h := NewRouter(nil, nil).SetupRoutes()
+	for _, tc := range []struct {
+		name, header, value string
+		status              int
+	}{
+		{"date", "If-Modified-Since", "Sun, 06 Nov 1994 08:49:37 GMT", http.StatusOK},
+		{"stale", "If-None-Match", `"old"`, http.StatusOK},
+		{"exists", "If-Match", "*", http.StatusOK},
+		{"unchanged", "If-None-Match", "*", http.StatusNotModified},
+		{"failed", "If-Match", `"old"`, http.StatusPreconditionFailed},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			req.Header.Set(tc.header, tc.value)
+			warm := httptest.NewRecorder()
+			h.ServeHTTP(warm, req)
+			if warm.Code != tc.status {
+				b.Fatalf("status = %d, want %d", warm.Code, tc.status)
+			}
+			var w benchJSONWriter
+			h.ServeHTTP(&w, req)
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				h.ServeHTTP(&w, req)
+			}
+		})
+	}
+}
+
 // A repeat visit still fetches the HTML, live theme and metadata ping.
 // Run all three through the full middleware stack with warm server caches.
 func BenchmarkReturningVisit(b *testing.B) {
