@@ -15,7 +15,8 @@ func (rl *RateLimiter) allowRequest(resolver *ClientIPResolver, w http.ResponseW
 		// Another request may already have exhausted the next refill.
 		rl.blockedUntil.CompareAndSwap(until, nil)
 	}
-	return rl.Allow(resolver.resolveForLimit(w, req))
+	ip := resolver.resolveForLimit(w, req)
+	return rl.allowIP(ip.text, ip.partial)
 }
 
 func respondRateLimited(w http.ResponseWriter) {

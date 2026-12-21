@@ -18,7 +18,7 @@ type responseWriter struct {
 	http.ResponseWriter
 	statusCode int
 	resolver   *ClientIPResolver
-	clientIP   string
+	clientIP   requestIP
 	clientAddr netip.Addr
 }
 
@@ -69,12 +69,12 @@ func fixedAccessLogger(method, path string, status int) *slog.Logger {
 
 // Resolve independently for every limit check. Only the access log can reuse
 // the result, and only if it uses the same proxy trust configuration.
-func (r *ClientIPResolver) resolveForLimit(w http.ResponseWriter, req *http.Request) string {
-	ip := r.FromRequest(req)
+func (r *ClientIPResolver) resolveForLimit(w http.ResponseWriter, req *http.Request) requestIP {
 	if rw, ok := w.(*accessLogWriter); ok && rw.resolver == r {
-		rw.clientIP = ip
+		rw.clientIP = r.requestIP(req)
+		return rw.clientIP
 	}
-	return ip
+	return r.requestIP(req)
 }
 
 // Transfer limits use the parsed address. Defer formatting until a request
@@ -95,7 +95,7 @@ func (r *ClientIPResolver) resolveForTransfer(w http.ResponseWriter, req *http.R
 		if !ip.IsValid() {
 			literal = unknownClientIP
 		}
-		rw.clientIP = literal
+		rw.clientIP = requestIP{text: literal}
 		rw.clientAddr = ip
 	}
 	return ip
@@ -142,7 +142,7 @@ func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 		duration := time.Since(start)
 
 		// Copy the log fields before releasing all request-specific references.
-		status, ip, addr := rw.statusCode, rw.clientIP, rw.clientAddr
+		status, key, addr := rw.statusCode, rw.clientIP, rw.clientAddr
 		*rw = accessLogWriter{}
 		accessLogWriters.Put(rw)
 
@@ -155,12 +155,16 @@ func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 		if !logger.Enabled(ctx, slog.LevelInfo) {
 			return
 		}
+		ip := key.text
 		if ip == "" {
 			if addr.IsValid() {
 				ip = addr.String()
 			} else {
 				ip = r.clientIPResolver.FromRequest(req)
 			}
+		} else if logger != serverLogger {
+			// A replacement handler may keep the record after Handle returns.
+			ip = key.owned()
 		}
 		writeAccessLog(logger, req.Method, path, status, duration, ip)
 	})

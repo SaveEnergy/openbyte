@@ -195,9 +195,13 @@ tokens, a single clock reading can rule out a refill or cleanup.
 proxy chains and expanded IPv6. After parsing with `netip`, the resolver
 can reuse canonical IPv4 and common lowercase IPv6 text. Other forms use
 `netip` formatting, including IPv4-mapped addresses after unmapping.
-Ping copies the selected text into its response. For rate limits the
-resolver copies an address that occupies only part of a header so the
-bucket cannot retain the entire forwarding chain.
+Ping copies the selected text into its response.
+`BenchmarkRateLimitProxyChain` measures repeated admissions from a trusted
+proxy chain. Lookups and the built-in access logger can use the selected
+address directly during the request. When that address is part of a larger
+header, the limiter copies just the address before storing a bucket or
+cached denial. Replacement log handlers also receive a separate copy so
+retaining a record cannot keep the entire header alive.
 
 Each `BenchmarkStaticColdGzip` iteration populates a fresh cache of public
 text assets. Up to two embedded assets or generated theme stylesheets can

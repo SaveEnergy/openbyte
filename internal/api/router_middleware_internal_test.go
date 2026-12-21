@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -305,6 +306,55 @@ func TestUploadAccessLogIP(t *testing.T) {
 	}
 }
 
+func TestRateLimitDoesNotRetainProxyHeader(t *testing.T) {
+	const client = "2001:db8::1"
+	chain := strings.Repeat("unknown, ", 1000) + client + ", 192.0.2.2"
+	cfg := &config.Config{
+		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
+		RateLimitPerIP: 1, GlobalRateLimit: 10,
+	}
+	r := &Router{clientIPResolver: NewClientIPResolver(cfg), limiter: NewRateLimiter(cfg)}
+	check := func(source, ip string) {
+		t.Helper()
+		base, ptr := reflect.ValueOf(chain).Pointer(), reflect.ValueOf(ip).Pointer()
+		if ip != client || (ptr >= base && ptr < base+uintptr(len(chain))) {
+			t.Fatalf("%s must keep only the selected client address, got %q", source, ip)
+		}
+	}
+	var logged string
+	useAccessLogger(t, slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == "ip" {
+				logged = a.Value.String()
+			}
+			return a
+		},
+	}))
+	handler := r.LoggingMiddleware(r.applyRateLimit(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/results/ABC12345", nil)
+	req.RemoteAddr = "192.0.2.1:8080"
+	req.Header.Set("X-Forwarded-For", chain)
+	for _, want := range []int{http.StatusNoContent, http.StatusTooManyRequests, http.StatusTooManyRequests} {
+		logged = ""
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("status = %d, want %d", rec.Code, want)
+		}
+		check("log", logged)
+	}
+	denials := r.limiter.denials.Load()
+	if len(r.limiter.ipLimits) != 1 || denials == nil {
+		t.Fatal("expected a client bucket and a cached denial")
+	}
+	for ip := range r.limiter.ipLimits {
+		check("bucket", ip)
+	}
+	check("denial", denials.first.ip)
+}
+
 func TestForwardedLiteralRequiresWholeHeader(t *testing.T) {
 	resolver := NewClientIPResolver(&config.Config{
 		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
@@ -389,6 +439,31 @@ func BenchmarkClientIPResolver(b *testing.B) {
 			}
 			if got != tc.want {
 				b.Fatalf("resolved %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func BenchmarkRateLimitProxyChain(b *testing.B) {
+	for _, client := range []string{"203.0.113.1", "2001:db8::1"} {
+		b.Run(client, func(b *testing.B) {
+			cfg := &config.Config{
+				TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
+				RateLimitPerIP: 1_000_000_000, GlobalRateLimit: 1_000_000_000,
+			}
+			resolver, limiter := NewClientIPResolver(cfg), NewRateLimiter(cfg)
+			req := httptest.NewRequest(http.MethodGet, "/results/ABC12345", nil)
+			req.RemoteAddr = "192.0.2.1:8080"
+			req.Header.Set("X-Forwarded-For", "198.51.100.1, "+client+", 192.0.2.2")
+			w := httptest.NewRecorder()
+			if !limiter.allowRequest(resolver, w, req) || limiter.ipLimits[client] == nil {
+				b.Fatal("failed to seed client bucket")
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if !limiter.allowRequest(resolver, w, req) {
+					b.Fatal("unexpected rejection")
+				}
 			}
 		})
 	}

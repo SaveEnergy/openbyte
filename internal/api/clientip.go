@@ -36,19 +36,32 @@ func NewClientIPResolver(cfg *config.Config) *ClientIPResolver {
 }
 
 func (r *ClientIPResolver) FromRequest(req *http.Request) string {
+	return r.requestIP(req).owned()
+}
+
+// A canonical address may point into a much larger forwarding header.
+// Use text within the request and owned() when retaining it.
+type requestIP struct {
+	text    string
+	partial bool
+}
+
+func (ip requestIP) owned() string {
+	if ip.partial {
+		return strings.Clone(ip.text)
+	}
+	return ip.text
+}
+
+func (r *ClientIPResolver) requestIP(req *http.Request) requestIP {
 	ip, literal, partial := r.resolve(req)
 	if literal != "" {
-		if partial {
-			// A rate limit bucket can outlive the request. Copy just the
-			// selected address so it cannot retain a whole proxy chain.
-			return strings.Clone(literal)
-		}
-		return literal
+		return requestIP{text: literal, partial: partial}
 	}
 	if !ip.IsValid() {
-		return unknownClientIP
+		return requestIP{text: unknownClientIP}
 	}
-	return ip.String()
+	return requestIP{text: ip.String()}
 }
 
 // Transfers need the parsed address and can defer formatting a partial
