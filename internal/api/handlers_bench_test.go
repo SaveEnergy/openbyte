@@ -3,6 +3,9 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -135,6 +138,52 @@ func BenchmarkGetResult(b *testing.B) {
 			}
 			if !bytes.Equal(w.buf.Bytes(), rec.Body.Bytes()) {
 				b.Fatal("result response changed during benchmark")
+			}
+		})
+	}
+}
+
+// Exercise the two URLs used by branding.js with a published logo pair.
+func BenchmarkBrandLogo(b *testing.B) {
+	var light, dark bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, 256, 64))
+	if err := png.Encode(&light, img); err != nil {
+		b.Fatal(err)
+	}
+	if err := jpeg.Encode(&dark, img, nil); err != nil {
+		b.Fatal(err)
+	}
+	r := NewRouter(nil, nil)
+	s := r.themes
+	logos, err := s.resolveLogos(s.defaults.logos, "pair", light.Bytes(), dark.Bytes())
+	if err != nil {
+		b.Fatal(err)
+	}
+	snapshot, err := s.render(s.defaults.theme, logos)
+	if err != nil {
+		b.Fatal(err)
+	}
+	s.active.Store(snapshot)
+	h := r.SetupRoutes()
+	for _, tc := range []struct {
+		name, query string
+		want        []byte
+	}{
+		{"light", "", light.Bytes()},
+		{"dark", "?theme=dark", dark.Bytes()},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			req := httptest.NewRequest(http.MethodGet, brandingLogoPath+tc.query, nil)
+			var w benchJSONWriter
+			h.ServeHTTP(&w, req)
+			b.ReportAllocs()
+			for b.Loop() {
+				clear(w.hdr)
+				w.buf.Reset()
+				h.ServeHTTP(&w, req)
+			}
+			if !bytes.Equal(w.buf.Bytes(), tc.want) {
+				b.Fatal("incorrect logo")
 			}
 		})
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -194,12 +195,19 @@ func TestBrandLogosServeThemeSnapshots(t *testing.T) {
 		{"", "image/png", light.Bytes()},
 		{"?theme=light", "image/png", light.Bytes()},
 		{"?theme=dark", "image/jpeg", dark.Bytes()},
+		{"?th%65me=%64ark", "image/jpeg", dark.Bytes()},
+		{"?theme=light&theme=dark", "image/png", light.Bytes()},
+		{"?v=2&theme=dark&theme=light", "image/jpeg", dark.Bytes()},
+		{"?theme=darkness", "image/png", light.Bytes()},
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, httptest.NewRequest(method, exampleBaseURL+"/branding/logo"+tc.query, nil))
 			if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != tc.contentType || rec.Header().Get(cacheControlKey) != noStoreHeader {
 				t.Fatalf("%s %s: status=%d headers=%v", method, tc.query, rec.Code, rec.Header())
+			}
+			if got := rec.Header().Get("Content-Length"); got != strconv.Itoa(len(tc.data)) {
+				t.Fatalf("%s %s: Content-Length = %q, want %d", method, tc.query, got, len(tc.data))
 			}
 			if method == http.MethodGet && !bytes.Equal(rec.Body.Bytes(), tc.data) || method == http.MethodHead && rec.Body.Len() != 0 {
 				t.Fatalf("%s %s: unexpected logo body", method, tc.query)

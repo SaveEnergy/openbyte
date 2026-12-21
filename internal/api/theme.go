@@ -65,9 +65,9 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 			feldbergPreset:  {Name: "feldberg", PrimaryDark: "#ffcd7a", PrimaryLight: "#9c381e", SecondaryDark: "#a4eadb", SecondaryLight: "#165654"},
 		},
 	}
-	logos := &themeLogos{light: cfg.BrandLogo()}
+	logos := &themeLogos{light: newThemeLogo(cfg.BrandLogo())}
 	if cfg.BrandLogoPathDark != "" {
-		logos.dark = cfg.BrandLogoForTheme("dark")
+		logos.dark = newThemeLogo(cfg.BrandLogoForTheme("dark"))
 	}
 	s.defaultPalette = palette
 	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(new(bytes.Buffer), palette, logos.visible(), s.impressum))
@@ -210,7 +210,7 @@ func (s *siteThemes) publish(ctx context.Context, edit *themeEdit) (*themeSnapsh
 			override = &results.SavedTheme{Theme: snapshot.theme}
 			if logos != s.defaults.logos {
 				override.LogoMode = logos.mode()
-				override.LogoLight, override.LogoDark = logos.light.Data, logos.dark.Data
+				override.LogoLight, override.LogoDark = logos.light.data, logos.dark.data
 			}
 		}
 	}

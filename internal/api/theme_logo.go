@@ -26,18 +26,28 @@ type themeEdit struct {
 	light, dark []byte
 }
 
-// A missing dark variant uses the same logo for both modes.
-type themeLogos struct {
-	light, dark config.BrandLogo
+// Keep the decimal content length with the validated image bytes.
+type themeLogo struct {
+	assetBody
+	contentType string
 }
 
-func (l *themeLogos) visible() bool { return len(l.light.Data) != 0 }
+func newThemeLogo(logo config.BrandLogo) themeLogo {
+	return themeLogo{assetBody: newAssetBody(logo.Data), contentType: logo.ContentType}
+}
+
+// A missing dark variant uses the same logo for both modes.
+type themeLogos struct {
+	light, dark themeLogo
+}
+
+func (l *themeLogos) visible() bool { return len(l.light.data) != 0 }
 
 func (l *themeLogos) mode() string {
 	if !l.visible() {
 		return "wordmark"
 	}
-	if len(l.dark.Data) == 0 {
+	if len(l.dark.data) == 0 {
 		return "single"
 	}
 	return "pair"
@@ -67,21 +77,22 @@ func (s *siteThemes) resolveLogos(current *themeLogos, mode string, light, dark 
 		return nil, errInvalidLogo
 	}
 	next := *current
-	var err error
 	if light != nil {
-		next.light, err = config.ParseBrandLogo(light)
+		logo, err := config.ParseBrandLogo(light)
 		if err != nil {
 			return nil, err
 		}
+		next.light = newThemeLogo(logo)
 	}
 	if dark != nil {
-		next.dark, err = config.ParseBrandLogo(dark)
+		logo, err := config.ParseBrandLogo(dark)
 		if err != nil {
 			return nil, err
 		}
+		next.dark = newThemeLogo(logo)
 	}
 	if mode == "single" {
-		next.dark = config.BrandLogo{}
+		next.dark = themeLogo{}
 	}
 	if next.mode() != mode {
 		return nil, errInvalidLogo

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -80,6 +81,9 @@ func TestThemeLogoPublication(t *testing.T) {
 		if rec.Code != 200 || rec.Header().Get("Content-Type") != contentType || !bytes.Equal(rec.Body.Bytes(), data) {
 			t.Fatalf("%s logo mismatch, status %d, type %s", theme, rec.Code, rec.Header().Get("Content-Type"))
 		}
+		if got := rec.Header().Get("Content-Length"); got != strconv.Itoa(len(data)) {
+			t.Fatalf("%s logo Content-Length = %q, want %d", theme, got, len(data))
+		}
 	}
 	check("light", "image/png", original.Bytes())
 	pair := logoTheme + `,"logo":"pair"}`
@@ -98,6 +102,12 @@ func TestThemeLogoPublication(t *testing.T) {
 	check("light", "image/png", light.Bytes())
 	check("dark", "image/jpeg", dark.Bytes())
 	h = api.NewRouter(cfg, store).SetupRoutes()
+	// Replacing only the dark image must also replace its type and length.
+	if status := submitLogo(t, h, testToken, next+`,"logo":"pair"}`, logoPart{"dark", original.Bytes()}); status != 200 {
+		t.Fatalf("replace dark logo: %d", status)
+	}
+	check("light", "image/png", light.Bytes())
+	check("dark", "image/png", original.Bytes())
 	if rec := themeRequest(h, "PUT", adminPath, testToken, next+`,"logo":"wordmark"}`); rec.Code != 200 {
 		t.Fatalf("remove: %d", rec.Code)
 	}

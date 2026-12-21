@@ -91,16 +91,29 @@ func (r *Router) serveBrandingCSS(w http.ResponseWriter, req *http.Request) {
 
 func (r *Router) serveBrandLogo(w http.ResponseWriter, req *http.Request) {
 	logos := r.themes.active.Load().logos
-	logo := logos.light
-	if req.URL.Query().Get("theme") == "dark" && len(logos.dark.Data) > 0 {
-		logo = logos.dark
+	logo := &logos.light
+	if len(logos.dark.data) > 0 && wantsDarkLogo(req) {
+		logo = &logos.dark
 	}
-	if len(logo.Data) == 0 || logo.ContentType == "" {
+	if len(logo.data) == 0 || logo.contentType == "" {
 		w.Header().Set(headerCacheControl, valueNoStore)
 		http.NotFound(w, req)
 		return
 	}
-	writeBrandingAsset(w, req, newAssetBody(logo.Data), logo.ContentType)
+	writeBrandingAsset(w, req, logo.assetBody, logo.contentType)
+}
+
+func wantsDarkLogo(req *http.Request) bool {
+	// The page requests the plain URL or ?theme=dark. Preserve Query's
+	// decoding and first-value semantics for other clients.
+	switch req.URL.RawQuery {
+	case "", "theme=light":
+		return false
+	case "theme=dark":
+		return true
+	default:
+		return req.URL.Query().Get("theme") == "dark"
+	}
 }
 
 func writeBrandingAsset(

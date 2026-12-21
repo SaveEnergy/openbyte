@@ -110,6 +110,12 @@ return to the pool. Publication keeps an independent, immutable copy.
 authentication. `BenchmarkThemeRender` measures publication before compression
 or storage. Both alternate two colors per theme.
 
+Each validated logo keeps its content type and decimal length with its
+image bytes. The two URLs used by `branding.js` select the light or dark
+image without parsing a query map. Other queries on paired logos keep
+Go's normal decoding and first-value rules. `BenchmarkBrandLogo` exercises
+both browser URLs through the router with a published PNG and JPEG.
+
 The server retains one immutable copy of the public assets (about 1 MiB
 in the current build). Each embedded text file gets a lazy gzip cache.
 The active theme stylesheet uses the same cache mechanism when it
