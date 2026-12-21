@@ -103,10 +103,12 @@ The server retains one immutable copy of the public assets (about 1 MiB
 in the current build). Each embedded text file gets a lazy gzip cache.
 The active theme stylesheet uses the same cache mechanism when it
 exceeds 1 KiB. Each representation keeps its own `Content-Length`.
-Full responses write the selected bytes directly
-and allocate header values together in request-local storage. Conditional
-and range requests still use `http.ServeContent`, as do development files
-that can change while the server is running.
+Full responses write the selected bytes directly and allocate header
+values together in request-local storage, including the preload links
+on home and shared result pages. The router resolves the embedded home
+page once for both `/` and `/index.html`. Conditional and range requests
+still use `http.ServeContent`, as do development files that can change
+while the server is running.
 
 Full GETs of the embedded home page advertise both stylesheets,
 `openbyte.js`, `state.js` and the metadata ping in a `Link` header.

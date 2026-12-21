@@ -39,7 +39,7 @@ func newAssetBody(data []byte) assetBody {
 
 // Each full response owns one array. Cap every slice so Header.Add
 // cannot overwrite a neighboring field.
-func (body assetBody) setHeaders(h http.Header, contentType, cacheControl string, ranges bool) {
+func (body assetBody) setHeaders(h http.Header, contentType, cacheControl string, ranges bool, links ...string) {
 	n := 2 // Content-Type and Content-Length
 	if cacheControl != "" {
 		n++
@@ -55,7 +55,18 @@ func (body assetBody) setHeaders(h http.Header, contentType, cacheControl string
 		vary = h["Vary"]
 		n += len(vary) + 1
 	}
+	var priorLinks []string
+	if len(links) > 0 {
+		priorLinks = h["Link"]
+		n += len(priorLinks) + len(links)
+	}
 	fields := make([]string, n)
+	if len(links) > 0 {
+		i := copy(fields, priorLinks)
+		i += copy(fields[i:], links)
+		h["Link"] = fields[:i:i]
+		fields = fields[i:]
+	}
 	set := func(key, value string) {
 		fields[0] = value
 		h[key] = fields[:1:1]
@@ -266,12 +277,16 @@ func hasRange(h http.Header) bool {
 	return len(values) > 0 && values[0] != ""
 }
 
-func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string) {
+func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, cacheControl string, links ...string) {
 	ranged := hasRange(r.Header)
 	body := asset.content.selectBody(r.Header, ranged)
 	// Keep net/http's precondition, range and content sniffing semantics.
 	// Ordinary full responses can skip ServeContent's temporary copy buffer.
 	if asset.contentType == "" || ranged || hasCondition(r.Header) {
+		if len(links) != 0 {
+			h := w.Header()
+			h["Link"] = append(h["Link"], links...)
+		}
 		if cacheControl != "" {
 			w.Header()[headerCacheControl] = []string{cacheControl}
 		}
@@ -284,7 +299,7 @@ func (asset embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, c
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body.data))
 		return
 	}
-	body.setHeaders(w.Header(), asset.contentType, cacheControl, true)
+	body.setHeaders(w.Header(), asset.contentType, cacheControl, true, links...)
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(body.data)
@@ -459,7 +474,7 @@ func encodingQuality(header, wanted string) (float64, bool) {
 func staticPageName(name string) string {
 	switch name {
 	case "", ".", "/":
-		return "index.html"
+		return homeHTML
 	case "privacy", "results":
 		return name + ".html"
 	default:

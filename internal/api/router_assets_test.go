@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -223,7 +224,29 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 		rec := serveStaticRequest(h, "GET", path, "gzip", "")
 		links := rec.Header().Values("Link")
 		if len(links) == 0 || links[0] != want {
-			t.Errorf("%s must advertise startup resources before artwork, got %q", path, links)
+			t.Fatalf("%s must advertise startup resources before artwork, got %q", path, links)
+		}
+		links[0] = "changed"
+		rec.Header().Add("Link", "extra")
+		if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+			t.Errorf("appending Link changed Content-Type to %q", got)
+		}
+	}
+	for _, status := range []int{http.StatusOK, http.StatusNotModified} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		if status == http.StatusNotModified {
+			req.Header.Set("If-None-Match", "*")
+		}
+		rec := httptest.NewRecorder()
+		const prior = "</other.css>; rel=preload; as=style"
+		rec.Header().Add("Link", prior)
+		rec.Header().Add("Vary", "Origin")
+		h.ServeHTTP(rec, req)
+		links := rec.Header().Values("Link")
+		if rec.Code != status || len(links) < 2 || links[0] != prior || links[1] != want ||
+			!slices.Equal(rec.Header().Values("Vary"), []string{"Origin", "Accept-Encoding"}) {
+			t.Errorf("expected %d with middleware headers and preloads, got %d %v", status, rec.Code, rec.Header())
 		}
 	}
 	dev := NewRouter(nil, nil)
@@ -234,6 +257,7 @@ func TestEmbeddedHomePreloads(t *testing.T) {
 	}{
 		{h, "HEAD", "/", ""},
 		{h, "GET", "/index.html", "bytes=0-5"},
+		{h, "GET", "/%2F", ""},
 		{h, "GET", "/privacy", ""},
 		{dev.SetupRoutes(), "GET", "/", ""},
 	} {

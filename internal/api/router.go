@@ -101,40 +101,47 @@ func (r *Router) SetupRoutes() http.Handler {
 				staticHandler.serveAsset(w, req, resultsHTML)
 				return
 			}
+			var links []string
 			if req.Method == http.MethodGet && !hasRange(req.Header) {
-				h := w.Header()
 				// Start the render-blocking CSS and entry module alongside the
 				// result fetch, before the HTML parser discovers the fonts.
 				resultLink := "<" + apiV1Prefix + "/results/" + id + ">; rel=preload; as=fetch; crossorigin"
-				h["Link"] = append(h["Link"], resultLink, styleLink, brandingLink, moduleLink)
+				links = []string{resultLink, styleLink, brandingLink, moduleLink}
 			}
-			page.serve(w, req, resultsHTML, valueNoStore)
+			page.serve(w, req, resultsHTML, valueNoStore, links...)
 		}
 		mux.HandleFunc("GET /results/{id}", r.applyRateLimit(resultsPageHandler))
 	}
-	homeLink := strings.Join([]string{
-		styleLink, brandingLink,
-		"<" + embeddedRelease.url("openbyte.js") + ">; rel=modulepreload",
-		"<" + embeddedRelease.url("state.js") + ">; rel=modulepreload",
-		"<" + apiV1Prefix + "/ping?meta=1>; rel=preload; as=fetch; crossorigin",
-	}, ", ")
+	if home, ok := staticHandler.embedded[homeHTML]; ok {
+		// Start styles, modules and the readiness ping before the scene image.
+		// WEB_ROOT may use different URLs and stays on the static handler.
+		homeLink := strings.Join([]string{
+			styleLink, brandingLink,
+			"<" + embeddedRelease.url("openbyte.js") + ">; rel=modulepreload",
+			"<" + embeddedRelease.url("state.js") + ">; rel=modulepreload",
+			"<" + apiV1Prefix + "/ping?meta=1>; rel=preload; as=fetch; crossorigin",
+		}, ", ")
+		serveHome := func(w http.ResponseWriter, req *http.Request) {
+			var links []string
+			// ServeMux can also match an escaped slash on the root route.
+			if req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/"+homeHTML) &&
+				!hasRange(req.Header) {
+				links = []string{homeLink, r.themes.active.Load().preload}
+				if links[1] == "" {
+					links = links[:1]
+				}
+			}
+			home.serve(w, req, homeHTML, valueNoStore, links...)
+		}
+		mux.HandleFunc("GET /{$}", serveHome)
+		mux.HandleFunc("GET /"+homeHTML, serveHome)
+	}
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// The static allowlist intentionally cleans paths before resolving assets.
 		// Apply the privacy policy first so aliases cannot bypass an operator URL.
 		if (req.Method == http.MethodGet || req.Method == http.MethodHead) && isPrivacyPath(req.URL.Path) {
 			r.servePrivacy(w, req, staticHandler)
 			return
-		}
-		// Advertise the resources needed to enable GO before the large scene
-		// image can occupy the connection. WEB_ROOT may use different URLs.
-		if req.Method == http.MethodGet && (req.URL.Path == "/" || req.URL.Path == "/index.html") &&
-			r.webFS == nil && !hasRange(req.Header) {
-			h := w.Header()
-			if scene := r.themes.active.Load().preload; scene != "" {
-				h["Link"] = append(h["Link"], homeLink, scene)
-			} else {
-				h.Add("Link", homeLink)
-			}
 		}
 		staticHandler.ServeHTTP(w, req)
 	}))

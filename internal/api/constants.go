@@ -7,5 +7,6 @@ const (
 	valueNoStore       = "no-store"
 	headerRetryAfter   = "Retry-After"
 	retryAfterSec      = "60"
+	homeHTML           = "index.html"
 	resultsHTML        = "results.html"
 )
