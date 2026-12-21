@@ -247,14 +247,16 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		http.NotFound(w, r)
 		return
 	}
+	modTime := stat.ModTime()
 	vary := compressibleAsset(name)
 	if vary {
 		w.Header().Add("Vary", "Accept-Encoding")
 	}
-	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) {
-		data, err := h.gzipAsset(f, name, stat.Size(), stat.ModTime())
+	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) &&
+		!webRootSkipsBody(r.Header, w.Header(), modTime) {
+		data, err := h.gzipAsset(f, name, stat.Size(), modTime)
 		if err == nil {
-			http.ServeContent(&staticGzipResponseWriter{w}, r, name, stat.ModTime(), bytes.NewReader(data))
+			http.ServeContent(&staticGzipResponseWriter{w}, r, name, modTime, bytes.NewReader(data))
 			return
 		}
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -262,7 +264,36 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	}
-	http.ServeContent(w, r, name, stat.ModTime(), f)
+	http.ServeContent(w, r, name, modTime, f)
+}
+
+// For GET and HEAD, skip gzip only when ServeContent is certain to return
+// 304 or 412. It still selects the status and writes the response headers.
+func webRootSkipsBody(req, response http.Header, modTime time.Time) bool {
+	none := firstHeader(req, "If-None-Match")
+	if none == "*" {
+		return true
+	}
+	match := firstHeader(req, "If-Match")
+	if match != "" && !strings.Contains(match, "*") && firstHeader(response, "Etag") == "" {
+		return true
+	}
+	// ServeContent ignores unknown timestamps and compares whole seconds.
+	// Each tag condition takes precedence over its corresponding date.
+	if modTime.IsZero() || modTime.Equal(time.Unix(0, 0)) {
+		return false
+	}
+	if since := firstHeader(req, "If-Modified-Since"); none == "" && since != "" {
+		if t, err := http.ParseTime(since); err == nil && modTime.Unix() <= t.Unix() {
+			return true
+		}
+	}
+	if since := firstHeader(req, "If-Unmodified-Since"); match == "" && since != "" {
+		if t, err := http.ParseTime(since); err == nil && modTime.Unix() > t.Unix() {
+			return true
+		}
+	}
+	return false
 }
 
 func compressibleAsset(name string) bool {
@@ -378,6 +409,19 @@ func (w *staticGzipResponseWriter) WriteHeader(status int) {
 		w.Header().Set("Content-Encoding", "gzip")
 	}
 	w.ResponseWriter.WriteHeader(status)
+}
+
+// ServeContent's CopyN hides bytes.Reader.WriteTo behind a LimitedReader.
+// Write the cached bytes directly only if the entire remainder fits exactly.
+func (w *staticGzipResponseWriter) ReadFrom(r io.Reader) (int64, error) {
+	if limited, ok := r.(*io.LimitedReader); ok {
+		if src, ok := limited.R.(*bytes.Reader); ok && limited.N == int64(src.Len()) {
+			n, err := src.WriteTo(w.ResponseWriter)
+			limited.N -= n
+			return n, err
+		}
+	}
+	return io.Copy(w.ResponseWriter, r)
 }
 
 func (h *staticAssetHandler) gzipAsset(f io.Reader, name string, size int64, modTime time.Time) ([]byte, error) {

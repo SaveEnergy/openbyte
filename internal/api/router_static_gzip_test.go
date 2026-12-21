@@ -356,6 +356,66 @@ func TestCachedAssetHeaders(t *testing.T) {
 	}
 }
 
+func TestWebRootConditionalGzip(t *testing.T) {
+	const name = "openbyte.js"
+	mod := time.Unix(1_700_000_000, 900_000_000)
+	date := mod.UTC().Format(http.TimeFormat)
+	older := mod.Add(-time.Second).UTC().Format(http.TimeFormat)
+	data := []byte("const test = 1;")
+	for _, tc := range []struct {
+		name    string
+		modTime time.Time
+		headers http.Header
+		status  int
+	}{
+		{"same second", mod, http.Header{"If-Modified-Since": {date}}, 304},
+		{"changed", mod, http.Header{"If-Unmodified-Since": {older}}, 412},
+		{"exists", mod, http.Header{"If-None-Match": {"*"}}, 304},
+		{"missing tag", mod, http.Header{"If-Match": {`"old"`}}, 412},
+		{"stale", mod, http.Header{"If-Modified-Since": {older}}, 200},
+		{"invalid", mod, http.Header{"If-Modified-Since": {"invalid"}}, 200},
+		{"unknown", time.Time{}, http.Header{"If-Modified-Since": {date}}, 200},
+		{"epoch", time.Unix(0, 0), http.Header{"If-Modified-Since": {date}}, 200},
+		{"tag overrides date", mod, http.Header{"If-None-Match": {`"old"`}, "If-Modified-Since": {date}}, 200},
+		{"match overrides date", mod, http.Header{"If-Match": {"*"}, "If-Unmodified-Since": {older}}, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newStaticAllowlistHandler(http.FS(fstest.MapFS{
+				name: &fstest.MapFile{Data: data, ModTime: tc.modTime},
+			}))
+			req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
+			req.Header = tc.headers
+			req.Header.Set("Accept-Encoding", "gzip")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.status || rec.Header().Get("Vary") != "Accept-Encoding" {
+				t.Fatalf("got %d %v", rec.Code, rec.Header())
+			}
+			if tc.status != http.StatusOK {
+				if len(h.gzipCache) != 0 || rec.Body.Len() != 0 || rec.Header().Get("Content-Encoding") != "" {
+					t.Fatal("bodyless response prepared gzip data")
+				}
+			} else if rec.Header().Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzipBody(t, rec.Body.Bytes()), data) {
+				t.Fatal("expected the current gzip representation")
+			}
+		})
+	}
+}
+
+func TestStaticGzipCopyLimits(t *testing.T) {
+	rec := httptest.NewRecorder()
+	w := &staticGzipResponseWriter{rec}
+	src := bytes.NewReader([]byte("abcdef"))
+	for _, want := range []string{"ab", "cdef"} {
+		rec.Body.Reset()
+		limit := &io.LimitedReader{R: src, N: int64(len(want))}
+		n, err := io.Copy(w, limit)
+		if err != nil || n != int64(len(want)) || limit.N != 0 || rec.Body.String() != want {
+			t.Fatalf("copy %q: wrote %q, n=%d remaining=%d err=%v", want, rec.Body.String(), n, limit.N, err)
+		}
+	}
+}
+
 func TestWebRootGzipColdReadDoesNotBlockOtherAssets(t *testing.T) {
 	h := newStaticAllowlistHandler(http.FS(web.Assets))
 	ready := serveStaticRequest(h, http.MethodGet, "/base.css", "gzip", "")

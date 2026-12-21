@@ -96,6 +96,52 @@ func BenchmarkHomeGzipBurst(b *testing.B) {
 	}
 }
 
+// Include opening and statting a real WEB_ROOT file on every request.
+func BenchmarkWebRootResponse(b *testing.B) {
+	const name = "openbyte.js"
+	root := b.TempDir()
+	path := filepath.Join(root, name)
+	if err := os.WriteFile(path, embeddedRelease.files[name], 0600); err != nil {
+		b.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, header, value string
+		status              int
+	}{
+		{"unchanged", "If-Modified-Since", info.ModTime().UTC().Format(http.TimeFormat), http.StatusNotModified},
+		{"failed", "If-Match", `"old"`, http.StatusPreconditionFailed},
+		{"cached", "", "", http.StatusOK},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			h := newStaticAllowlistHandler(http.Dir(root))
+			req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			if tc.header != "" {
+				req.Header.Set(tc.header, tc.value)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				b.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+			var w benchJSONWriter
+			b.ReportAllocs()
+			for b.Loop() {
+				if tc.status != http.StatusOK {
+					clear(h.gzipCache)
+				}
+				clear(w.hdr)
+				w.buf.Reset()
+				h.ServeHTTP(&w, req)
+			}
+		})
+	}
+}
+
 // Exercise the real WEB_ROOT file reader on a cache miss. An in-memory
 // reader would skip the os.File.WriteTo path that can allocate a copy buffer.
 func BenchmarkWebRootColdGzip(b *testing.B) {

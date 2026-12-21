@@ -246,6 +246,11 @@ Each writer reuses up to 32 KiB of output capacity and hands larger buffers
 to the cache. `WEB_ROOT` files use a separate pool with 32 KiB input buffers
 so slow reads cannot occupy the embedded slots. `BenchmarkWebRootColdGzip`
 measures recompression of a changed script from an open file.
+`BenchmarkWebRootResponse` includes opening the file and checking its metadata.
+It measures cold 304 and 412 responses and a cached gzip GET. When a date or
+tag condition guarantees a bodyless response, the handler skips compression
+and lets `http.ServeContent` select the status. Full gzip responses can write
+the cached bytes directly when the copy limit matches their length.
 
 `BenchmarkHomeGzipBurst` serves the HTML followed by four concurrent asset
 requests. To include writer construction, run a single iteration in a fresh
