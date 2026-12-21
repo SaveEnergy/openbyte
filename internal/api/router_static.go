@@ -261,22 +261,31 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) {
 		match := firstHeader(r.Header, "If-Match")
 		none := firstHeader(r.Header, "If-None-Match")
-		tagged := match != "" || none != ""
 		status, lastModified := webRootDateStatus(r.Header, modTime, match, none)
-		if tagged && (status != http.StatusOK || none == "*" ||
-			match != "" && !strings.Contains(match, "*") && firstHeader(w.Header(), "Etag") == "") {
-			// A tag can change which precondition fails. Let ServeContent
-			// decide between 304 and 412 without preparing gzip data.
-			http.ServeContent(w, r, name, modTime, f)
+		checkTags := false
+		if match != "" || none != "" {
+			tags := assetTagStatus(match, none, w.Header())
+			// Let Go resolve competing preconditions without compressing a
+			// body. If-None-Match: * also rules out a body when If-Match
+			// contains a list whose outcome is still unknown.
+			if status != http.StatusOK || none == "*" ||
+				tags == http.StatusNotModified || tags == http.StatusPreconditionFailed {
+				http.ServeContent(w, r, name, modTime, f)
+				return
+			}
+			checkTags = tags == 0
+		}
+		if status == http.StatusNotModified {
+			writeNotModified(w, lastModified)
 			return
 		}
-		if status != http.StatusOK {
-			writeWebRootDateStatus(w, status, lastModified)
+		if status == http.StatusPreconditionFailed {
+			w.Header()["Last-Modified"] = []string{lastModified}
+			w.WriteHeader(status)
 			return
 		}
 		version, err := h.gzipAsset(f, name, stat.Size(), modTime)
 		if err == nil {
-			checkTags := tagged && webRootNeedsTagCheck(match, none, w.Header())
 			version.serve(w, r, name, modTime, checkTags)
 			return
 		}
@@ -316,33 +325,62 @@ func (v gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name stri
 	}
 }
 
-// A matching If-None-Match must contain either a wildcard or the current
-// tag without its optional weak prefix. Leave all possible matches to Go.
-func webRootNeedsTagCheck(match, none string, response http.Header) bool {
-	if match != "" && match != "*" {
-		return true
-	}
-	if none == "" {
+// isQuotedETag checks one opaque tag (RFC 9110, section 8.8.3).
+// Equality alone could accept a list or a malformed middleware value.
+func isQuotedETag(value string) bool {
+	if len(value) < 2 || value[0] != '"' || value[len(value)-1] != '"' {
 		return false
 	}
-	tag := firstHeader(response, "Etag")
-	return strings.Contains(none, "*") || tag != "" && strings.Contains(none, strings.TrimPrefix(tag, "W/"))
+	for i := 1; i < len(value)-1; i++ {
+		if c := value[i]; c < 0x21 || c == '"' || c == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
-func writeWebRootDateStatus(w http.ResponseWriter, status int, lastModified string) {
-	h := w.Header()
-	// As in ServeContent, only a 304 removes representation headers.
-	if status == http.StatusNotModified {
-		delete(h, headerContentType)
-		delete(h, "Content-Length")
-		delete(h, "Content-Encoding")
+// assetTagStatus checks If-Match (strong) before If-None-Match (weak).
+// A match requires either a wildcard or the tag itself somewhere in
+// the field. Return zero for possible matches we cannot decide here,
+// leaving list parsing and unusual syntax to ServeContent.
+func assetTagStatus(match, none string, response http.Header) int {
+	if match != "" && match != "*" {
+		tag := firstHeader(response, "Etag")
+		if !strings.Contains(match, "*") && (tag == "" || !strings.Contains(match, tag)) {
+			return http.StatusPreconditionFailed
+		}
+		if match != tag || !isQuotedETag(match) {
+			return 0
+		}
 	}
-	if status == http.StatusNotModified && firstHeader(h, "Etag") != "" {
+	if none == "*" {
+		return http.StatusNotModified
+	}
+	if none != "" {
+		tag := strings.TrimPrefix(firstHeader(response, "Etag"), "W/")
+		if tag != "" && strings.TrimPrefix(none, "W/") == tag && isQuotedETag(tag) {
+			return http.StatusNotModified
+		}
+		if strings.Contains(none, "*") || tag != "" && strings.Contains(none, tag) {
+			return 0
+		}
+	}
+	return http.StatusOK
+}
+
+// Match ServeContent's 304 header cleanup. Embedded files have no
+// modification time, so preserve any existing date unless an ETag wins.
+func writeNotModified(w http.ResponseWriter, lastModified string) {
+	h := w.Header()
+	delete(h, headerContentType)
+	delete(h, "Content-Length")
+	delete(h, "Content-Encoding")
+	if firstHeader(h, "Etag") != "" {
 		delete(h, "Last-Modified")
-	} else {
+	} else if lastModified != "" {
 		h["Last-Modified"] = []string{lastModified}
 	}
-	w.WriteHeader(status)
+	w.WriteHeader(http.StatusNotModified)
 }
 
 // Each entity tag takes precedence over its corresponding date. As in
@@ -412,7 +450,12 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 		body.setHeaders(h, asset.contentType, cacheControl, true, links...)
 		w.WriteHeader(http.StatusOK)
 		if r.Method == http.MethodGet {
-			_, _ = w.Write(body.data)
+			if len(body.data) > 32<<10 && firstHeader(h, "Etag") != "" &&
+				(firstHeader(r.Header, "If-None-Match") != "" || firstHeader(r.Header, "If-Match") != "") {
+				writeEmbeddedChunks(w, body.data)
+			} else {
+				_, _ = w.Write(body.data)
+			}
 		}
 		return
 	}
@@ -434,16 +477,15 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 	if partial.data != nil {
 		w.WriteHeader(http.StatusPartialContent)
 		if r.Method == http.MethodGet {
-			// Match ServeContent's maximum write size and stop on short writes.
-			for chunk := range slices.Chunk(partial.data, 32<<10) {
-				if _, err := bytes.NewReader(chunk).WriteTo(w); err != nil {
-					return
-				}
-			}
+			writeEmbeddedChunks(w, partial.data)
 		}
 		return
 	}
-	if status == http.StatusNotModified || status == http.StatusPreconditionFailed {
+	if status == http.StatusNotModified {
+		writeNotModified(w, "")
+		return
+	}
+	if status == http.StatusPreconditionFailed {
 		w.WriteHeader(status)
 		return
 	}
@@ -468,6 +510,15 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 	if reusable {
 		*reply = conditionalResponse{}
 		conditionalResponses.Put(reply)
+	}
+}
+
+// Preserve ServeContent's maximum write size and stop on short writes.
+func writeEmbeddedChunks(w http.ResponseWriter, data []byte) {
+	for chunk := range slices.Chunk(data, 32<<10) {
+		if _, err := bytes.NewReader(chunk).WriteTo(w); err != nil {
+			return
+		}
 	}
 }
 
@@ -601,31 +652,14 @@ func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, va
 // Embedded files exist and have no modification date. Check If-Match first.
 func embeddedStatus(req, response http.Header, ranged bool) int {
 	match := firstHeader(req, "If-Match")
-	if match != "" && match != "*" {
-		if !strings.Contains(match, "*") && firstHeader(response, "Etag") == "" {
-			return http.StatusPreconditionFailed
-		}
-		return 0
-	}
 	none := firstHeader(req, "If-None-Match")
-	if none == "*" {
-		// Leave removal of representation headers and ETag handling to
-		// ServeContent if middleware supplied any of these fields.
-		_, hasType := response[headerContentType]
-		_, hasLength := response["Content-Length"]
-		_, hasEncoding := response["Content-Encoding"]
-		if hasType || hasLength || hasEncoding || firstHeader(response, "Etag") != "" {
-			return 0
+	if match != "" || none != "" {
+		if status := assetTagStatus(match, none, response); status != http.StatusOK {
+			return status
 		}
-		return http.StatusNotModified
-	}
-	if none != "" && (strings.Contains(none, "*") || firstHeader(response, "Etag") != "") {
-		return 0
-	}
-	// Embedded files have zero modtime. Ranges already preserve a preset
-	// type and handle length separately, so date headers need no lookup.
-	if match == "" && none == "" && (ranged ||
-		firstHeader(req, "If-Modified-Since") == "" && firstHeader(req, "If-Unmodified-Since") == "") {
+	} else if ranged || firstHeader(req, "If-Modified-Since") == "" && firstHeader(req, "If-Unmodified-Since") == "" {
+		// Embedded files have zero modtime. Ranges already preserve
+		// a preset type and handle length separately.
 		return http.StatusOK
 	}
 	// On conditional requests, preserve ServeContent's handling of type

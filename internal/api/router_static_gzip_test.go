@@ -304,7 +304,7 @@ func TestEmbeddedConditionalWrites(t *testing.T) {
 			rec := httptest.NewRecorder()
 			rec.Header().Set("ETag", `"live"`)
 			w := assetWriter{rec, func(p []byte) (int, error) {
-				if len(p) == 0 || len(p) > len(want) || &p[0] != &want[0] {
+				if len(p) == 0 || len(p) > 32<<10 || len(p) > len(want) || &p[0] != &want[0] {
 					t.Fatal("expected a direct write from the selected representation")
 				}
 				want = want[len(p):]
@@ -377,8 +377,8 @@ func TestEmbeddedMultipartRange(t *testing.T) {
 }
 
 func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
-	// The filesystem handler uses ServeContent even for full responses.
-	// Compare files whose bytes are identical in both modes.
+	// Compare files whose bytes are identical in both modes, including
+	// byte ranges that the filesystem handler delegates to ServeContent.
 	embedded := newStaticAllowlistHandler(nil)
 	files := newStaticAllowlistHandler(http.FS(web.Assets))
 	for _, path := range []string{"/openbyte.js", "/fonts/dm-sans-latin.woff2"} {
@@ -403,6 +403,8 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 			{"GET", "gzip", "If-None-Match", `"old", *`, nil},
 			{"GET", "gzip", "If-None-Match", `W/"live"`, http.Header{"Etag": {`"live"`}}},
 			{"GET", "gzip", "If-None-Match", `"old"`, http.Header{"Etag": {`"live"`}, "Vary": {"Origin"}}},
+			{"GET", "gzip", "If-None-Match", `"old", W/"older"`, http.Header{"Etag": {`W/"live"`}}},
+			{"HEAD", "gzip", "If-Match", `"old", "live"`, http.Header{"Etag": {`"live"`}}},
 			{"GET", "gzip", "If-Modified-Since", date, http.Header{"Content-Type": nil}},
 			{"HEAD", "identity", "If-Match", "*", http.Header{"Content-Encoding": {"custom"}}},
 			{"GET", "gzip", "Range", "bytes=10-20", nil},
@@ -563,6 +565,49 @@ func TestWebRootConditionalGzip(t *testing.T) {
 	}
 }
 
+func TestAssetTagPreconditions(t *testing.T) {
+	const name = "openbyte.js"
+	data := []byte("const test = 1;")
+	embedded := newStaticAllowlistHandler(nil)
+	for _, tc := range []struct {
+		tag, match, none string
+	}{
+		{`"live"`, `"old"`, "*"},
+		{`"live"`, `"live"`, `W/"live"`},
+		{`W/"live"`, "", `"live"`},
+		{`"a,b"`, "", `"a,b"`},
+		{`""`, "", `W/""`},
+		{`W/"live"`, `"live"`, ""},
+		{`"live"`, `"old", "other"`, ""},
+	} {
+		h := newStaticAllowlistHandler(http.FS(fstest.MapFS{name: &fstest.MapFile{Data: data}}))
+		req := httptest.NewRequest("GET", "/"+name, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		req.Header.Set("If-Match", tc.match)
+		req.Header.Set("If-None-Match", tc.none)
+		recorder := func() *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			rec.Header().Set("ETag", tc.tag)
+			rec.Header().Set("Last-Modified", "previous")
+			rec.Header().Set("Content-Length", "42")
+			return rec
+		}
+		want := recorder()
+		want.Header().Add("Vary", "Accept-Encoding")
+		http.ServeContent(want, req, name, time.Time{}, bytes.NewReader(data))
+		for _, handler := range []*staticAssetHandler{embedded, h} {
+			got := recorder()
+			handler.ServeHTTP(got, req)
+			if got.Code != want.Code || got.Body.Len() != 0 || !reflect.DeepEqual(got.Header(), want.Header()) {
+				t.Fatalf("%+v: got %d %v, want %d %v", tc, got.Code, got.Header(), want.Code, want.Header())
+			}
+		}
+		if len(h.gzipCache) != 0 {
+			t.Fatalf("%+v: prepared gzip data for a bodyless request", tc)
+		}
+	}
+}
+
 func TestWebRootValidatorHeaders(t *testing.T) {
 	const name = "openbyte.js"
 	mod := time.Unix(1_700_000_000, 900_000_000)
@@ -579,6 +624,10 @@ func TestWebRootValidatorHeaders(t *testing.T) {
 		{"If-None-Match", `"current"`, `W/"current"`},
 		{"If-None-Match", `"old", *`, `"current"`},
 		{"If-None-Match", `"old"`, `W/"current"`},
+		{"If-None-Match", `"bad tag"`, `"bad tag"`},
+		{"If-None-Match", `"one","two"`, `"one","two"`},
+		{"If-Match", `W/"current"`, `W/"current"`},
+		{"If-Match", `"current"`, `"current"`},
 	} {
 		req := httptest.NewRequest("GET", "/"+name, nil)
 		req.Header.Set("Accept-Encoding", "gzip")

@@ -126,20 +126,19 @@ on home and shared result pages. The router resolves the embedded home
 and privacy pages once at startup. A configured `PRIVACY_URL` still takes
 precedence over the bundled page. `BenchmarkPrivacyPage` measures a warm
 GET to `/privacy` through the full router. Embedded files have no modification
-time, so date validators alone still allow a direct write. The same applies
-to `If-Match: *` and to specific `If-None-Match` tags when the response has
-no ETag. For embedded files without an ETag, a specific `If-Match`
-without a wildcard can fail immediately with 412. After checking `If-Match`,
-the router can also answer `If-None-Match: *` with 304 when no representation
-headers need removal. The router groups preload links and cache headers in
-one allocation when middleware has not supplied links or Vary values.
-The router checks these preconditions before range selection. More complex
-conditions still use `http.ServeContent`.
-A 304 or 412 skips compression even on a
-cold cache. A successful HEAD still selects the same encoding and
-length as GET. When `ServeContent` sends a full embedded file after checking
-the conditions, it writes the selected bytes in chunks of at most 32 KiB
-without a temporary copy buffer. Embedded requests that reach `ServeContent`
+time, so date validators alone still allow a direct write. The router
+checks `If-Match` before `If-None-Match` and both before range selection.
+When middleware supplies an ETag, the router can resolve a single matching
+tag using strong comparison for `If-Match` and weak comparison for
+`If-None-Match`. It also handles wildcards and rules out matches when
+neither the tag nor a wildcard appears in the field. Possible matches in
+lists and ambiguous syntax still go through `http.ServeContent`.
+The router groups preload links and cache headers in one allocation when
+middleware has not supplied links or Vary values. A 304 or 412 skips
+compression even on a cold cache. A successful HEAD still selects the
+same encoding and length as GET. Full responses that previously needed
+`ServeContent` to check a middleware ETag retain its 32 KiB write limit
+and stop on short writes. Embedded requests that reach `ServeContent`
 reuse a response wrapper and reader, cleared after each use. Comma-separated
 ranges and repeated Range fields keep a private reader because multipart
 writes can outlive the handler.
@@ -280,10 +279,11 @@ version keeps its compressed length and formatted modification time with
 its bytes. For gzip GET and HEAD requests without a range, the handler
 checks date conditions before compression. An exact match for the current
 HTTP date avoids parsing it. Older date formats use `http.ParseTime`.
-When the dates permit a full response and any ETag conditions clearly
-pass, the handler can use the cached headers directly. Possible tag
-matches, conflicting validators, ranges and content type or encoding
-overrides on full responses retain `http.ServeContent` handling.
+The same tag checks used for embedded assets let the handler skip
+compression for known 304 and 412 responses and send cached headers
+directly when the conditions pass. Unresolved tag lists, conflicting
+validators, ranges and content type or encoding overrides on full
+responses retain `http.ServeContent` handling.
 
 `BenchmarkHomeGzipBurst` serves the HTML followed by four concurrent asset
 requests. To include writer construction, run a single iteration in a fresh
