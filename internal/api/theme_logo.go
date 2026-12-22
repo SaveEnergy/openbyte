@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/saveenergy/openbyte/internal/config"
 	"github.com/saveenergy/openbyte/internal/results"
@@ -26,14 +27,36 @@ type themeEdit struct {
 	light, dark []byte
 }
 
-// Keep the decimal content length with the validated image bytes.
+// Each image is either a read-only deployment snapshot or owned bytes
+// from an upload or SQLite. Both cache the decimal length for GET and HEAD.
 type themeLogo struct {
-	assetBody
-	contentType string
+	data                []byte
+	deployment          *config.LogoSnapshot
+	contentType, length string
 }
 
 func newThemeLogo(logo config.BrandLogo) themeLogo {
-	return themeLogo{assetBody: newAssetBody(logo.Data), contentType: logo.ContentType}
+	return themeLogo{data: logo.Data, contentType: logo.ContentType, length: strconv.Itoa(len(logo.Data))}
+}
+
+func deploymentLogo(cfg *config.Config, theme string) themeLogo {
+	logo := cfg.BrandLogoSnapshot(theme)
+	if logo.Len() == 0 {
+		return themeLogo{}
+	}
+	return themeLogo{
+		length:      strconv.Itoa(logo.Len()),
+		contentType: logo.ContentType,
+		deployment:  new(logo),
+	}
+}
+
+// A partial edit must persist the retained file too. Copy it once into the
+// new override so later edits can use the same bytes as other saved images.
+func (l *themeLogo) retainForStorage() {
+	if l.deployment != nil {
+		*l = newThemeLogo(l.deployment.Clone())
+	}
 }
 
 // A missing dark variant uses the same logo for both modes.
@@ -41,13 +64,13 @@ type themeLogos struct {
 	light, dark themeLogo
 }
 
-func (l *themeLogos) visible() bool { return len(l.light.data) != 0 }
+func (l *themeLogos) visible() bool { return l.light.contentType != "" }
 
 func (l *themeLogos) mode() string {
 	if !l.visible() {
 		return "wordmark"
 	}
-	if len(l.dark.data) == 0 {
+	if l.dark.contentType == "" {
 		return "single"
 	}
 	return "pair"

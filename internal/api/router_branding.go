@@ -92,15 +92,26 @@ func (r *Router) serveBrandingCSS(w http.ResponseWriter, req *http.Request) {
 func (r *Router) serveBrandLogo(w http.ResponseWriter, req *http.Request) {
 	logos := r.themes.active.Load().logos
 	logo := &logos.light
-	if len(logos.dark.data) > 0 && wantsDarkLogo(req) {
+	if logos.dark.contentType != "" && wantsDarkLogo(req) {
 		logo = &logos.dark
 	}
-	if len(logo.data) == 0 || logo.contentType == "" {
+	if logo.contentType == "" {
 		w.Header().Set(headerCacheControl, valueNoStore)
 		http.NotFound(w, req)
 		return
 	}
-	writeBrandingAsset(w, req, logo.assetBody, logo.contentType)
+	if !writeBrandingHeaders(w, req, assetBody{length: logo.length}, logo.contentType) {
+		return
+	}
+	var err error
+	if logo.deployment != nil {
+		_, err = logo.deployment.WriteTo(w)
+	} else {
+		_, err = w.Write(logo.data)
+	}
+	if err != nil {
+		slog.Warn("branding: write asset", "path", req.URL.Path, "error", err)
+	}
 }
 
 func wantsDarkLogo(req *http.Request) bool {
@@ -116,15 +127,19 @@ func wantsDarkLogo(req *http.Request) bool {
 	}
 }
 
+func writeBrandingHeaders(w http.ResponseWriter, req *http.Request, body assetBody, contentType string) bool {
+	body.setHeaders(w.Header(), contentType, valueNoStore, false)
+	w.WriteHeader(http.StatusOK)
+	return req.Method != http.MethodHead
+}
+
 func writeBrandingAsset(
 	w http.ResponseWriter,
 	req *http.Request,
 	body assetBody,
 	contentType string,
 ) {
-	body.setHeaders(w.Header(), contentType, valueNoStore, false)
-	w.WriteHeader(http.StatusOK)
-	if req.Method == http.MethodHead || len(body.data) == 0 {
+	if !writeBrandingHeaders(w, req, body, contentType) || len(body.data) == 0 {
 		return
 	}
 	if _, err := w.Write(body.data); err != nil {

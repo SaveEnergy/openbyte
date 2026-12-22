@@ -175,6 +175,7 @@ func TestBrandLogosServeThemeSnapshots(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	handler := api.NewRouter(cfg, nil).SetupRoutes()
 	for _, theme := range []string{"light", "dark"} {
 		copy := cfg.BrandLogoForTheme(theme)
 		copy.Data[0] ^= 0xff
@@ -182,7 +183,11 @@ func TestBrandLogosServeThemeSnapshots(t *testing.T) {
 			t.Fatal("logo snapshot is mutable")
 		}
 	}
-	handler := api.NewRouter(cfg, nil).SetupRoutes()
+	// Revalidating the configuration must not change an existing router.
+	cfg.BrandLogoPathLight, cfg.BrandLogoPathDark = darkPath, lightPath
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{lightPath, darkPath} {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)

@@ -132,6 +132,12 @@ is at most one million. Smaller images rarely justify a worker. Larger
 pairs decode sequentially to limit peak memory.
 Both images must pass full validation before publication.
 
+The router shares validated deployment images through read-only snapshots.
+Configuration getters that return writable bytes still make independent
+copies. When an admin keeps a deployment image while editing a logo pair,
+the server copies that image once to persist it with the override. Later
+edits reuse the saved bytes.
+
 Each validated logo keeps its content type and decimal length with its
 image bytes. The two URLs used by `branding.js` select the light or dark
 image without parsing a query map. Other queries on paired logos keep

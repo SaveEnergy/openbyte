@@ -48,6 +48,23 @@ type BrandLogo struct {
 	ContentType string
 }
 
+// LogoSnapshot shares validated image data without exposing a mutable slice.
+type LogoSnapshot struct {
+	data        []byte
+	ContentType string
+}
+
+func (s LogoSnapshot) Len() int { return len(s.data) }
+
+// Clone returns an independently writable copy of the validated logo.
+func (s LogoSnapshot) Clone() BrandLogo {
+	return BrandLogo{Data: bytes.Clone(s.data), ContentType: s.ContentType}
+}
+
+func (s LogoSnapshot) WriteTo(w io.Writer) (int64, error) {
+	return bytes.NewReader(s.data).WriteTo(w)
+}
+
 type rgbColor struct {
 	r uint8
 	g uint8
@@ -67,14 +84,16 @@ func (c *Config) BrandLogo() BrandLogo {
 }
 
 func (c *Config) BrandLogoForTheme(theme string) BrandLogo {
+	return c.BrandLogoSnapshot(theme).Clone()
+}
+
+// BrandLogoSnapshot remains valid after the configuration is revalidated.
+func (c *Config) BrandLogoSnapshot(theme string) LogoSnapshot {
 	logo := c.brandLogo
 	if theme == "dark" {
 		logo = c.brandLogoDark
 	}
-	return BrandLogo{
-		Data:        bytes.Clone(logo.Data),
-		ContentType: logo.ContentType,
-	}
+	return LogoSnapshot{data: logo.Data, ContentType: logo.ContentType}
 }
 
 func (c *Config) validateBranding() error {

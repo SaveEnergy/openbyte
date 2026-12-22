@@ -87,6 +87,16 @@ func TestThemeLogoPublication(t *testing.T) {
 	}
 	check("light", "image/png", original.Bytes())
 	pair := logoTheme + `,"logo":"pair"}`
+	// The retained deployment logo must survive restart without the file.
+	if status := submitLogo(t, h, testToken, pair, logoPart{"dark", dark.Bytes()}); status != 200 {
+		t.Fatalf("add dark logo: %d", status)
+	}
+	check("light", "image/png", original.Bytes())
+	check("dark", "image/jpeg", dark.Bytes())
+	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
+	check("light", "image/png", original.Bytes())
+	check("dark", "image/jpeg", dark.Bytes())
+	h = api.NewRouter(cfg, store).SetupRoutes()
 	if status := submitLogo(t, h, testToken, pair, logoPart{"light", light.Bytes()}, logoPart{"dark", dark.Bytes()}); status != 200 {
 		t.Fatalf("publish pair: %d", status)
 	}
