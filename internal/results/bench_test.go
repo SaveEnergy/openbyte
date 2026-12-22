@@ -17,6 +17,42 @@ func benchOpenStore(b *testing.B) *Store {
 	return s
 }
 
+// Keep a large light image while alternating two different dark images.
+// Only the storage layer is timed, so the blobs need no image encoding.
+func BenchmarkStoreSaveTheme(b *testing.B) {
+	for _, tc := range []struct {
+		name string
+		size int
+	}{
+		{"same-length", 1024},
+		{"resized", 2048},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			s, err := New(filepath.Join(b.TempDir(), "theme.db"), 10)
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(s.Close)
+			theme := SavedTheme{
+				Theme: Theme{Name: "classic"}, LogoMode: "pair",
+				LogoLight: make([]byte, 1<<20), LogoDark: make([]byte, 1024),
+			}
+			next := make([]byte, tc.size)
+			next[0] = 1
+			if err := s.SaveTheme(b.Context(), &theme, true); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				theme.LogoDark, next = next, theme.LogoDark
+				if err := s.SaveTheme(b.Context(), &theme, true); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkStoreSave is INSERT throughput on the results SQLite path (:memory:).
 func BenchmarkStoreSave(b *testing.B) {
 	s := benchOpenStore(b)

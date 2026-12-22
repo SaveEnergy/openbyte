@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,12 @@ func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 			},
 		},
 		{
+			name: "save theme",
+			run: func(ctx context.Context) error {
+				return store.SaveTheme(ctx, &SavedTheme{Theme: Theme{Name: "classic"}}, false)
+			},
+		},
+		{
 			name: "get",
 			run: func(ctx context.Context) error {
 				_, getErr := store.Get(ctx, "abcd1234")
@@ -129,6 +136,46 @@ func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 				t.Fatal("operation did not stop after context deadline")
 			}
 		})
+	}
+}
+
+func TestThemeLogoUpdateRollsBackAndCanRetry(t *testing.T) {
+	s, err := New(filepath.Join(t.TempDir(), "theme.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	// A save must work with just one available connection, even on first use.
+	s.db.SetMaxOpenConns(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	before := SavedTheme{
+		Theme: Theme{Name: "classic"}, LogoMode: "pair",
+		LogoLight: []byte("light"), LogoDark: []byte("dark"),
+	}
+	if err := s.SaveTheme(ctx, &before, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER reject_update BEFORE UPDATE ON site_logo
+		BEGIN SELECT RAISE(ABORT, 'logo rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	after := before
+	after.Name, after.LogoDark = "feldberg", []byte("dusk")
+	if err := s.SaveTheme(ctx, &after, true); err == nil || !strings.Contains(err.Error(), "logo rejected") {
+		t.Fatalf("expected rejected logo update, got %v", err)
+	}
+	if got, err := s.LoadTheme(ctx); err != nil || !reflect.DeepEqual(got, &before) {
+		t.Fatalf("theme after rollback = %+v, error %v", got, err)
+	}
+	if _, err := s.db.ExecContext(ctx, "DROP TRIGGER reject_update"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveTheme(ctx, &after, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.LoadTheme(ctx); err != nil || !reflect.DeepEqual(got, &after) {
+		t.Fatalf("theme after retry = %+v, error %v", got, err)
 	}
 }
 

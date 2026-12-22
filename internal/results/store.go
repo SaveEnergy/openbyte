@@ -31,6 +31,8 @@ type Store struct {
 	db         *sql.DB
 	insert     *sql.Stmt
 	lookup     *sql.Stmt
+	putTheme   *sql.Stmt
+	putLogo    *sql.Stmt
 	writeSlot  chan struct{}
 	maxResults int
 	stopCh     chan struct{}

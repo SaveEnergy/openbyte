@@ -138,6 +138,13 @@ copies. When an admin keeps a deployment image while editing a logo pair,
 the server copies that image once to persist it with the override. Later
 edits reuse the saved bytes.
 
+SQLite prepares palette and logo writes on first use. Both still commit in
+one transaction. Logo-only edits can leave the palette page untouched.
+Updating the logo row lets SQLite skip unchanged overflow
+pages when the record length stays the same. A change in length can still
+rewrite both images. `BenchmarkStoreSaveTheme` measures both cases with a
+1 MiB light image and alternating dark images in a file-backed database.
+
 Each validated logo keeps its content type and decimal length with its
 image bytes. The two URLs used by `branding.js` select the light or dark
 image without parsing a query map. Other queries on paired logos keep

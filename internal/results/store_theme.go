@@ -25,6 +25,19 @@ type SavedTheme struct {
 	LogoLight, LogoDark []byte
 }
 
+// Update existing rows in place. REPLACE would delete and reinsert them,
+// writing even an unchanged palette or an identical pair of logos to WAL.
+const putThemeSQL = `INSERT INTO site_theme
+	(id, name, primary_dark, primary_light, secondary_dark, secondary_light)
+	VALUES (1, ?, ?, ?, ?, ?)
+	ON CONFLICT(id) DO UPDATE SET name=excluded.name,
+		primary_dark=excluded.primary_dark, primary_light=excluded.primary_light,
+		secondary_dark=excluded.secondary_dark, secondary_light=excluded.secondary_light`
+
+// SQLite can skip unchanged overflow pages when the record size stays the same.
+const putLogoSQL = `INSERT INTO site_logo (id, mode, light, dark) VALUES (1, ?, ?, ?)
+	ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, light=excluded.light, dark=excluded.dark`
+
 func (s *Store) LoadTheme(ctx context.Context) (*SavedTheme, error) {
 	var theme SavedTheme
 	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
@@ -44,6 +57,9 @@ func (s *Store) LoadTheme(ctx context.Context) (*SavedTheme, error) {
 // for color-only edits. A nil theme restores all deployment defaults.
 func (s *Store) SaveTheme(ctx context.Context, theme *SavedTheme, replaceLogo bool) error {
 	return s.retryWrite(ctx, time.Now().Add(busyRetryBudget), func() error {
+		if err := s.prepareThemeWrites(ctx, theme, replaceLogo); err != nil {
+			return err
+		}
 		tx, err := s.db.BeginTx(ctx, nil)
 		if err != nil {
 			return err
@@ -52,10 +68,8 @@ func (s *Store) SaveTheme(ctx context.Context, theme *SavedTheme, replaceLogo bo
 		if theme == nil {
 			_, err = tx.ExecContext(ctx, "DELETE FROM site_theme WHERE id = 1")
 		} else {
-			_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO site_theme
-				(id, name, primary_dark, primary_light, secondary_dark, secondary_light)
-				VALUES (1, ?, ?, ?, ?, ?)`, theme.Name, theme.PrimaryDark, theme.PrimaryLight,
-				theme.SecondaryDark, theme.SecondaryLight)
+			_, err = tx.StmtContext(ctx, s.putTheme).ExecContext(ctx, theme.Name,
+				theme.PrimaryDark, theme.PrimaryLight, theme.SecondaryDark, theme.SecondaryLight)
 		}
 		if err != nil {
 			return err
@@ -63,12 +77,36 @@ func (s *Store) SaveTheme(ctx context.Context, theme *SavedTheme, replaceLogo bo
 		if theme == nil || (replaceLogo && theme.LogoMode == "") {
 			_, err = tx.ExecContext(ctx, "DELETE FROM site_logo WHERE id = 1")
 		} else if replaceLogo {
-			_, err = tx.ExecContext(ctx, `INSERT OR REPLACE INTO site_logo (id, mode, light, dark)
-				VALUES (1, ?, ?, ?)`, theme.LogoMode, theme.LogoLight, theme.LogoDark)
+			_, err = tx.StmtContext(ctx, s.putLogo).ExecContext(ctx,
+				theme.LogoMode, theme.LogoLight, theme.LogoDark)
 		}
 		if err != nil {
 			return err
 		}
 		return tx.Commit()
 	})
+}
+
+// The write slot serializes first use. Prepare before BeginTx so a save
+// never holds one connection while waiting for another. DB.Close releases
+// these statements with their connections even if shutdown races a save.
+func (s *Store) prepareThemeWrites(ctx context.Context, theme *SavedTheme, replaceLogo bool) error {
+	if theme == nil {
+		return nil
+	}
+	if s.putTheme == nil {
+		stmt, err := s.db.PrepareContext(ctx, putThemeSQL)
+		if err != nil {
+			return err
+		}
+		s.putTheme = stmt
+	}
+	if replaceLogo && theme.LogoMode != "" && s.putLogo == nil {
+		stmt, err := s.db.PrepareContext(ctx, putLogoSQL)
+		if err != nil {
+			return err
+		}
+		s.putLogo = stmt
+	}
+	return nil
 }
