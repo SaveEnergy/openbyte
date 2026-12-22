@@ -35,6 +35,8 @@ func respondJSON(w http.ResponseWriter, data any, statusCode int) {
 	marshalAndWriteJSON(w, data, statusCode)
 }
 
+const maxPooledJSONBytes = 4 << 10
+
 var jsonResponseBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
 func marshalAndWriteJSON(w http.ResponseWriter, data any, statusCode int) {
@@ -49,9 +51,13 @@ func marshalAndWriteJSON(w http.ResponseWriter, data any, statusCode int) {
 	// Encode appends a newline. Keep the exact json.Marshal wire format.
 	payload := buf.Bytes()
 	writeJSONBody(w, payload[:len(payload)-1], statusCode)
+	releaseJSONBuffer(buf)
+}
+
+func releaseJSONBuffer(buf *bytes.Buffer) {
 	// Erase result addresses after Write returns. Drop oversized buffers.
-	if buf.Cap() <= 4<<10 {
-		clear(payload)
+	if buf.Cap() <= maxPooledJSONBytes {
+		clear(buf.Bytes())
 		buf.Reset()
 		jsonResponseBuffers.Put(buf)
 	}

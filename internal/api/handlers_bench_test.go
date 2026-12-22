@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saveenergy/openbyte/internal/config"
 	"github.com/saveenergy/openbyte/internal/results"
@@ -78,6 +79,32 @@ func BenchmarkDecodeResult(b *testing.B) {
 				if req.DownloadMbps != 555.123 || req.ServerName != "openByte" {
 					b.Fatal("incorrect decoded result")
 				}
+			}
+		})
+	}
+}
+
+// Measure a shared result after lookup, including the write and buffer cleanup.
+func BenchmarkResultJSON(b *testing.B) {
+	for _, name := range []string{"browser", "escaped"} {
+		b.Run(name, func(b *testing.B) {
+			r := results.Result{
+				ID: "B7I3q5Z1", DownloadMbps: 555.123, UploadMbps: 123.899, LatencyMs: 3.55, JitterMs: 0.86,
+				LoadedLatencyMs: 32, BufferbloatGrade: "A", IPv4: "192.0.2.1", IPv6: "2001:db8::1",
+				ServerName: "openByte", CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC),
+			}
+			if name == "escaped" {
+				r.ServerName = "München <B> & C"
+			}
+			var w benchJSONWriter
+			b.ReportAllocs()
+			for b.Loop() {
+				w.buf.Reset()
+				writeResultJSON(&w, &r)
+			}
+			want, err := json.Marshal(&r)
+			if err != nil || !bytes.Equal(w.buf.Bytes(), want) {
+				b.Fatal("incorrect result response")
 			}
 		})
 	}

@@ -445,8 +445,14 @@ options cannot turn a date-like server name into a timestamp.
 database, plus an invalid ID rejected before lookup. It uses a cancellable
 request and excludes the router and access log. Fixed result errors and
 the health response reuse encoded JSON bytes. Dynamic result and theme
-responses finish encoding before sending the status. After the write,
-the server clears and reuses JSON buffers up to 4 KiB in capacity.
+responses finish encoding before sending the status.
+`BenchmarkResultJSON` isolates shared result encoding and writing with plain
+and HTML-sensitive server names. The handler appends numbers and quoted
+strings with `jsontext`, preserves `encoding/json` HTML escaping and falls
+back to the standard encoder for invalid UTF-8, non-finite numbers or
+invalid timestamps. The result buffer starts at 640 bytes and can grow for
+heavily escaped rows. The server clears JSON buffers before reuse and
+discards those over 4 KiB.
 Each result response allocates its own cache and content type headers
 together. `BenchmarkCreatedResult`
 isolates the successful save response after SQLite returns. The server

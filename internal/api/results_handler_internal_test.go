@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/saveenergy/openbyte/internal/results"
 )
@@ -180,5 +181,43 @@ func TestRetryableStoreErrorsMapToServiceUnavailable(t *testing.T) {
 	}
 	if got := resp["error"]; got != "store temporarily unavailable" {
 		t.Fatalf("error = %q, want store temporarily unavailable", got)
+	}
+}
+
+func TestResultJSONCompatibility(t *testing.T) {
+	for _, r := range []results.Result{
+		{},
+		{
+			ID: "B7I3q5Z1", DownloadMbps: 555.1234567890123, UploadMbps: 123.89,
+			LatencyMs: 3.55, JitterMs: 0.86, LoadedLatencyMs: 32,
+			BufferbloatGrade: "A", IPv4: "192.0.2.1", IPv6: "2001:db8::1", ServerName: "München",
+			CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.FixedZone("local", 5400)),
+		},
+		{
+			DownloadMbps: math.SmallestNonzeroFloat64, UploadMbps: math.MaxFloat64,
+			LatencyMs: math.Copysign(0, -1), JitterMs: 1e-6, LoadedLatencyMs: 1e21,
+			ID: "A\"\\", BufferbloatGrade: "A\n", IPv4: "\x00", IPv6: "\t", ServerName: "<a>&\u2028\u2029",
+		},
+		{ServerName: "\u2028\u2029"},
+		{IPv4: "&"},
+		{IPv6: ">"},
+		{BufferbloatGrade: "<"},
+		{ServerName: strings.Repeat("\x01", 200)},
+		{IPv4: "\xff", ServerName: "\xfe"},
+		{JitterMs: math.NaN()},
+		{LoadedLatencyMs: math.Inf(1)},
+		{CreatedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)},
+	} {
+		want, err := json.Marshal(&r)
+		status := http.StatusOK
+		if err != nil {
+			status = http.StatusInternalServerError
+			want = []byte(`{"error":"internal error"}`)
+		}
+		rec := httptest.NewRecorder()
+		writeResultJSON(rec, &r)
+		if rec.Code != status || rec.Body.String() != string(want) {
+			t.Errorf("got %d %q, want %d %q", rec.Code, rec.Body.String(), status, want)
+		}
 	}
 }

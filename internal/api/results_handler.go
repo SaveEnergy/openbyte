@@ -209,7 +209,7 @@ func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	new(resultHeaders).set(w.Header())
-	marshalAndWriteJSON(w, result, http.StatusOK)
+	writeResultJSON(w, result)
 }
 
 // Separate single-element arrays keep Header.Add from overwriting the next field.
