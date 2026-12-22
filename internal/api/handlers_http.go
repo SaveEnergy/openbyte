@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"log/slog"
 	"mime"
 	"net/http"
+	"sync"
 )
 
 type errorResponse struct {
@@ -33,14 +35,26 @@ func respondJSON(w http.ResponseWriter, data any, statusCode int) {
 	marshalAndWriteJSON(w, data, statusCode)
 }
 
+var jsonResponseBuffers = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
 func marshalAndWriteJSON(w http.ResponseWriter, data any, statusCode int) {
-	payload, err := json.Marshal(data)
-	if err != nil {
+	// Finish encoding before committing the status or exposing any partial JSON.
+	buf := jsonResponseBuffers.Get().(*bytes.Buffer)
+	if err := json.NewEncoder(buf).Encode(data); err != nil {
 		slog.Warn("JSON response marshal failed", "error", err)
-		statusCode = http.StatusInternalServerError
-		payload = []byte(`{"error":"internal error"}`)
+		writeJSONBody(w, []byte(`{"error":"internal error"}`), http.StatusInternalServerError)
+		return
 	}
-	writeJSONBody(w, payload, statusCode)
+
+	// Encode appends a newline. Keep the exact json.Marshal wire format.
+	payload := buf.Bytes()
+	writeJSONBody(w, payload[:len(payload)-1], statusCode)
+	// Erase result addresses after Write returns. Drop oversized buffers.
+	if buf.Cap() <= 4<<10 {
+		clear(payload)
+		buf.Reset()
+		jsonResponseBuffers.Put(buf)
+	}
 }
 
 func respondEncodedJSON(w http.ResponseWriter, payload []byte, statusCode int) {

@@ -1,6 +1,35 @@
 package api
 
-import "testing"
+import (
+	"encoding/json"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestRespondJSONCompleteBody(t *testing.T) {
+	t.Parallel()
+	for _, data := range []any{
+		[]any{strings.Repeat("<&>", 100), 0.0000000123456789, "東京\n\xff"},
+		[]any{strings.Repeat("x", 8192), math.NaN()},
+		errorResponse{Error: "short"},
+	} {
+		wantStatus := http.StatusCreated
+		want, err := json.Marshal(data)
+		if err != nil {
+			// A late encoding error must discard the entire response.
+			wantStatus = http.StatusInternalServerError
+			want = []byte(`{"error":"internal error"}`)
+		}
+		rec := httptest.NewRecorder()
+		respondJSON(rec, data, http.StatusCreated)
+		if rec.Code != wantStatus || rec.Body.String() != string(want) {
+			t.Fatalf("got %d %q, want %d %q", rec.Code, rec.Body.String(), wantStatus, want)
+		}
+	}
+}
 
 func TestIsJSONContentType(t *testing.T) {
 	t.Parallel()
