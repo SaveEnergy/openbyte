@@ -411,6 +411,10 @@ benchmark cannot show contention between writers.
 `BenchmarkStoreGetParallel` reads 256 different IDs from a file-backed
 database using the shared prepared statement. `BenchmarkStoreGetByID`
 isolates lookups of one ID in memory.
+Each lookup reads SQLite and allocates a result only when a row exists.
+The query omits unused column type metadata but keeps the creation timestamp
+typed. Database paths with query parameters also keep text types so driver
+options cannot turn a date-like server name into a timestamp.
 `BenchmarkGetResult` measures a hit and a miss against a file-backed
 database, plus an invalid ID rejected before lookup. It uses a cancellable
 request and excludes the router and access log. Fixed result errors and

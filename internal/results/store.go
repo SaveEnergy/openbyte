@@ -71,7 +71,7 @@ func New(dbPath string, maxResults int) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("prepare result insert: %w", err)
 	}
-	lookup, err := prepareWithBusyRetry(db, lookupResultSQL)
+	lookup, err := prepareWithBusyRetry(db, lookupResultSQL(dbPath))
 	if err != nil {
 		insert.Close()
 		db.Close()

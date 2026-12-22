@@ -18,12 +18,19 @@ const insertResultSQL = `INSERT INTO results (id, download_mbps, upload_mbps, la
 
 // modernc builds column names and declared types on every query, even for
 // prepared statements. Scan is positional, so use one-byte aliases. SQLite's
-// unary + keeps the numeric values unchanged but omits their declared types.
-// Keep TEXT and TIMESTAMP metadata for the driver's time conversions.
-const lookupResultSQL = `SELECT +download_mbps AS d, +upload_mbps AS u, +latency_ms AS l,
-	+jitter_ms AS j, +loaded_latency_ms AS b, bufferbloat_grade AS g,
-	ipv4 AS "4", ipv6 AS "6", server_name AS s, created_at AS t
-	FROM results WHERE id = ?`
+// unary + omits declared types without changing values. Keep the timestamp
+// type so the driver still decodes created_at into time.Time.
+func lookupResultSQL(dbPath string) string {
+	const metrics = `SELECT +download_mbps AS d, +upload_mbps AS u, +latency_ms AS l,
+		+jitter_ms AS j, +loaded_latency_ms AS b, `
+	const lookup = `, created_at AS t FROM results WHERE id = ?`
+	// With DSN options such as _texttotime the driver can interpret untyped
+	// strings as dates. Keep explicit TEXT types for all parameterized paths.
+	if strings.Contains(dbPath, "?") {
+		return metrics + `bufferbloat_grade AS g, ipv4 AS "4", ipv6 AS "6", server_name AS s` + lookup
+	}
+	return metrics + `+bufferbloat_grade AS g, +ipv4 AS "4", +ipv6 AS "6", +server_name AS s` + lookup
+}
 
 func (s *Store) Save(ctx context.Context, r Result) (string, error) {
 	now := time.Now().UTC()
@@ -79,7 +86,7 @@ func isUniqueViolation(err error) bool {
 }
 
 func isBusyError(err error) bool {
-	// A missing result needs neither a driver error lookup nor a message scan.
+	// An empty query needs neither a driver error lookup nor a message scan.
 	if err == sql.ErrNoRows {
 		return false
 	}
@@ -93,18 +100,34 @@ func isBusyError(err error) bool {
 }
 
 func (s *Store) Get(ctx context.Context, id string) (*Result, error) {
-	r := Result{ID: id}
+	var result *Result
 	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
-		return s.lookup.QueryRowContext(ctx, id).Scan(
+		rows, err := s.lookup.QueryContext(ctx, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return rows.Err()
+		}
+
+		// Allocate only for a hit and publish it only after a successful
+		// close. A busy retry may see a different row or a miss.
+		r := &Result{ID: id}
+		if err := rows.Scan(
 			&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
 			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName,
-			&r.CreatedAt)
+			&r.CreatedAt); err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		result = r
+		return nil
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, fmt.Errorf("query result: %w", err)
 	}
-	return &r, nil
+	return result, nil
 }

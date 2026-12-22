@@ -2,6 +2,7 @@ package results_test
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,6 +45,25 @@ func TestStoreSaveAndGet(t *testing.T) {
 	r.ID, r.CreatedAt = id, got.CreatedAt
 	if *got != r {
 		t.Errorf("result changed on round trip: got %+v, want %+v", *got, r)
+	}
+}
+
+func TestStoreGetPreservesDateLikeText(t *testing.T) {
+	for _, options := range []string{"", "?_texttotime=1"} {
+		store, err := results.New(filepath.Join(t.TempDir(), "test.db")+options, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(store.Close)
+		want := results.Result{ServerName: "2026-02-01 12:34:56", IPv4: "192.0.2.1", IPv6: "2001:db8::1"}
+		id, err := store.Save(t.Context(), want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Get(t.Context(), id)
+		if err != nil || got == nil || got.ServerName != want.ServerName || got.CreatedAt.IsZero() {
+			t.Fatalf("options %q: got %+v, error %v", options, got, err)
+		}
 	}
 }
 
