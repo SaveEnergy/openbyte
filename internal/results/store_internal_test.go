@@ -34,6 +34,14 @@ func TestNewConfiguresSQLitePragmasAcrossPool(t *testing.T) {
 	}()
 
 	for i, conn := range conns {
+		var pageSize int
+		if err := conn.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {
+			t.Fatalf("conn %d page size: %v", i, err)
+		}
+		if pageSize != 2048 {
+			t.Fatalf("conn %d page size = %d, want 2048", i, pageSize)
+		}
+
 		var synchronous int
 		if err := conn.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&synchronous); err != nil {
 			t.Fatalf("conn %d synchronous: %v", i, err)
@@ -49,6 +57,35 @@ func TestNewConfiguresSQLitePragmasAcrossPool(t *testing.T) {
 		if busyTimeout != sqliteBusyTimeout {
 			t.Fatalf("conn %d PRAGMA busy_timeout = %d, want %d", i, busyTimeout, sqliteBusyTimeout)
 		}
+	}
+}
+
+func TestNewPreservesConfiguredAndExistingPageSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "custom.db")
+	open := func(dsn string) *Store {
+		t.Helper()
+		store, err := New(dsn, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(store.Close)
+		var size int
+		if err := store.db.QueryRow("PRAGMA page_size").Scan(&size); err != nil || size != 8192 {
+			t.Fatalf("%s: page size = %d, want 8192, err = %v", dsn, size, err)
+		}
+		return store
+	}
+
+	store := open(path + "?_pragma=page_size(8192)")
+	id, err := store.Save(t.Context(), Result{DownloadMbps: 500.125})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+
+	got, err := open(path).Get(t.Context(), id)
+	if err != nil || got == nil || got.DownloadMbps != 500.125 {
+		t.Fatalf("reopened result = %+v, err = %v", got, err)
 	}
 }
 

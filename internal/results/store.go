@@ -58,7 +58,7 @@ func New(dbPath string, maxResults int) (*Store, error) {
 		return nil, fmt.Errorf("ping sqlite: %w", err)
 	}
 
-	if err := configureSQLitePool(db, sqliteMaxOpenConns); err != nil {
+	if err := configureSQLitePool(db, dbPath); err != nil {
 		db.Close()
 		return nil, err
 	}

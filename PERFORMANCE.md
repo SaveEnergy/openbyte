@@ -407,6 +407,13 @@ revisions. Older URLs use `no-store` so tabs opened before a rollout can
 still load their worker without caching new bytes under an old URL.
 `BenchmarkStoreSaveBurst` times eight simultaneous measurement-only saves
 to a file-backed database, including the wait for the last share ID.
+New SQLite databases opened with plain file paths use 2 KiB pages.
+SQLite writes whole pages to the WAL for each small insert, so smaller
+pages reduce the bytes written per share. Large logo replacements can
+touch more pages and trigger checkpoints more often. Existing databases
+keep their page size. SQLite URIs and paths with driver options retain
+their own settings.
+
 HTTP/2 starts a fresh goroutine for each stream. Even a single HTTP/2 save
 uses the store's writer goroutine to reuse its stack for SQLite. HTTP/1.1
 can reuse the connection goroutine, so it inserts directly when no other

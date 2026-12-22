@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 const (
@@ -63,9 +64,11 @@ func migrate(execer execContexter) error {
 	return err
 }
 
-func configureSQLitePool(db *sql.DB, count int) error {
+func configureSQLitePool(db *sql.DB, dbPath string) error {
 	ctx := context.Background()
-	conns := make([]*sql.Conn, 0, count)
+	plainFile := dbPath != "" && dbPath != ":memory:" &&
+		!strings.HasPrefix(dbPath, "file:") && !strings.Contains(dbPath, "?")
+	conns := make([]*sql.Conn, 0, sqliteMaxOpenConns)
 	defer func() {
 		for _, conn := range conns {
 			if conn != nil {
@@ -73,12 +76,20 @@ func configureSQLitePool(db *sql.DB, count int) error {
 			}
 		}
 	}()
-	for i := 0; i < count; i++ {
+	for i := range sqliteMaxOpenConns {
 		conn, err := db.Conn(ctx)
 		if err != nil {
 			return fmt.Errorf("open sqlite connection %d: %w", i+1, err)
 		}
 		conns = append(conns, conn)
+		// Each small insert writes full pages to the WAL. Set the size
+		// before the first connection enables WAL. SQLite keeps the page
+		// size of existing files. Leave URI and driver options alone.
+		if i == 0 && plainFile {
+			if _, err := execWithBusyRetry(ctx, conn, "PRAGMA page_size=2048"); err != nil {
+				return fmt.Errorf("set sqlite page size: %w", err)
+			}
+		}
 		if err := configureSQLitePragmas(ctx, conn); err != nil {
 			return err
 		}
