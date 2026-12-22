@@ -6,7 +6,10 @@ import { resolveAdaptiveConfig } from "../../../web/speedtest-adaptive.js";
 // clock by the size of the real Blob, including any overshoot past a window.
 async function simulateUpload(
   rampMbps, measureMbps, rttMs = 20, idleLatencyMs = rttMs,
-  { limit = Infinity, protocol = "http/1.1", measureDuration, measureDelays, cancelAtPost } = {},
+  {
+    limit = Infinity, protocol = "http/1.1", measureDuration, measureDelays,
+    cancelAtPost, firstReadMs,
+  } = {},
 ) {
   const controller = new AbortController();
   let now = 1;
@@ -28,7 +31,8 @@ async function simulateUpload(
     }
     now += rttMs + body.size * 8 / rate / 1000;
     if (measuring) now += measureDelays?.[sizes.length - 1] ?? 0;
-    return Response.json({ bytes: body.size });
+    const duration = !measuring && rampSizes.length === 1 ? firstReadMs : undefined;
+    return Response.json({ bytes: body.size, duration_ms: duration });
   });
   try {
     const progress = (bytes) => {
@@ -140,6 +144,23 @@ test("a stale high latency estimate cannot keep inflating upload bodies", async 
   expect(sizes.length).toBeGreaterThan(4);
   expect(mbps).toBeGreaterThan(0.9);
   expect(mbps).toBeLessThanOrEqual(1);
+});
+
+test("a slow server read limits probe growth when idle latency exceeds the whole POST", async () => {
+  const run = (firstReadMs, measureDuration, idleMs = 700) =>
+    simulateUpload(0.128, 0.128, 175, idleMs, { firstReadMs, measureDuration });
+  const { rampSizes, sizes, mbps } = await run(256);
+  expect(rampSizes).toEqual([4096, 32768]);
+  const bodyMs = sizes[0] * 8 / 128;
+  expect(mbps).toBeCloseTo(0.128 * bodyMs / (bodyMs + 175), 6);
+
+  // Missing, fast, or impossible read times cannot establish a slow uplink.
+  for (const ms of [undefined, 0, 249, 432, "256"]) {
+    expect((await run(ms)).rampSizes).toEqual([4096, 65536]);
+  }
+  expect((await run(250)).rampSizes).toEqual([4096, 32768]);
+  expect((await run(256, 5, 430)).rampSizes).toEqual([4096, 65536]);
+  expect((await run(256, 1)).rampSizes).toEqual([4096, 65536]);
 });
 
 test("a slow ramp sizes the payload but never supplies the reported upload rate", async () => {

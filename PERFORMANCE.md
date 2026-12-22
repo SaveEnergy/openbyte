@@ -26,6 +26,14 @@ sample within a one-second ramp. During that single-stream window, each
 acknowledged request can grow the next body by up to 16 times. This lets
 fast links reach 1 MiB in three requests.
 
+On a one-second ramp with at least five seconds configured for measurement,
+the second body grows by at most eight times if the idle estimate covers
+the whole first POST and the server took at least 250 ms to read it.
+This keeps a stale estimate from turning a slow 4 KiB upload into a
+64 KiB probe. The worker uses the server's timing field only for sizing.
+Shorter measurements keep the original probe sizes because a different
+size can leave no time for a measured POST after warm-up.
+
 When idle latency is missing or too low, small probes can spend most of
 the ramp waiting for responses. If the first size estimate falls short of
 doubling the initial probe, the first stream also considers doubling each

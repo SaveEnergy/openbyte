@@ -2,6 +2,7 @@
 
 import { API_BASE, TEST_CONFIG } from "./state.js";
 import {
+  resolveAdaptiveConfig,
   runAdaptiveHTTPTest,
   streamDelayForIndex,
 } from "./speedtest-adaptive.js";
@@ -102,6 +103,10 @@ function resolveUploadPayloadSize({ bestMbps, streams, duration, isRamp, probe }
 
 function recordProbe(probe, bytes, elapsedMs, duration) {
   // An earlier idle ping can be slower than a complete POST on this link.
+  // When that leaves only the 1 ms floor, a slow server read distinguishes
+  // a slow uplink from a fast link with a long response wait.
+  const slowFirstRead = probe.bytes === 0 && probe.idleLatencyMs >= elapsedMs &&
+    probe.firstReadMs >= PROBE_GROWTH_MS && probe.firstReadMs <= elapsedMs;
   probe.idleLatencyMs = Math.min(probe.idleLatencyMs, elapsedMs);
   const transferMs = Math.max(1, elapsedMs - probe.idleLatencyMs);
   probe.bytes += bytes;
@@ -119,16 +124,20 @@ function recordProbe(probe, bytes, elapsedMs, duration) {
   }
   // Timer noise dominates tiny requests. Grow from 4 KiB through at
   // most 64 KiB before attempting a full 1 MiB ramp request.
-  return Math.min(Math.max(size, growth), bytes * 16);
+  return Math.min(Math.max(size, growth), bytes * (slowFirstRead ? 8 : 16));
 }
 
-async function readUploadResponseBytes(res, fallbackBytes) {
+async function readUploadResponseBytes(res, fallbackBytes, probe) {
   const text = await res.text().catch(() => "");
   if (!text) return fallbackBytes;
   try {
     const payload = JSON.parse(text);
     const bytes = Number(payload?.bytes);
     if (Number.isFinite(bytes) && bytes >= 0) {
+      if (probe?.bytes === 0 && payload.bytes === fallbackBytes &&
+          Number.isSafeInteger(payload.duration_ms)) {
+        probe.firstReadMs = payload.duration_ms;
+      }
       return Math.min(bytes, fallbackBytes);
     }
   } catch (err) {
@@ -158,7 +167,9 @@ async function runSingleUploadStream(index, options) {
       const requestStart = performance.now();
       const res = await sendUploadRequest(blob, duration, signal);
       if (res.ok) {
-        const uploadedBytes = await readUploadResponseBytes(res, blob.size);
+        const uploadedBytes = await readUploadResponseBytes(
+          res, blob.size, probing && probe.allowSlowStart ? probe : undefined,
+        );
         const requestEnd = performance.now();
         metricsState.successfulStreams += 1;
         applyHttpMeasureIntervalTick(
@@ -312,12 +323,17 @@ async function runUploadWindow(options) {
 
 export async function runUploadTest(onProgress, signal, options = {}) {
   const buildPayload = createUploadPayloadBuilder();
+  const config = options.config || resolveAdaptiveConfig();
   const probe = {
-    idleLatencyMs: options.config?.idleLatencyMs ?? 0,
+    idleLatencyMs: config.idleLatencyMs ?? 0,
+    // Short measurement windows can lose their only sample if the
+    // smaller ramp probe changes the selected measurement body.
+    allowSlowStart: config.rampDuration === 1 &&
+      config.measureDuration >= TEST_CONFIG.ADAPTIVE_MEASURE_SECONDS,
     maxBytes: TEST_CONFIG.UPLOAD_MAX_PAYLOAD_BYTES,
     // Larger probes can change stream selection on multiplexed links.
     // Keep the original cap unless the browser confirmed HTTP/1.1.
-    rampMaxBytes: options.config?.nextHopProtocol === "http/1.1"
+    rampMaxBytes: config.nextHopProtocol === "http/1.1"
       ? HTTP1_RAMP_MAX_BYTES
       : HTTP_CHUNK_BYTES,
     bytes: 0,
@@ -325,7 +341,7 @@ export async function runUploadTest(onProgress, signal, options = {}) {
   };
   return runAdaptiveHTTPTest({
     signal,
-    config: options.config,
+    config,
     onPhase: options.onPhase,
     onMeasureStart: options.onMeasureStart,
     runWindow: (windowOptions) =>
