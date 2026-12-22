@@ -74,6 +74,33 @@ type saveResultRequest struct {
 	ServerName       string  `json:"server_name"`
 }
 
+// Decode through a pointer so JSON null clears dst while {} leaves a
+// valid zero result. Reuse the pointer and its target together.
+type resultInput struct {
+	value saveResultRequest
+	dst   *saveResultRequest
+}
+
+var resultInputs = sync.Pool{New: func() any { return new(resultInput) }}
+
+func decodeResult(w http.ResponseWriter, r *http.Request) (saveResultRequest, error) {
+	input := resultInputs.Get().(*resultInput)
+	defer func() {
+		// Drop addresses and measurements even after a partial decode.
+		*input = resultInput{}
+		resultInputs.Put(input)
+	}()
+
+	input.dst = &input.value
+	if err := decodeSingleObject(w, r, &input.dst, maxResultBodyBytes); err != nil {
+		return saveResultRequest{}, err
+	}
+	if input.dst == nil {
+		return saveResultRequest{}, errExpectedSingleObject
+	}
+	return *input.dst, nil
+}
+
 func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 	if contentType := r.Header.Get(headerContentType); contentType != "" && !isJSONContentType(contentType) {
 		httpbody.DrainAndClose(w, r)
@@ -81,21 +108,17 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req *saveResultRequest
-	if err := decodeSingleObject(w, r, &req, maxResultBodyBytes); err != nil {
-		var maxBytesErr *http.MaxBytesError
+	req, err := decodeResult(w, r)
+	if err != nil {
+		_, tooLarge := errors.AsType[*http.MaxBytesError](err)
 		switch {
-		case errors.As(err, &maxBytesErr):
+		case tooLarge:
 			resultTooLarge.write(w)
 		case errors.Is(err, errExpectedSingleObject):
 			singleObjectRequired.write(w)
 		default:
 			invalidResultBody.write(w)
 		}
-		return
-	}
-	if req == nil {
-		singleObjectRequired.write(w)
 		return
 	}
 
@@ -232,8 +255,7 @@ func decodeObject(reader io.Reader, dst any) error {
 		return err
 	}
 	if _, err := decoder.ReadValue(); !errors.Is(err, io.EOF) {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 			return err
 		}
 		return errExpectedSingleObject

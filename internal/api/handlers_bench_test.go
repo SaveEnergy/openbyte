@@ -65,15 +65,17 @@ func BenchmarkDecodeResult(b *testing.B) {
 			}
 			var reader strings.Reader
 			body := io.NopCloser(&reader)
+			var r http.Request
 			var w benchJSONWriter
 			b.ReportAllocs()
 			for b.Loop() {
 				reader.Reset(data)
-				var req *saveResultRequest
-				if err := decodeObject(http.MaxBytesReader(&w, body, maxResultBodyBytes), &req); err != nil {
+				r.Body = body
+				req, err := decodeResult(&w, &r)
+				if err != nil {
 					b.Fatal(err)
 				}
-				if req == nil || req.DownloadMbps != 555.123 || req.ServerName != "openByte" {
+				if req.DownloadMbps != 555.123 || req.ServerName != "openByte" {
 					b.Fatal("incorrect decoded result")
 				}
 			}

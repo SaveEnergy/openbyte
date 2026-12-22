@@ -1,10 +1,13 @@
 package results_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/saveenergy/openbyte/internal/results"
 )
 
 func saveRequest(body string) *http.Request {
@@ -51,6 +54,38 @@ func TestHandlerSaveValidation(t *testing.T) {
 				checkResponse(t, rec, tt.status)
 			}
 		})
+	}
+}
+
+func TestHandlerSaveDoesNotInheritFields(t *testing.T) {
+	store := tempStore(t, 100)
+	h := newResultsAPI(store)
+	for _, prior := range []struct {
+		body   string
+		status int
+	}{
+		{sampleResultPayload, http.StatusCreated},
+		{`{"ipv4":"192.0.2.1","server_name":"private","extra":0}`, http.StatusBadRequest},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, saveRequest(prior.body))
+		checkResponse(t, rec, prior.status)
+
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, saveRequest(`{"download_mbps":1.25,"ipv4":null}`))
+		checkResponse(t, rec, http.StatusCreated)
+		var saved struct{ ID string }
+		if err := json.NewDecoder(rec.Body).Decode(&saved); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Get(t.Context(), saved.ID)
+		if err != nil || got == nil {
+			t.Fatalf("read saved result: %v, %v", got, err)
+		}
+		want := results.Result{ID: saved.ID, CreatedAt: got.CreatedAt, DownloadMbps: 1.25}
+		if *got != want {
+			t.Fatalf("unexpected fields after status %d: %+v", prior.status, got)
+		}
 	}
 }
 
