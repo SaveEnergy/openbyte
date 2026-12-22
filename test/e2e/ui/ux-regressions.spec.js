@@ -3,8 +3,9 @@ const pingRoute = /\/api\/v1\/ping(?:\?.*)?$/;
 
 test.describe("openByte UI regressions", () => {
   test("keeps GO disabled until the server probe succeeds", async ({ page }) => {
+    const probe = Promise.withResolvers();
     await page.route(pingRoute, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await probe.promise;
       await route.fulfill({
         status: 503,
         contentType: "application/json",
@@ -14,8 +15,12 @@ test.describe("openByte UI regressions", () => {
 
     await page.goto("/");
     await expect(page.locator("#startBtn")).toBeDisabled();
-    await expect(page.locator("#startBtn")).toContainText("Connecting");
-    await expect(page.locator("#startBtn")).toContainText("retrying");
+    const hint = page.locator(".start-btn-hint");
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText("Connecting");
+    probe.resolve();
+    await expect(hint).toContainText("retrying");
+    await expect(hint).toBeVisible();
 
     await page.evaluate(() => {
       const button = document.getElementById("startBtn");
@@ -24,6 +29,14 @@ test.describe("openByte UI regressions", () => {
     });
     await expect(page.locator("#idleState")).toBeVisible();
     await expect(page.locator("#testingState")).toBeHidden();
+
+    await page.unroute(pingRoute);
+    await page.evaluate(async () => {
+      const { checkServer } = await import(new URL("network.js", document.scripts[0].src));
+      await checkServer();
+    });
+    await expect(hint).toBeHidden();
+    await expect(page.locator("#startBtn")).toHaveAccessibleName("GO — Start speed test");
   });
 
   test("does not refresh a completed result's public IP", async ({ page }) => {

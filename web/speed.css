@@ -103,6 +103,10 @@
   max-width: 120px;
 }
 
+.start-btn-hint:empty {
+  display: none;
+}
+
 .instrument-cluster {
   position: relative;
   display: flex;

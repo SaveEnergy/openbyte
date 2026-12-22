@@ -194,7 +194,10 @@ textarea {
 .skip-link {
   position: absolute;
   left: var(--space-md);
-  top: -120px;
+  top: 0;
+  transform: translateY(-100%);
+  max-width: calc(100% - 2 * var(--space-md));
+  overflow-wrap: anywhere;
   z-index: 1000;
   background: var(--brand-primary);
   color: var(--on-brand);
@@ -202,11 +205,11 @@ textarea {
   font-weight: 700;
   border-radius: 6px;
   padding: var(--space-sm) var(--space-md);
-  transition: top var(--motion-duration-base) var(--ease-out);
+  transition: transform var(--motion-duration-base) var(--ease-out);
 }
 
 .skip-link:focus {
-  top: var(--space-md);
+  transform: translateY(var(--space-md));
 }
 
 .visually-hidden {

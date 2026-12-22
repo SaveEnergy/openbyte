@@ -65,6 +65,7 @@ test("previews, publishes and resets site themes without affecting other visitor
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(token);
     const preview = page.frameLocator("#preview");
     await expect(preview.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(preview.locator("#startBtn")).toHaveText("GO");
     await expect(page.locator("#published")).toContainText("Classic");
     await expect(page.locator("#reset")).toBeDisabled();
     expect(loginPreviews).toEqual([]);

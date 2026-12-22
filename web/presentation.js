@@ -3,6 +3,17 @@
 import { formatNumber, t } from "./i18n.js";
 import { computeBufferbloatGrade } from "./utils.js";
 
+// Break between address groups without adding characters to copied addresses.
+export function renderIPv6(element, value) {
+  if (!element || element.textContent === value) return;
+  const parts = String(value).split(/(:+)/);
+  element.replaceChildren(
+    ...parts.flatMap((part) =>
+      part.startsWith(":") ? [part, document.createElement("wbr")] : part,
+    ),
+  );
+}
+
 export function formatSpeed(speed) {
   const safeSpeed =
     typeof speed === "number" && Number.isFinite(speed) && speed >= 0 ? speed : 0;

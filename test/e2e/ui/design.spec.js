@@ -160,6 +160,40 @@ test.describe("brand and localized layout", () => {
     }
   });
 
+  test("wraps server names and IPv6 groups at large text sizes on a narrow phone", async ({ page }) => {
+    const ipv6 = "2001:db8:deca:acdc:1122:33ff:fe44:5566";
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.route("**/api/v1/ping?meta=1", (route) =>
+      route.fulfill({ json: { client_ip: ipv6, server_name: "Freiburg im Breisgau" } }),
+    );
+    await page.goto("/");
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = "200%";
+      await document.fonts.ready;
+    });
+
+    const address = page.locator("#idleNetworkIPv6");
+    await expect(address).toHaveText(ipv6, { useInnerText: true });
+    for (const el of [page.locator("#serverName"), address]) {
+      const { lines, overflow } = await el.evaluate((node) => ({
+        lines: node.clientHeight / parseFloat(getComputedStyle(node).lineHeight),
+        overflow: node.scrollWidth - node.clientWidth,
+      }));
+      expect(lines).toBeGreaterThan(1);
+      expect(overflow).toBeLessThanOrEqual(0);
+    }
+    const label = await page.locator(".public-ip-label", { hasText: "IPv6" }).boundingBox();
+    expect((await address.boundingBox()).y).toBeGreaterThanOrEqual(label.y + label.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+    const skip = page.locator(".skip-link");
+    const bounds = await skip.boundingBox();
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(0);
+    await skip.focus();
+    await expect(skip).toBeInViewport({ ratio: 1 });
+  });
+
   test("Classic keeps live readings inside the ring and Cancel easy to reach", async ({ page }) => {
     await page.goto("/");
     await page.evaluate(async () => {
@@ -268,6 +302,9 @@ test.describe("brand and localized layout", () => {
   test("anchors the dial and keeps actions in view in portrait and landscape", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    await expect(page.locator("#startBtn")).toHaveText("GO");
+    await expect(page.locator(".start-dial circle")).toHaveCount(1);
     await page.evaluate(() => document.fonts.ready);
     for (const [width, height] of [[320, 568], [568, 320], [844, 390], [1280, 800]]) {
       await page.setViewportSize({ width, height });
@@ -277,6 +314,9 @@ test.describe("brand and localized layout", () => {
       });
       await expect(page.locator("#startBtn")).toBeFocused();
       const start = await page.locator("#startBtn").boundingBox();
+      const label = await page.locator(".start-btn-text").boundingBox();
+      const addresses = await page.locator(".public-ip").boundingBox();
+      expect(label.y + label.height / 2).toBeCloseTo(start.y + start.height / 2, 0);
       await page.evaluate(async () => {
         const ui = await import(new URL("ui.js", document.scripts[0].src));
         ui.showState("testing");
@@ -290,6 +330,11 @@ test.describe("brand and localized layout", () => {
       expect(Math.abs(start.x - ring.x)).toBeLessThan(1);
       expect(Math.abs(start.y - ring.y)).toBeLessThan(1);
       expect(start.width).toBeCloseTo(ring.width, 0);
+      for (const id of ["#speedSparkline", "#phaseSteps"]) {
+        const row = await page.locator(id).boundingBox();
+        expect(row.x).toBeCloseTo(addresses.x, 0);
+        expect(row.width).toBeCloseTo(addresses.width, 0);
+      }
 
       await showSyntheticResult(page);
       await expect(page.locator("#restartBtn")).toBeFocused();

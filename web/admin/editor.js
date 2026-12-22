@@ -152,7 +152,7 @@ function preparePreview(html, preloaded) {
   app.querySelector(".server-dot").classList.add("connected");
   app.querySelector(".server-text").textContent = t("server.ready");
   app.querySelector("#startBtn").disabled = false;
-  app.querySelector(".start-btn-hint").textContent = t("test.readyHint");
+  app.querySelector(".start-btn-hint").remove();
   for (const prefix of ["idleNetwork", "network"]) {
     set(prefix + "IPv4", "192.0.2.1");
     set(prefix + "IPv6", "2001:db8::1");

@@ -2,6 +2,7 @@
 
 import { API_BASE, elements, probeSkips, state, TEST_CONFIG } from "./state.js";
 import { t } from "./i18n.js";
+import { renderIPv6 } from "./presentation.js";
 import { fetchWithTimeout, parseJSONOrThrow } from "./utils.js";
 
 const fallbackServerName = "openByte Server";
@@ -68,10 +69,8 @@ export function renderNetworkState(status) {
   elements.serverDot?.classList.toggle("error", status === "offline");
   if (elements.startBtn) elements.startBtn.disabled = !online;
   if (elements.startBtnHint) {
-    const hint = online ? "test.readyHint" : "test.offlineHint";
-    elements.startBtnHint.textContent = t(
-      status === "connecting" ? "test.connecting" : hint,
-    );
+    const hint = status === "connecting" ? "test.connecting" : "test.offlineHint";
+    elements.startBtnHint.textContent = online ? "" : t(hint);
   }
   updateNetworkDisplay();
 }
@@ -92,7 +91,7 @@ export function updateNetworkDisplay() {
     if (element) element.textContent = ipv4;
   }
   for (const element of [elements.idleNetworkIPv6, elements.networkIPv6]) {
-    if (element) element.textContent = ipv6;
+    renderIPv6(element, ipv6);
   }
   if (elements.idleNetworkInfo) {
     elements.idleNetworkInfo.setAttribute(

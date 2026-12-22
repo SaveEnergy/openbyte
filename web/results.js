@@ -11,6 +11,7 @@ import {
   formatLatency,
   formatLoadedLatencyAdvisory,
   formatSpeed,
+  renderIPv6,
 } from "./presentation.js";
 
 const RESULTS_TIMEOUT_MS = 20000;
@@ -158,7 +159,7 @@ function renderResult(d) {
     renderAdvisory(d);
 
     setText(ipv4El, d.ipv4 || "-");
-    setText(ipv6El, d.ipv6 || "-");
+    renderIPv6(ipv6El, d.ipv6 || "-");
     updateServerDetails(d, { serverLabelEl, serverItemEl, serverValueEl });
     updateCreatedAt(d.created_at, testedAtEl);
 

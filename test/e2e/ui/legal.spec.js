@@ -25,10 +25,12 @@ test.describe("Privacy page", () => {
     page,
   }) => {
     await page.goto("/");
+    await expect(page.locator('.footer-links a[href="/"]')).toHaveCount(0);
     const privacyLink = page.locator('.footer-links a[href="/privacy"]');
     await expect(privacyLink).toBeVisible();
     await privacyLink.click();
     await expect(page).toHaveURL(/\/privacy$/);
+    await expect(page.locator('.footer-links a[href="/"]')).toBeVisible();
     await expect(
       page.getByRole("heading", {
         level: 1,

@@ -52,7 +52,6 @@ const speedTest = {
   "test.startAria": "GO — Start speed test",
   "test.startShort": "GO",
   "test.connecting": "Connecting…",
-  "test.readyHint": "Start speed test",
   "test.offlineHint": "Offline — retrying…",
   "network.publicIp": "Public IP addresses",
   "network.detecting": "Detecting…",
