@@ -6,7 +6,7 @@ import { resolveAdaptiveConfig } from "../../../web/speedtest-adaptive.js";
 // clock by the size of the real Blob, including any overshoot past a window.
 async function simulateUpload(
   rampMbps, measureMbps, rttMs = 20, idleLatencyMs = rttMs,
-  { limit = Infinity, protocol = "http/1.1", measureDuration } = {},
+  { limit = Infinity, protocol = "http/1.1", measureDuration, measureDelays } = {},
 ) {
   let now = 1;
   let measuring = false;
@@ -22,6 +22,7 @@ async function simulateUpload(
       return new Response(null, { status: 413 });
     }
     now += rttMs + body.size * 8 / rate / 1000;
+    if (measuring) now += measureDelays?.[sizes.length - 1] ?? 0;
     return Response.json({ bytes: body.size });
   });
   try {
@@ -91,6 +92,18 @@ test("a short upload keeps a measured sample when a fast start slows down", asyn
   const { mbps } = await simulateUpload(5, 4, 80, 20, { measureDuration: 1 });
   expect(mbps).toBeGreaterThan(0);
   expect(mbps).toBeLessThanOrEqual(4);
+});
+
+test("a one-second upload excludes both warm-up POSTs and clips the slower third", async () => {
+  const { mbps, sizes } = await simulateUpload(5, 5, 160, 160, {
+    measureDuration: 1,
+    measureDelays: [0, 0, 100],
+  });
+  expect(sizes).toHaveLength(3);
+  // Only the third POST overlaps the measured interval. Its extra 100 ms
+  // must affect the result even though it finishes after the deadline.
+  const bodyMs = sizes[2] * 8 / 5000;
+  expect(mbps).toBeCloseTo(5 * bodyMs / (bodyMs + 260), 5);
 });
 
 test("a stale high latency estimate cannot keep inflating upload bodies", async () => {

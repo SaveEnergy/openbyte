@@ -124,7 +124,10 @@ export function applyHttpMeasureIntervalTick(
       extra.endTimeRef.value = Math.min(intervalEnd, extra.endTimeRef.value);
     }
   } else {
-    warmUp.record(byteCount, intervalEnd);
+    // Only a successful POST can start warm-up. Its bytes and those of
+    // the POST that settles warm-up stay outside the measured interval.
+    const start = extra?.startWarmUpAtRequest ? intervalStart : intervalEnd;
+    warmUp.record(byteCount, intervalEnd, start);
     if (warmUp.settled()) {
       metricsState.totalBytes = 0;
       metricsState.measureStartTime = intervalEnd;
@@ -177,7 +180,7 @@ export function createWarmUpDetector(durationMs) {
 
   let windowBytes = 0;
   let windowStart = 0;
-  let detectorStart = 0;
+  let detectorStart;
   const recentSpeeds = [];
   let settled = false;
 
@@ -185,11 +188,11 @@ export function createWarmUpDetector(durationMs) {
     settled() {
       return settled;
     },
-    record(bytes, now) {
+    record(bytes, now, start = now) {
       if (settled) return;
-      if (detectorStart === 0) {
-        detectorStart = now;
-        windowStart = now;
+      if (detectorStart === undefined) {
+        detectorStart = start;
+        windowStart = start;
       }
       windowBytes += bytes;
       const windowElapsed = now - windowStart;

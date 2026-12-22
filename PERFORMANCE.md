@@ -56,7 +56,11 @@ back to 1 MiB for that run.
 
 Stream selection and reported Mbps still include the response wait.
 The result counts only the portion of completed requests overlapping
-the post-warm-up measurement. Downloads count bytes when a read completes.
+the post-warm-up measurement. For a one-second upload measurement, the
+500 ms warm-up clock starts at the send time of the first POST to succeed.
+The response that completes warm-up still contributes no measured bytes.
+Ramps and longer uploads start warm-up at the first successful response.
+Downloads count bytes when a read completes.
 A shared deadline stops pending fetches, body reads and network retry waits
 across download streams at the end of a window or on early convergence.
 Upload retries wait at most until the scheduled window ends. Neither

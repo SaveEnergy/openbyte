@@ -243,7 +243,13 @@ async function runUploadWindow(options) {
   const warmUp = createWarmUpDetector(duration * 1000);
   const earlyStop = createEarlyStopDetector();
   const endTimeRef = { value: startTime + duration * 1000 };
-  const measureContext = { earlyStop, endTimeRef };
+  const measureContext = {
+    earlyStop,
+    endTimeRef,
+    // In a one-second measurement, waiting for the first ACK to start
+    // the warm-up clock can leave no time for a measured POST.
+    startWarmUpAtRequest: !isRamp && duration * 1000 <= 2 * TEST_CONFIG.WARMUP_WINDOW_MS,
+  };
   const streamContext = {
     blob,
     buildPayload: options.buildPayload,

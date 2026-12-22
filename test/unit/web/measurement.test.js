@@ -144,6 +144,20 @@ test("only the part of an upload inside the measurement window counts", () => {
   expect(measuredIntervalBytes(1000, 400, 400, 300, 900)).toBe(0);
 });
 
+test("short parallel uploads count only the overlap after warm-up settles", () => {
+  const state = { totalBytes: 0, allBytes: 0, measureStartTime: 0 };
+  const warmUp = createWarmUpDetector(1000);
+  const context = { startWarmUpAtRequest: true, endTimeRef: { value: 1000 } };
+  const tick = (start, end) =>
+    applyHttpMeasureIntervalTick(state, warmUp, 500, start, end, () => {}, context);
+
+  tick(0, 350);
+  tick(350, 700);
+  expect(state).toEqual({ allBytes: 1000, totalBytes: 0, measureStartTime: 700 });
+  tick(600, 1100);
+  expect(state.totalBytes).toBe(300);
+});
+
 test("early stop requires three stable windows after warm-up", () => {
   const state = { totalBytes: 0, allBytes: 0, measureStartTime: 0 };
   const warmUp = createWarmUpDetector(5000);
