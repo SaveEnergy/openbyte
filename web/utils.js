@@ -17,8 +17,9 @@ export function computeBufferbloatGrade(idleLatency, loadedLatency) {
 }
 
 export function sleep(ms, signal) {
+  // The first stream has no stagger. Let await yield without queuing a timer.
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
   if (!signal) return new Promise((resolve) => setTimeout(resolve, ms));
-  if (ms <= 0 || signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const complete = () => {
       clearTimeout(timer);

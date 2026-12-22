@@ -97,6 +97,10 @@ for (const [direction, run] of [["download", runDownloadTest], ["upload", runUpl
       const result = run(() => {}, parent.signal, {
         config: { ...resolveAdaptiveConfig(), nextHopProtocol: "h2", rampDuration: 1 },
       }).catch((error) => ({ code: error.code, elapsed: performance.now() - start }));
+      // The first stream yields for cancellation, but needs no timer to start.
+      expect(attempts).toHaveLength(0);
+      await Promise.resolve();
+      expect(attempts).toEqual([0]);
       await jest.advanceTimersByTimeAsync(1250);
       expect(await result).toEqual({ code: `${direction}.network`, elapsed: 1000 });
       expect(attempts).toEqual([0, 350]);

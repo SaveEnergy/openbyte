@@ -17,6 +17,10 @@ moves both mist layers on the same 50 ms tick. This keeps the original
 blends the scene. The savings depend on display refresh rate and whether
 the browser uses hardware acceleration.
 
+The first stream of each ramp and measurement window starts on a microtask.
+This avoids browser delays on nested zero-length timers. Later streams
+keep their 20 ms stagger, capped at 250 ms from the start of the window.
+
 The first upload starts at 4 KiB so even a 128 kbps uplink can return a
 sample within a one-second ramp. During that single-stream window, each
 acknowledged request can grow the next body by up to 16 times. This lets
