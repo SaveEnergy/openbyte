@@ -348,8 +348,10 @@ GET, identity GETs with and without a stale date, and a 4 KiB range.
 At setup the router builds a native path under `WEB_ROOT` for each
 allowlisted embedded name. This uses a little extra memory per router
 and avoids joining paths on each request. The server still opens and
-checks the file on every request. On Linux it reads the size and timestamp
-from the open descriptor and wraps it in an `os.File` only for body access.
+checks the file on every request. On Linux it cleans the directory once
+and stores each allowlisted path with its terminating NUL. This avoids
+copying the path for every `openat` call. The server reads the size and
+timestamp from the open descriptor and wraps it in an `os.File` only for body access.
 This skips regular-file polling setup and avoids a second open if the
 file changes between validation and reading. Other platforms and custom
 filesystems use the standard file interface.

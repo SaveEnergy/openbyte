@@ -21,8 +21,11 @@ import (
 
 const immutableCache = "public, max-age=31536000, immutable"
 
+// Only paths prepared from localized, allowlisted names reach the native open.
+type webRootPath string
+
 type webRootAsset struct {
-	localPath string
+	localPath webRootPath
 	date      webRootDate
 	gzipMu    sync.Mutex
 	gzip      atomic.Pointer[gzipFileVersion]
@@ -199,17 +202,23 @@ func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
 		// Freeze the allowlist at setup. No request path can add an entry.
 		files := make([]webRootAsset, len(release.files))
 		allowed := make(map[string]*webRootAsset, len(files))
-		dir, disk := webFS.(http.Dir)
+		var localPath func(string) webRootPath
+		if dir, ok := webFS.(http.Dir); ok {
+			localPath = webRootPaths(string(dir))
+		}
 		for name := range release.files {
 			asset := &files[len(allowed)]
-			if disk {
+			if localPath != nil {
 				// Only embedded names reach the filesystem. Cache the path
 				// and keep opening and statting the file on each request.
 				local, err := filepath.Localize(name)
 				if err != nil {
 					continue
 				}
-				asset.localPath = filepath.Join(string(dir), local)
+				asset.localPath = localPath(local)
+				if asset.localPath == "" {
+					continue
+				}
 			}
 			allowed[name] = asset
 		}
