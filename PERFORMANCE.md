@@ -156,6 +156,13 @@ authentication. Its in-memory writer accepts read deadlines to avoid timing
 unsupported-operation errors. `BenchmarkThemeRender` measures publication
 before compression or storage. Both alternate two colors per theme.
 
+`BenchmarkAdminSettings` measures repeated reads and conditional saves after
+authentication. Saves alternate two server names with the previous response's
+`ETag` and include the SQLite write. The server decodes each edit in one pass,
+checking that both legal URLs are present and preserving the active retention
+period when an older client omits it. Each settings snapshot stores one JSON
+response and its `ETag` on first use. Admin responses still use `no-store`.
+
 At startup the server uses the open file's size to reserve space for each
 configured logo. It still checks for a byte beyond the 1 MiB limit in case
 the file grows. Header inspection and full PNG or JPEG decoding share a

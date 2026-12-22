@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/config"
@@ -24,24 +25,34 @@ type settingsState struct {
 	Customized bool                  `json:"customized"`
 }
 
-// Include deployment defaults so a form opened before a restart cannot
-// silently pin old defaults or reset to an unexpected retention limit.
-func (s settingsState) etag() string {
-	data, _ := json.Marshal(s)
-	digest := sha256.Sum256(data)
-	return `"` + hex.EncodeToString(digest[:]) + `"`
+type settingsResponse struct {
+	once sync.Once
+	body []byte
+	etag string
 }
 
-func (s settingsState) respond(w http.ResponseWriter) {
-	w.Header().Set("ETag", s.etag())
-	respondJSON(w, s, http.StatusOK)
+// Encode once per snapshot, only when an admin needs the response or revision.
+// Hash the exact body including defaults so a pre-restart draft cannot pin old limits.
+func (s *serverSnapshot) encodedSettings() *settingsResponse {
+	res := &s.settingsJSON
+	res.once.Do(func() {
+		res.body, _ = json.Marshal(&s.settings)
+		digest := sha256.Sum256(res.body)
+		res.etag = `"` + hex.EncodeToString(digest[:]) + `"`
+	})
+	return res
+}
+
+func (res *settingsResponse) respond(w http.ResponseWriter) {
+	w.Header().Set("ETag", res.etag)
+	respondEncodedJSON(w, res.body, http.StatusOK)
 }
 
 func (r *Router) adminSettings(w http.ResponseWriter, req *http.Request) {
 	var active config.ServerSettings
 	switch req.Method {
 	case http.MethodGet, http.MethodHead:
-		r.live.Load().settings.respond(w)
+		r.live.Load().encodedSettings().respond(w)
 		return
 	case http.MethodDelete:
 		httpbody.Abort(w, req)
@@ -57,7 +68,7 @@ func (r *Router) adminSettings(w http.ResponseWriter, req *http.Request) {
 	// must leave the entire live configuration unchanged.
 	r.settingsMu.Lock()
 	prev := r.live.Load()
-	if tag := req.Header.Get("If-Match"); tag != "" && tag != "*" && tag != prev.settings.etag() {
+	if tag := req.Header.Get("If-Match"); tag != "" && tag != "*" && tag != prev.encodedSettings().etag {
 		r.settingsMu.Unlock()
 		adminError(w, "settings have changed", http.StatusPreconditionFailed)
 		return
@@ -76,16 +87,28 @@ func (r *Router) adminSettings(w http.ResponseWriter, req *http.Request) {
 	}
 	defaults := prev.settings.Defaults
 	state := settingsState{Active: active, Defaults: defaults, Customized: active != defaults}
-	err := r.resultsHandler.store.SaveSettings(req.Context(), active, defaults)
-	if err == nil {
-		r.live.Store(newServerSnapshot(state, prev.speedtest.transferResources, prev))
-	}
-	r.settingsMu.Unlock()
-	if err != nil {
+	if err := r.resultsHandler.store.SaveSettings(req.Context(), active, defaults); err != nil {
+		r.settingsMu.Unlock()
 		adminError(w, "could not save settings", http.StatusServiceUnavailable)
 		return
 	}
-	state.respond(w)
+	next := newServerSnapshot(state, prev.speedtest.transferResources, prev)
+	r.live.Store(next)
+	r.settingsMu.Unlock()
+	// A later edit may already be live. Reply with this write's revision.
+	next.encodedSettings().respond(w)
+}
+
+// A missing field preserves the current retention. Explicit null and zero
+// both decode to zero, but still invoke UnmarshalJSONFrom and must fail.
+type retentionInput struct {
+	seen bool
+	days int
+}
+
+func (d *retentionInput) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	d.seen = true
+	return jsonv2.UnmarshalDecode(dec, &d.days)
 }
 
 func readSettings(w http.ResponseWriter, req *http.Request) (config.ServerSettings, bool) {
@@ -109,18 +132,25 @@ func readSettings(w http.ResponseWriter, req *http.Request) (config.ServerSettin
 		return settings, false
 	}
 	_ = controller.SetReadDeadline(time.Time{})
-	// Missing or null URLs must not silently disable legal notices. Reserve
-	// zero for omitted retention in older requests. Explicit null and zero fail.
-	var fields map[string]jsontext.Value
-	if jsonv2.Unmarshal(body, &fields) != nil || fields["privacyUrl"].Kind() != '"' || fields["impressumUrl"].Kind() != '"' ||
-		jsonv2.Unmarshal(body, &settings, jsonv2.RejectUnknownMembers(true)) != nil {
+	// Shadow only fields that need presence checks. Empty strings can clear
+	// legal links, while missing or null URLs must never disable them.
+	var input struct {
+		config.ServerSettings
+		PrivacyURL          *string        `json:"privacyUrl"`
+		ImpressumURL        *string        `json:"impressumUrl"`
+		ResultRetentionDays retentionInput `json:"resultRetentionDays"`
+	}
+	if jsonv2.Unmarshal(body, &input, jsonv2.RejectUnknownMembers(true)) != nil ||
+		input.PrivacyURL == nil || input.ImpressumURL == nil {
 		adminError(w, "invalid request", http.StatusBadRequest)
 		return settings, false
 	}
+	settings = input.ServerSettings
 	settings.ServerName = strings.TrimSpace(settings.ServerName)
-	settings.PrivacyURL = strings.TrimSpace(settings.PrivacyURL)
-	settings.ImpressumURL = strings.TrimSpace(settings.ImpressumURL)
-	if _, sent := fields["resultRetentionDays"]; sent && settings.ResultRetentionDays == 0 {
+	settings.PrivacyURL = strings.TrimSpace(*input.PrivacyURL)
+	settings.ImpressumURL = strings.TrimSpace(*input.ImpressumURL)
+	settings.ResultRetentionDays = input.ResultRetentionDays.days
+	if input.ResultRetentionDays.seen && settings.ResultRetentionDays == 0 {
 		adminError(w, "invalid settings", http.StatusBadRequest)
 		return settings, false
 	}

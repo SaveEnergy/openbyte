@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
@@ -56,6 +57,9 @@ func TestAdminSettingsGuardAndValidation(t *testing.T) {
 		"null", "{}", valid + "{}", replace("{", `{"bindAddress":"0.0.0.0",`), replace("{", `{"serverName":"extra",`),
 		replace("change", "   "), replace("change", strings.Repeat("ü", 101)), replace("change", `a\nb`),
 		replace(`"privacyUrl":"",`, ""), replace(`"impressumUrl":""`, `"impressumUrl":null`),
+		replace(`"privacyUrl":""`, `"privacyUrl":null`), replace(`"impressumUrl":"",`, ""),
+		replace(`"privacyUrl":""`, `"privacyUrl":"","privacy\u0055rl":""`),
+		replace(`"resultRetentionDays":90`, `"resultRetentionDays":30,"resultRetentionDays":90`),
 		replace(`"privacyUrl":""`, `"privacyUrl":"javascript:alert(1)"`),
 		replace(`"impressumUrl":""`, `"impressumUrl":"https://user:secret@example.com"`),
 		replace(`"privacyUrl":""`, `"privacyUrl":"//example.com"`),
@@ -196,8 +200,14 @@ func TestSettingsConcurrentPublication(t *testing.T) {
 		body := settingsJSON(t, v)
 		wg.Go(func() {
 			for range 8 {
-				if got := themeRequest(h, "PUT", settingsPath, testToken, body); got.Code != 200 {
-					t.Errorf("publish: %d", got.Code)
+				saved := themeRequest(h, "PUT", settingsPath, testToken, body)
+				var reply struct{ Active config.ServerSettings }
+				if saved.Code != 200 || json.Unmarshal(saved.Body.Bytes(), &reply) != nil || reply.Active != v {
+					t.Errorf("wrong publication for %q: %d %q", v.ServerName, saved.Code, saved.Body)
+				}
+				digest := sha256.Sum256(saved.Body.Bytes())
+				if saved.Header().Get("ETag") != `"`+hex.EncodeToString(digest[:])+`"` {
+					t.Error("settings revision does not match the published body")
 				}
 				got := themeRequest(h, "GET", "/api/v1/ping?meta=1", "", "")
 				var data map[string]string
@@ -239,7 +249,8 @@ func TestSettingsStaleDraftCannotUndoAnotherSave(t *testing.T) {
 		req.Header.Set("If-Match", etag)
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code != 412 || themeRequest(h, "GET", settingsPath, testToken, "").Body.String() != latest.Body.String() {
+		got := themeRequest(h, "GET", settingsPath, testToken, "")
+		if rec.Code != 412 || got.Body.String() != latest.Body.String() || got.Header().Get("ETag") != latest.Header().Get("ETag") {
 			t.Errorf("stale %s: %d", method, rec.Code)
 		}
 	}

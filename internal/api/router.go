@@ -84,6 +84,7 @@ type serverSnapshot struct {
 	privacy, impressum http.HandlerFunc
 	speedtest          *SpeedTestHandler
 	limiter            *RateLimiter
+	settingsJSON       settingsResponse
 }
 
 func newServerSnapshot(state settingsState, resources *transferResources, previous *serverSnapshot) *serverSnapshot {
