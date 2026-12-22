@@ -59,6 +59,22 @@ func (l *themeLogo) retainForStorage() {
 	}
 }
 
+// Reuse a full decode only for an exact match. For a deployment image,
+// keep the override's own bytes so the next edit needn't clone the file.
+func (l *themeLogo) reuseValidation(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	if l.deployment == nil {
+		return bytes.Equal(l.data, data)
+	}
+	if !l.deployment.Equal(data) {
+		return false
+	}
+	l.data, l.deployment = data, nil
+	return true
+}
+
 // A missing dark variant uses the same logo for both modes.
 type themeLogos struct {
 	light, dark themeLogo
@@ -91,30 +107,30 @@ func (s *siteThemes) resolveLogos(current *themeLogos, mode string, light, dark 
 			return s.defaults.logos, nil
 		}
 		return &themeLogos{}, nil
-	case "single":
-		if dark != nil {
+	case "single", "pair":
+		if mode == "single" && dark != nil {
 			return nil, errInvalidLogo
-		}
-	case "pair":
-		if light != nil && dark != nil {
-			l, d, err := config.ParseBrandLogoPair(light, dark)
-			if err != nil {
-				return nil, err
-			}
-			return &themeLogos{light: newThemeLogo(l), dark: newThemeLogo(d)}, nil
 		}
 	default:
 		return nil, errInvalidLogo
 	}
 	next := *current
-	if light != nil {
+	checkLight := light != nil && !next.light.reuseValidation(light)
+	checkDark := dark != nil && !next.dark.reuseValidation(dark)
+	switch {
+	case checkLight && checkDark:
+		l, d, err := config.ParseBrandLogoPair(light, dark)
+		if err != nil {
+			return nil, err
+		}
+		next.light, next.dark = newThemeLogo(l), newThemeLogo(d)
+	case checkLight:
 		logo, err := config.ParseBrandLogo(light)
 		if err != nil {
 			return nil, err
 		}
 		next.light = newThemeLogo(logo)
-	}
-	if dark != nil {
+	case checkDark:
 		logo, err := config.ParseBrandLogo(dark)
 		if err != nil {
 			return nil, err

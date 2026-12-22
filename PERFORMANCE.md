@@ -124,9 +124,11 @@ configured logo. It still checks for a byte beyond the 1 MiB limit in case
 the file grows. Header inspection and full PNG or JPEG decoding share a
 small read buffer.
 
-The server reads deployment logo files one at a time. For a complete light
-and dark pair from files, SQLite or an admin upload, it checks both headers
-before decoding. With multiple Go execution slots, the server decodes the
+The server reads deployment logo files one at a time. When restoring a saved
+theme or applying an upload, it reuses validation only if the entire image
+matches the already validated bytes for that mode. Changed images still
+require a full decode. When both images need decoding, the server checks
+both headers first. With multiple Go execution slots, the server decodes the
 pair concurrently if each image has at least 20,000 pixels and their sum
 is at most one million. Smaller images rarely justify a worker. Larger
 pairs decode sequentially to limit peak memory.

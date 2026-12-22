@@ -121,6 +121,17 @@ func TestThemeLogoPublication(t *testing.T) {
 	}
 	check("light", "image/png", original.Bytes())
 	pair := logoTheme + `,"logo":"pair"}`
+	// A matching header and length must never hide a damaged final checksum.
+	corrupt := bytes.Clone(original.Bytes())
+	corrupt[len(corrupt)-1] ^= 1
+	rejectCorrupt := func() {
+		t.Helper()
+		if status := submitLogo(t, h, testToken, pair, logoPart{"light", corrupt}, logoPart{"dark", dark.Bytes()}); status != 400 {
+			t.Fatalf("corrupt replacement: %d", status)
+		}
+		check("light", "image/png", original.Bytes())
+	}
+	rejectCorrupt()
 	// The retained deployment logo must survive restart without the file.
 	if status := submitLogo(t, h, testToken, pair, logoPart{"dark", dark.Bytes()}); status != 200 {
 		t.Fatalf("add dark logo: %d", status)
@@ -131,6 +142,10 @@ func TestThemeLogoPublication(t *testing.T) {
 	check("light", "image/png", original.Bytes())
 	check("dark", "image/jpeg", dark.Bytes())
 	h = api.NewRouter(cfg, store).SetupRoutes()
+	// The restored light image matches the deployment. The unchanged dark
+	// image on a later upload must not exempt the light image from validation.
+	rejectCorrupt()
+	check("dark", "image/jpeg", dark.Bytes())
 	if status := submitLogo(t, h, testToken, pair, logoPart{"light", light.Bytes()}, logoPart{"dark", dark.Bytes()}); status != 200 {
 		t.Fatalf("publish pair: %d", status)
 	}

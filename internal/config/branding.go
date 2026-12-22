@@ -56,6 +56,9 @@ type LogoSnapshot struct {
 
 func (s LogoSnapshot) Len() int { return len(s.data) }
 
+// Equal compares the complete image without exposing the snapshot's bytes.
+func (s LogoSnapshot) Equal(data []byte) bool { return bytes.Equal(s.data, data) }
+
 // Clone returns an independently writable copy of the validated logo.
 func (s LogoSnapshot) Clone() BrandLogo {
 	return BrandLogo{Data: bytes.Clone(s.data), ContentType: s.ContentType}
