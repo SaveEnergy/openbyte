@@ -60,19 +60,25 @@ func TestWebRootDateChanges(t *testing.T) {
 	const name = "openbyte.js"
 	file := &fstest.MapFile{Data: []byte("current")}
 	h := newStaticAllowlistHandler(http.FS(fstest.MapFS{name: file}))
-	req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
 	original := time.Unix(1_700_000_000, 0).UTC()
-	req.Header.Set("If-Modified-Since", original.Format(http.TimeFormat))
 
-	// Check both a newer file and a rollback within the original HTTP second.
-	for _, offset := range []time.Duration{0, time.Second, time.Millisecond, 2 * time.Second} {
-		file.ModTime = original.Add(offset)
-		got, want := httptest.NewRecorder(), httptest.NewRecorder()
-		h.ServeHTTP(got, req)
-		http.ServeContent(want, req, name, file.ModTime, bytes.NewReader(file.Data))
-		if got.Code != want.Code || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) ||
-			got.Header().Get("Last-Modified") != want.Header().Get("Last-Modified") {
-			t.Errorf("mtime %v returned %d %v, want %d %v", file.ModTime, got.Code, got.Header(), want.Code, want.Header())
+	for _, tc := range []struct{ field, value string }{
+		{"If-Modified-Since", original.Format(http.TimeFormat)},
+		{"If-None-Match", "*"},
+		{"If-Match", `"old"`},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/"+name, nil)
+		req.Header.Set(tc.field, tc.value)
+		// Check a newer file, a rollback, and a file without a known date.
+		for _, mod := range []time.Time{original, original.Add(time.Second), original.Add(time.Millisecond), original.Add(2 * time.Second), {}, time.Unix(0, 0)} {
+			file.ModTime = mod
+			got, want := httptest.NewRecorder(), httptest.NewRecorder()
+			h.ServeHTTP(got, req)
+			http.ServeContent(want, req, name, mod, bytes.NewReader(file.Data))
+			if got.Code != want.Code || !bytes.Equal(got.Body.Bytes(), want.Body.Bytes()) ||
+				got.Header().Get("Last-Modified") != want.Header().Get("Last-Modified") {
+				t.Errorf("%s at %v returned %d %v, want %d %v", tc.field, mod, got.Code, got.Header(), want.Code, want.Header())
+			}
 		}
 	}
 }

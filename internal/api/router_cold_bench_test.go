@@ -143,6 +143,8 @@ func BenchmarkWebRootResponse(b *testing.B) {
 		{"unchangedIdentity", "identity", "If-Modified-Since", date, http.StatusNotModified},
 		{"staleIdentity", "identity", "If-Modified-Since", mod.Add(-time.Hour).Format(http.TimeFormat), http.StatusOK},
 		{"failed", "gzip", "If-Match", `"old"`, http.StatusPreconditionFailed},
+		{"failedIdentity", "identity", "If-Match", `"old"`, http.StatusPreconditionFailed},
+		{"wildcard", "gzip", "If-None-Match", "*", http.StatusNotModified},
 		{"cached", "gzip", "", "", http.StatusOK},
 		{"identity", "identity", "", "", http.StatusOK},
 		{"range", "gzip", "Range", "bytes=0-4095", http.StatusPartialContent},

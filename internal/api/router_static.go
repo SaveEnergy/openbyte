@@ -149,13 +149,12 @@ type embeddedAsset struct {
 	contentType string
 }
 
-// Each allowed WEB_ROOT file has one scratch buffer for its HTTP date.
-// Only the date comparison holds the lock, never file or response I/O.
+// Cache one immutable date string per WEB_ROOT file at HTTP precision.
+// Never hold the lock during file or response I/O.
 type webRootDate struct {
 	mu     sync.Mutex
 	second int64
-	text   [len(http.TimeFormat)]byte
-	valid  bool
+	text   string
 }
 
 type staticAssetHandler struct {
@@ -331,32 +330,34 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		writeNotModified(w, modified)
 		return
 	}
-	if vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header) {
-		match := firstHeader(r.Header, "If-Match")
-		none := firstHeader(r.Header, "If-None-Match")
-		status, lastModified := webRootDateStatus(r.Header, modTime, match, none)
-		checkTags := false
-		if match != "" || none != "" {
-			tags := assetTagStatus(match, none, w.Header())
-			// Let Go resolve competing preconditions without compressing a
-			// body. If-None-Match: * also rules out a body when If-Match
-			// contains a list whose outcome is still unknown.
-			if status != http.StatusOK || none == "*" ||
-				tags == http.StatusNotModified || tags == http.StatusPreconditionFailed {
-				http.ServeContent(w, r, name, modTime, f.body())
-				return
+	useGzip := vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header)
+	match := firstHeader(r.Header, "If-Match")
+	none := firstHeader(r.Header, "If-None-Match")
+	checkTags := false
+	if useGzip || match != "" || none != "" {
+		// Check tags before wrapping the file, even for identity and range
+		// requests. A failed precondition takes priority over a 304.
+		tags := assetTagStatus(match, none, w.Header())
+		checkTags = tags == 0
+		dates := webRootDateStatus(r.Header, modTime, match, none)
+		switch {
+		case checkTags && (dates != http.StatusOK || none == "*"):
+			// Even an unresolved tag list cannot result in a body here.
+			// Let ServeContent decide between 304 and 412 before compression.
+			http.ServeContent(w, r, name, modTime, f.body())
+			return
+		case tags == http.StatusPreconditionFailed || dates == http.StatusPreconditionFailed:
+			if date := asset.date.format(modTime); date != "" {
+				w.Header()["Last-Modified"] = []string{date}
 			}
-			checkTags = tags == 0
-		}
-		if status == http.StatusNotModified {
-			writeNotModified(w, lastModified)
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		case tags == http.StatusNotModified || dates == http.StatusNotModified:
+			writeNotModified(w, asset.date.format(modTime))
 			return
 		}
-		if status == http.StatusPreconditionFailed {
-			w.Header()["Last-Modified"] = []string{lastModified}
-			w.WriteHeader(status)
-			return
-		}
+	}
+	if useGzip {
 		version := asset.gzip.Load()
 		if !version.matches(f.size, modTime) {
 			version, err = asset.loadGzip(f.body(), f.size, modTime)
@@ -501,26 +502,31 @@ func hasWebRootDate(modTime time.Time) bool {
 // current file date before selecting an encoding or processing a range.
 // Leave competing validators to the normal precondition checks.
 func (d *webRootDate) matches(req http.Header, modTime time.Time, modified string) bool {
-	if len(modified) != len(http.TimeFormat) || !hasWebRootDate(modTime) ||
+	if len(modified) != len(http.TimeFormat) ||
 		firstHeader(req, "If-Match") != "" || firstHeader(req, "If-None-Match") != "" ||
 		firstHeader(req, "If-Unmodified-Since") != "" {
 		return false
 	}
-	// Stat supplies the current timestamp on every request. Only its
-	// representation on the wire has whole-second precision.
+	return modified == d.format(modTime)
+}
+
+func (d *webRootDate) format(modTime time.Time) string {
+	if !hasWebRootDate(modTime) {
+		return ""
+	}
 	second := modTime.Unix()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if !d.valid || d.second != second {
+	if d.text == "" || d.second != second {
 		d.second = second
-		d.valid = len(modTime.UTC().AppendFormat(d.text[:0], http.TimeFormat)) == len(d.text)
+		d.text = modTime.UTC().Format(http.TimeFormat)
 	}
-	return d.valid && modified == string(d.text[:])
+	return d.text
 }
 
 // Each entity tag takes precedence over its corresponding date. As in
 // ServeContent, check If-Unmodified-Since first and compare whole seconds.
-func webRootDateStatus(req http.Header, modTime time.Time, match, none string) (int, string) {
+func webRootDateStatus(req http.Header, modTime time.Time, match, none string) int {
 	var modified, unmodified string
 	if match == "" {
 		unmodified = firstHeader(req, "If-Unmodified-Since")
@@ -529,19 +535,19 @@ func webRootDateStatus(req http.Header, modTime time.Time, match, none string) (
 		modified = firstHeader(req, "If-Modified-Since")
 	}
 	if (modified == "" && unmodified == "") || !hasWebRootDate(modTime) {
-		return http.StatusOK, ""
+		return http.StatusOK
 	}
 	if unmodified != "" {
 		if t, err := http.ParseTime(unmodified); err == nil && modTime.Unix() > t.Unix() {
-			return http.StatusPreconditionFailed, modTime.UTC().Format(http.TimeFormat)
+			return http.StatusPreconditionFailed
 		}
 	}
 	if modified != "" {
 		if t, err := http.ParseTime(modified); err == nil && modTime.Unix() <= t.Unix() {
-			return http.StatusNotModified, modTime.UTC().Format(http.TimeFormat)
+			return http.StatusNotModified
 		}
 	}
-	return http.StatusOK, ""
+	return http.StatusOK
 }
 
 func compressibleAsset(name string) bool {
@@ -917,9 +923,7 @@ func (asset *webRootAsset) loadGzip(f io.Reader, size int64, modTime time.Time) 
 	version := &gzipFileVersion{
 		size: size, modTime: modTime,
 		data: compressed, length: strconv.Itoa(len(compressed)),
-	}
-	if hasWebRootDate(modTime) {
-		version.lastModified = modTime.UTC().Format(http.TimeFormat)
+		lastModified: asset.date.format(modTime),
 	}
 	asset.gzip.Store(version)
 	return version, nil

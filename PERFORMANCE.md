@@ -354,14 +354,17 @@ This skips regular-file polling setup and avoids a second open if the
 file changes between validation and reading. Other platforms and custom
 filesystems use the standard file interface.
 
-Each file reuses its formatted HTTP date
+Each file reuses its formatted HTTP date for validation and gzip headers
 while the modification second stays the same. The date lock covers only
-formatting and comparison.
+the lookup and formatting.
 Gzip invalidation still checks file size and the full timestamp.
 When `If-Modified-Since` exactly
 matches the current file's HTTP date and no other precondition competes,
 the handler returns 304 before choosing an encoding or processing a range.
-This also applies to fonts and images. For other identity requests,
+This also applies to fonts and images. When entity tags determine a 304
+or 412, the handler checks competing dates and responds from the open
+file's metadata, even on identity and range requests. A failed
+precondition takes priority over a 304. For other identity requests,
 `http.ServeContent` handles preconditions, ranges and byte limits.
 Writers without `io.ReaderFrom`,
 including HTTP/2, reuse a copy buffer that grows on demand up to 32 KiB.
@@ -374,9 +377,9 @@ requests without a range, the handler checks remaining dates with
 `http.ParseTime` before compression.
 The same tag checks used for embedded assets let the handler skip
 compression for known 304 and 412 responses and send cached headers
-directly when the conditions pass. Unresolved tag lists, conflicting
-validators, ranges and content type or encoding overrides on full
-responses retain `http.ServeContent` handling.
+directly when the conditions pass. Unresolved tag lists and content
+type or encoding overrides on full responses retain `http.ServeContent`
+handling.
 
 `BenchmarkHomeGzipBurst` serves the HTML followed by four concurrent asset
 requests. To include writer construction, run a single iteration in a fresh
