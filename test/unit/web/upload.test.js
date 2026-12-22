@@ -6,8 +6,9 @@ import { resolveAdaptiveConfig } from "../../../web/speedtest-adaptive.js";
 // clock by the size of the real Blob, including any overshoot past a window.
 async function simulateUpload(
   rampMbps, measureMbps, rttMs = 20, idleLatencyMs = rttMs,
-  { limit = Infinity, protocol = "http/1.1", measureDuration, measureDelays } = {},
+  { limit = Infinity, protocol = "http/1.1", measureDuration, measureDelays, cancelAtPost } = {},
 ) {
+  const controller = new AbortController();
   let now = 1;
   let measuring = false;
   let firstProgressMs;
@@ -17,6 +18,10 @@ async function simulateUpload(
   const post = spyOn(globalThis, "fetch").mockImplementation(async (_, { body }) => {
     const rate = measuring ? measureMbps : rampMbps;
     (measuring ? sizes : rampSizes).push(body.size);
+    if (measuring && sizes.length === cancelAtPost) {
+      controller.abort();
+      throw controller.signal.reason;
+    }
     if (body.size > limit) {
       now += rttMs;
       return new Response(null, { status: 413 });
@@ -29,7 +34,7 @@ async function simulateUpload(
     const progress = (bytes) => {
       if (bytes > 0) firstProgressMs ??= now - 1;
     };
-    const mbps = await runUploadTest(progress, new AbortController().signal, {
+    const mbps = await runUploadTest(progress, controller.signal, {
       config: {
         ...resolveAdaptiveConfig(), nextHopProtocol: protocol,
         maxStreams: 1, idleLatencyMs,
@@ -59,6 +64,29 @@ test("a probe that outlasts the ramp still leads to measurable slow uploads", as
   expect(sizes.length).toBeGreaterThan(4);
   expect(mbps).toBeGreaterThan(0.028);
   expect(mbps).toBeLessThanOrEqual(0.032);
+});
+
+test("a slow one-second upload shrinks only the warm-up POST", async () => {
+  const { mbps, sizes } = await simulateUpload(0.032, 0.032, 350, 1400, {
+    protocol: "h2",
+    measureDuration: 1,
+  });
+  expect(sizes).toHaveLength(2);
+  expect(sizes[0]).toBeLessThan(sizes[1]);
+  expect(sizes[1]).toBe(4096);
+  // The full-size POST finishes beyond the deadline. The measured part
+  // must still include its response wait and exclude the smaller POST.
+  const bodyMs = sizes[1] * 8 / 32;
+  expect(mbps).toBeCloseTo(0.032 * bodyMs / (bodyMs + 350), 6);
+});
+
+test("cancelling after the smaller warm-up POST discards the measurement", async () => {
+  const run = simulateUpload(0.032, 0.032, 350, 1400, {
+    protocol: "h2",
+    measureDuration: 1,
+    cancelAtPost: 2,
+  });
+  await expect(run).rejects.toMatchObject({ name: "AbortError" });
 });
 
 test("high latency sizes the body without removing RTT from the result", async () => {

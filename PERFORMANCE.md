@@ -59,6 +59,11 @@ The result counts only the portion of completed requests overlapping
 the post-warm-up measurement. For a one-second upload measurement, the
 500 ms warm-up clock starts at the send time of the first POST to succeed.
 The response that completes warm-up still contributes no measured bytes.
+If a single stream's adjusted idle latency is at least 500 ms and its
+planned body would take the whole second at the observed ramp rate,
+warm-up uses at most three quarters of that one-second byte budget,
+rounded up to a byte. The measured POST keeps its original size and can
+finish after the deadline. Only its overlap with the interval counts.
 Ramps and longer uploads start warm-up at the first successful response.
 Downloads count bytes when a read completes.
 A shared deadline stops pending fetches, body reads and network retry waits

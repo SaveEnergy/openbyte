@@ -42,8 +42,7 @@ function sendUploadRequest(blob, duration, signal) {
   );
 }
 
-// One source per test. Only the single-stream probe changes size within
-// a window. Parallel streams always share one immutable Blob.
+// One source per test. Parallel streams always share one immutable Blob.
 export function createUploadPayloadBuilder() {
   let source = new Blob();
   return (size) => {
@@ -150,7 +149,7 @@ async function runSingleUploadStream(index, options) {
     onProgress,
     measureContext,
   } = options;
-  let blob = options.blob;
+  let blob = options.warmUpBlob ?? options.blob;
   await sleep(streamDelayForIndex(index));
 
   let consecutiveErrors = 0;
@@ -178,6 +177,8 @@ async function runSingleUploadStream(index, options) {
           if (next !== blob.size && requestEnd < endTimeRef.value) {
             blob = options.buildPayload(next);
           }
+        } else if (blob === options.warmUpBlob && warmUp.settled()) {
+          blob = options.blob;
         }
         consecutiveErrors = 0;
         continue;
@@ -250,8 +251,20 @@ async function runUploadWindow(options) {
     // the warm-up clock can leave no time for a measured POST.
     startWarmUpAtRequest: !isRamp && duration * 1000 <= 2 * TEST_CONFIG.WARMUP_WINDOW_MS,
   };
+  // When the response wait alone can cover warm-up, a full body may
+  // consume the entire window. Reserve a quarter for starting the
+  // measured POST, using the observed ramp rate including response time.
+  let warmUpBlob;
+  if (measureContext.startWarmUpAtRequest && streams === 1 &&
+      options.probe.idleLatencyMs >= TEST_CONFIG.WARMUP_WINDOW_MS) {
+    const budget = options.bestMbps * 125 * duration * 1000;
+    if (budget > 0 && blob.size >= budget) {
+      warmUpBlob = blob.slice(0, Math.ceil(budget * 0.75));
+    }
+  }
   const streamContext = {
     blob,
+    warmUpBlob,
     buildPayload: options.buildPayload,
     probe: options.probe,
     probing,
@@ -269,6 +282,7 @@ async function runUploadWindow(options) {
     streamPromises.push(runSingleUploadStream(i, streamContext));
   }
   await Promise.all(streamPromises);
+  if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
   const finishedAt = performance.now();
   const endNow = Math.min(finishedAt, endTimeRef.value);
