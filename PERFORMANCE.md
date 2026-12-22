@@ -571,19 +571,19 @@ results by creation time, breaking ties by share ID. The same statement
 deletes them by internal rowid without looking up each share ID again.
 The retention index covers both ordering columns so SQLite can read the
 oldest rows without a temporary sort. Expiry uses the same index by date.
-At startup and hourly, cleanup reads the retention period from `site_settings`
-or uses `RESULT_RETENTION_DAYS`. The expiry statement checks that the period
-still matches the cutoff. If it changed while waiting for a writer, expiry
-resumes at the next cleanup with a fresh cutoff.
-Cleanup reads any saved count cap from `site_settings`
-in the same SQLite statement that trims results. It falls back to the
-deployment value of `MAX_STORED_RESULTS`. When that deployment value is
-100,000 or more, cleanup checks the smallest and largest rowids after expiry.
-If their inclusive range fits the active limit,
-the store skips the count and trim. Gaps can make the range wider than the
-row count. A wide range or a failed check still uses the exact count in
-the delete statement. This costs an extra query on those passes.
+At startup and hourly, cleanup reads the saved retention period or its
+deployment default. One read checks the age index for expired results and
+compares the inclusive rowid span against the active count cap. When both
+limits hold, cleanup leaves the write slot free for saves. Gaps can widen
+the span, so a possible overflow still requires an exact count. A failed
+probe falls back to both deletion statements. Passes that need trimming
+pay for the extra read.
 `BenchmarkStoreCleanupLargeAtCapacity` covers 100,000 consecutive rowids.
+
+The expiry statement checks that the retention period still matches the
+cutoff. If it changed while waiting for a writer, expiry resumes on the
+next pass. The count statement reads the current cap and trims only the
+excess remaining after expiry.
 If another writer blocks a delete, cleanup checks the committed rows once
 before waiting. A pass with nothing to remove can finish while that writer
 is active. A failed check or pending work keeps the original retry budget.

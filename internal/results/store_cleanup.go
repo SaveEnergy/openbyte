@@ -11,35 +11,45 @@ import (
 	"github.com/saveenergy/openbyte/internal/config"
 )
 
-const (
-	cleanupInterval = 1 * time.Hour
-	// At this capacity a full count can outgrow SQLite's page cache.
-	// Avoid the extra query for small stores that need frequent trims.
-	rowIDCheckThreshold = 100_000
-)
+const cleanupInterval = time.Hour
 
-// Resolve the cap in the same SQLite snapshot as the DELETE. This also
-// protects startup cleanup, which runs before the HTTP router exists.
-const resultLimitSQL = `coalesce((SELECT max_results FROM site_settings WHERE id = 1), ?)`
+// Each deletion rechecks the relevant limit in its own SQLite snapshot.
+const (
+	resultLimitSQL   = `coalesce((SELECT max_results FROM site_settings WHERE id = 1), ?)`
+	retentionDaysSQL = `coalesce((SELECT retention_days FROM site_settings WHERE id = 1), ?)`
+)
 
 func (s *Store) cleanup() {
 	ctx := context.Background()
-	res, err := s.expireResults(ctx)
+	days, err := s.cleanupDays(ctx)
 	if err != nil {
 		slog.Warn("results cleanup (age) failed", "error", err)
 	} else {
-		s.logCleanupCount("results cleanup: removed expired", "count", res)
-	}
-
-	if s.maxResults >= rowIDCheckThreshold && s.rowIDSpanFits(ctx) {
-		return
+		// Use the driver's timestamp encoding for both the probe and the DELETE.
+		cutoff := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+		expired, mayExceedCap := s.cleanupNeeded(ctx, cutoff)
+		if expired {
+			// Skip expiry if the policy changed while waiting for a writer.
+			const predicate = `created_at < ? AND ` + retentionDaysSQL + ` = ?`
+			res, err := s.execCleanup(ctx,
+				`SELECT EXISTS(SELECT 1 FROM results WHERE `+predicate+`)`,
+				`DELETE FROM results WHERE `+predicate, cutoff, s.retentionDays, days)
+			if err != nil {
+				slog.Warn("results cleanup (age) failed", "error", err)
+			} else {
+				s.logCleanupCount("results cleanup: removed expired", "count", res)
+			}
+		}
+		if !mayExceedCap {
+			return
+		}
 	}
 
 	// Count and trim in one SQLite snapshot. Keep the public ID as the
 	// tie-breaker, but delete by rowid to avoid a second lookup by text ID.
 	// A zero limit skips the ordering step when already within capacity.
 	if s.maxResults > 0 {
-		res, err = s.execCleanup(ctx,
+		res, err := s.execCleanup(ctx,
 			`SELECT (SELECT count(*) FROM results) > `+resultLimitSQL,
 			`DELETE FROM results
 			WHERE rowid IN (
@@ -60,39 +70,32 @@ func (s *Store) cleanup() {
 	}
 }
 
-func (s *Store) expireResults(ctx context.Context) (sql.Result, error) {
-	const daysSQL = `coalesce((SELECT retention_days FROM site_settings WHERE id = 1), ?)`
+func (s *Store) cleanupDays(ctx context.Context) (int, error) {
 	var days int
 	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
-		return s.db.QueryRowContext(ctx, `SELECT `+daysSQL, s.retentionDays).Scan(&days)
+		return s.db.QueryRowContext(ctx, `SELECT `+retentionDaysSQL, s.retentionDays).Scan(&days)
 	})
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	if days < 1 || days > config.MaxResultRetentionDays {
-		return nil, errors.New("invalid result retention period")
+		return 0, errors.New("invalid result retention period")
 	}
-
-	// Bind a time.Time as before so SQLite uses the creation-time index and
-	// the driver's timestamp format. If the policy changes while we wait for
-	// a writer, skip this pass instead of deleting against a stale cutoff.
-	cutoff := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
-	const expired = `created_at < ? AND ` + daysSQL + ` = ?`
-	return s.execCleanup(ctx,
-		`SELECT EXISTS(SELECT 1 FROM results WHERE `+expired+`)`,
-		`DELETE FROM results WHERE `+expired, cutoff, s.retentionDays, days)
+	return days, nil
 }
 
-// Distinct integer rowids give an upper bound on the number of rows.
-// Separate min and max queries let SQLite seek to the two endpoints.
-// Gaps can only widen the span. An inconclusive or failed check falls
-// back to counting and trimming in the DELETE itself.
-func (s *Store) rowIDSpanFits(ctx context.Context) bool {
-	var fits bool
+// Check both limits in one read snapshot before competing with saves for
+// the writer. Separate rowid seeks bound the count even with gaps, and the
+// retention index answers the age check. Uncertain cases use the full cleanup.
+func (s *Store) cleanupNeeded(ctx context.Context, cutoff time.Time) (expired, mayExceedCap bool) {
 	err := s.db.QueryRowContext(ctx, `SELECT
-		coalesce(max(rowid) - (SELECT min(rowid) FROM results), 0) < `+resultLimitSQL+` AS fits
-		FROM results`, s.maxResults).Scan(&fits)
-	return err == nil && fits
+		EXISTS(SELECT 1 FROM results WHERE created_at < ?),
+		coalesce(max(rowid) - (SELECT min(rowid) FROM results), 0) >= `+resultLimitSQL+`
+		FROM results`, cutoff, s.maxResults).Scan(&expired, &mayExceedCap)
+	if err != nil {
+		return true, true
+	}
+	return expired, mayExceedCap
 }
 
 // A DELETE needs the SQLite writer lock even if it would remove nothing.

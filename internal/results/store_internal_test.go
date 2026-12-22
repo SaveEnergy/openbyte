@@ -109,9 +109,24 @@ func TestCleanupKeepsResultsBelowAndAtCapacity(t *testing.T) {
 			t.Fatalf("retained %d of %d results: %v", got, count, err)
 		}
 	}
+
+	// A full, current store needs no deletion. A simultaneous save can hold
+	// the local write slot for the entire pass.
+	s.writeSlot <- struct{}{}
+	defer func() { <-s.writeSlot }()
+	done := make(chan struct{})
+	go func() {
+		s.cleanup()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("up-to-date cleanup queued behind a local writer")
+	}
 }
 
-func TestRowIDSpanFits(t *testing.T) {
+func TestCleanupNeeded(t *testing.T) {
 	s, err := New(filepath.Join(t.TempDir(), "span.db"), 2)
 	if err != nil {
 		t.Fatal(err)
@@ -119,8 +134,8 @@ func TestRowIDSpanFits(t *testing.T) {
 	t.Cleanup(s.Close)
 	check := func(want bool) {
 		t.Helper()
-		if got := s.rowIDSpanFits(t.Context()); got != want {
-			t.Fatalf("rowIDSpanFits = %v, want %v", got, want)
+		if expired, trim := s.cleanupNeeded(t.Context(), time.Now().UTC().Add(-time.Hour)); expired || trim != want {
+			t.Fatalf("cleanupNeeded = (%v, %v), want (false, %v)", expired, trim, want)
 		}
 	}
 	exec := func(query string) {
@@ -129,17 +144,20 @@ func TestRowIDSpanFits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check(true)
+	check(false)
 	exec(`INSERT INTO results (rowid, id, download_mbps, upload_mbps, latency_ms, jitter_ms)
 		VALUES (51, 'AAA00001', 1, 1, 1, 1), (52, 'AAA00002', 1, 1, 1, 1)`)
-	check(true)
+	check(false)
+	if expired, trim := s.cleanupNeeded(t.Context(), time.Now().UTC().Add(time.Hour)); !expired || trim {
+		t.Fatal("expired rows require cleanup even when the count fits")
+	}
 	exec(`INSERT INTO results (rowid, id, download_mbps, upload_mbps, latency_ms, jitter_ms)
 		VALUES (53, 'AAA00003', 1, 1, 1, 1)`)
-	check(false)
+	check(true)
 	exec("DELETE FROM results WHERE rowid = 52")
-	check(false) // The two remaining rows fit, but the span cannot prove it.
+	check(true) // The two remaining rows fit, but the span cannot prove it.
 	exec("UPDATE results SET rowid = -9223372036854775808 WHERE rowid = 51")
-	check(false) // The difference exceeds the signed integer range.
+	check(true) // The difference exceeds the signed integer range.
 }
 
 func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
@@ -729,7 +747,7 @@ func TestCleanupUsesSavedLimitOnRestartAndReset(t *testing.T) {
 	s.cleanup()
 	check(2)
 	// A high deployment default must not skip the administrator's lower cap.
-	defaults.MaxStoredResults = rowIDCheckThreshold
+	defaults.MaxStoredResults = 100_000
 	saved.MaxStoredResults = 1
 	if err := s.SaveSettings(ctx, saved, defaults); err != nil {
 		t.Fatal(err)
