@@ -2,7 +2,7 @@ import "../theme.js";
 import { createSettingsEditor } from "./settings.js";
 import { createLogoEditor } from "./logos.js";
 import { t } from "../i18n.js";
-import { formatLatency, formatLatencyChange, formatSpeed } from "../presentation.js";
+import { formatLatency, formatLatencyChange, formatSpeed, renderIPv6 } from "../presentation.js";
 
 const $ = (id) => document.getElementById(id);
 const de = document.documentElement.lang === "de";
@@ -15,7 +15,7 @@ const german = {
   logo: "Kopfzeilenlogo", removeLogo: "Logo entfernen", darkOnly: "Dunkle Variante",
   choose: "+ Datei wählen", sameLogo: "Helles Logo für beide Modi verwenden",
   logoHint: "PNG oder JPEG bis je 1 MiB. Eine dunkle Variante ist optional.",
-  preview: "Live-Vorschau", light: "Hell", dark: "Dunkel", ready: "Bereit",
+  phone: "Smartphone", preview: "Live-Vorschau", light: "Hell", dark: "Dunkel", ready: "Bereit",
   results: "Ergebnis", save: "Veröffentlichen", reset: "Design zurücksetzen",
   settings: "Servereinstellungen", resetSettings: "Standardwerte", saveSettings: "Speichern",
   settingsIntro: "Änderungen gelten für alle auf diesem Server. Jedes Feld übernimmt den Standardwert der Bereitstellung, bis du es änderst.",
@@ -150,12 +150,12 @@ function preparePreview(html, preloaded) {
   preview.adoptedStyleSheets = [sheet];
   const set = (id, value) => { preview.getElementById(id).textContent = value; };
   app.querySelector(".server-dot").classList.add("connected");
-  app.querySelector(".server-text").textContent = t("server.ready");
+  app.querySelector(".server-text").textContent = "openByte · Frankfurt am Main";
   app.querySelector("#startBtn").disabled = false;
   app.querySelector(".start-btn-hint").remove();
   for (const prefix of ["idleNetwork", "network"]) {
-    set(prefix + "IPv4", "192.0.2.1");
-    set(prefix + "IPv6", "2001:db8::1");
+    set(prefix + "IPv4", "203.0.113.128");
+    renderIPv6(preview.getElementById(prefix + "IPv6"), "2001:0db8:3400:1f82:41bc:cc39:8af1:7c56");
   }
   set("downloadResult", formatSpeed(486.2).value);
   set("uploadResult", formatSpeed(84.6).value);
@@ -165,8 +165,6 @@ function preparePreview(html, preloaded) {
   set("latencyChangeResult", formatLatencyChange(12.4, 21.2));
   set("bufferbloatResult", "A");
   app.querySelector("#shareBtn").classList.remove("hidden");
-  set("phaseValuePing", formatLatency(12.4));
-  app.querySelector("#phaseStepPing").dataset.status = "done";
   app.querySelector("#testingState .theme-progress").style.setProperty("--phase-progress", ".63");
   // Canvas shows fallback content in a scriptless frame. Use a static sample.
   const svg = preview.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -188,6 +186,32 @@ function press(selector, attribute, value) {
   }
 }
 
+// Render at the actual viewport width so media queries, text wrapping and
+// viewport units match the selected device even in a narrow admin column.
+const devices = { phone: [390, 844], tablet: [768, 1024], desktop: [1440, 900] };
+let device = "phone";
+function fitPreview() {
+  const box = $("previewBox");
+  if (!box.clientWidth) return;
+  const [width, height] = devices[device];
+  const scale = Math.min(1, box.clientWidth / width, 760 / height);
+  const frame = $("preview");
+  frame.style.width = width + "px";
+  frame.style.height = height + "px";
+  frame.style.transform = "translateX(-50%) scale(" + scale + ")";
+  box.style.height = Math.ceil(height * scale) + "px";
+  $("dimensions").textContent = width + " × " + height;
+  press("[data-device]", "device", device);
+}
+new ResizeObserver(fitPreview).observe($("previewStage"));
+for (const button of document.querySelectorAll("[data-device]")) {
+  button.onclick = () => {
+    device = button.dataset.device;
+    fitPreview();
+    preview.defaultView.scrollTo(0, 0);
+  };
+}
+
 function showPreview() {
   press("[data-mode]", "mode", mode);
   press("[data-step]", "step", step);
@@ -200,17 +224,22 @@ function showPreview() {
   }
   preview.defaultView.scrollTo(0, 0);
   if (state !== "testing") return;
+  const ping = step === "ping";
   const upload = step === "upload";
-  const phase = step + "ing";
-  const overall = (upload ? 55 : 10) + 45 * .63;
+  const phase = ping ? "measuring" : step + "ing";
+  const overall = ping ? 10 * .63 : (upload ? 55 : 10) + 45 * .63;
   preview.querySelector(".theme-progress").style.setProperty("--overall", overall + "%");
   preview.getElementById("progressRing").style.strokeDasharray = (overall / 100 * 565.5) + " 565.5";
   preview.getElementById("testingState").dataset.phase = phase;
   const number = preview.getElementById("speedNumber");
-  number.textContent = formatSpeed(upload ? 84.6 : 486.2).value;
+  number.textContent = ping ? "12" : formatSpeed(upload ? 84.6 : 486.2).value;
+  preview.getElementById("speedUnit").textContent = ping ? "ms" : "Mbps";
+  preview.getElementById("progressMeter").value = overall;
+  preview.getElementById("phaseStepPing").dataset.status = ping ? "active" : "done";
+  preview.getElementById("phaseValuePing").textContent = ping ? "" : formatLatency(12.4);
   number.className = "speed-number " + phase;
-  preview.getElementById("testType").textContent = (upload ? "↑ " : "↓ ") + t("test.phase." + step);
-  preview.getElementById("phaseStepDownload").dataset.status = upload ? "done" : "active";
+  preview.getElementById("testType").textContent = (ping ? "↔ " : upload ? "↑ " : "↓ ") + t("test.phase." + step);
+  preview.getElementById("phaseStepDownload").dataset.status = ping ? "pending" : upload ? "done" : "active";
   preview.getElementById("phaseStepUpload").dataset.status = upload ? "active" : "pending";
   preview.getElementById("phaseValueDownload").textContent = upload ? formatSpeed(486.2).value + " Mbps" : "";
 }

@@ -235,6 +235,7 @@ test.describe("German UI", () => {
 
     const formatted = await page.evaluate(async () => {
       const {
+        formatJitter,
         formatLatency,
         formatLatencyChange,
         formatLoadedLatencyAdvisory,
@@ -245,6 +246,7 @@ test.describe("German UI", () => {
         mbps: formatSpeed(123.45),
         gbps: formatSpeed(1234.56),
         latency: formatLatency(12.34),
+        jitter: [0, null, 0.53].map(formatJitter),
         changes: [8.6, 10.1, 0, null].map((loaded) => formatLatencyChange(10.1, loaded)),
         decrease: formatLoadedLatencyAdvisory({ idleLatency: 10.1, loadedLatency: 8.6 }),
         advisory: formatLoadedLatencyAdvisory({
@@ -257,6 +259,7 @@ test.describe("German UI", () => {
     expect(formatted.mbps).toEqual({ value: "123,5", unit: "Mbps" });
     expect(formatted.gbps).toEqual({ value: "1,23", unit: "Gbps" });
     expect(formatted.latency).toBe("12,3 ms");
+    expect(formatted.jitter).toEqual(["0,0 ms", "—", "0,5 ms"]);
     expect(formatted.changes).toEqual(["-1,5 ms", "0 ms", "—", "—"]);
     expect(formatted.decrease).toBe("");
     expect(formatted.advisory).toBe(
@@ -280,7 +283,8 @@ test.describe("German UI", () => {
     await expect(
       page.getByText("Öffentliche IP-Adressen beim Test"),
     ).toBeVisible();
-    await expect(page.locator("#testedAt")).toContainText(/\d{1,2}\.\d{1,2}\.\d{4}/);
+    await expect(page.getByText("Geteilt am")).toBeVisible();
+    await expect(page.locator("#sharedAt")).toContainText(/\d{1,2}\.\d{1,2}\.\d{4}/);
     expect(
       await page.locator('a[href^="/"]').evaluateAll((links) =>
         links.some((link) => new URL(link.href).searchParams.has("lang")),

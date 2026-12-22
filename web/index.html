@@ -345,7 +345,7 @@
 
         <!-- Results State -->
         <section class="speed-section hidden" id="resultsState">
-          <h2 class="visually-hidden" data-i18n="result.heading">Test complete</h2>
+          <h2 class="visually-hidden" tabindex="-1" data-i18n="result.heading">Test complete</h2>
           <p
             class="visually-hidden"
             id="resultsAnnouncement"
@@ -407,20 +407,39 @@
             </div>
           </div>
           <p class="results-advisory hidden" id="resultsAdvisory"></p>
-          <fieldset class="card-colors" id="cardColors">
-            <legend data-i18n="share.color">Card color</legend>
-            <input type="radio" name="cardColor" value="ocean" checked autocomplete="off" aria-label="Ocean" data-i18n-aria-label="share.ocean" />
-            <input type="radio" name="cardColor" value="sunset" autocomplete="off" aria-label="Sunset" data-i18n-aria-label="share.sunset" />
-            <input type="radio" name="cardColor" value="night" autocomplete="off" aria-label="Night" data-i18n-aria-label="share.night" />
-          </fieldset>
           <div class="share-options" id="shareOptions">
-            <label class="share-choice">
-              <input type="checkbox" id="includeIPs" autocomplete="off" />
-              <span data-i18n="share.includeIPs">Include IP addresses in link</span>
-            </label>
+            <div class="share-tools">
+              <label class="share-choice">
+                <input type="checkbox" id="includeIPs" autocomplete="off" />
+                <span data-i18n="share.includeIPs">Include IPs</span>
+              </label>
+              <button type="button" id="cardToggle" aria-expanded="false" aria-controls="cardPanel">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <rect x="2" y="4" width="20" height="16" rx="3"/>
+                  <path d="m3 17 5-5 3 3 4-5 6 7M8 9h.1" />
+                </svg>
+                <span data-i18n="share.card">Result card</span>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
             <p id="shareNotice" class="share-notice hidden" role="status" data-i18n="share.notice">
-              Anyone with the link can see your public IP addresses.
+              The link and image will show your public IP addresses.
             </p>
+            <div id="cardPanel" hidden>
+              <canvas id="cardPreview" role="img"></canvas>
+              <div class="card-tools">
+                <fieldset class="card-colors" id="cardColors">
+                  <legend class="visually-hidden" data-i18n="share.color">Card color</legend>
+                  <input type="radio" name="cardColor" value="ocean" checked autocomplete="off" aria-label="Ocean" data-i18n-aria-label="share.ocean" />
+                  <input type="radio" name="cardColor" value="sunset" autocomplete="off" aria-label="Sunset" data-i18n-aria-label="share.sunset" />
+                  <input type="radio" name="cardColor" value="night" autocomplete="off" aria-label="Night" data-i18n-aria-label="share.night" />
+                </fieldset>
+                <button type="button" id="downloadCard">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+                  <span data-i18n="share.download">Save PNG</span>
+                </button>
+              </div>
+            </div>
           </div>
           <div class="results-actions">
             <button type="button" class="restart-btn" id="restartBtn">

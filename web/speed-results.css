@@ -185,3 +185,25 @@
     text-align: center;
   }
 }
+
+.comparison {
+  color: var(--text-secondary);
+  font-size: .8125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.result-card .comparison { grid-column: 1; margin-top: 4px; }
+.comparison-caption { margin: 8px 0 0; }
+.app #resultsState .extra-stat:has(.comparison) { flex-wrap: wrap; }
+@container aligned (max-width: 34em) {
+  .extra-stat:nth-last-child(-n+2) .comparison { flex-basis: 100%; }
+}
+@container aligned (max-width: 19em) {
+  .app #resultsState .extra-stat:has(.comparison) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+  }
+  .extra-stat .comparison { grid-column: 2; justify-self: end; }
+  .extra-stat .extra-value { justify-self: end; }
+}

@@ -400,9 +400,6 @@
   .app #resultsState .share-options {
     margin: 6px 0;
   }
-  .app #resultsState .share-options.hidden + .results-actions {
-    margin-top: var(--space);
-  }
   .app .result-meta {
     margin-top: var(--space);
   }
@@ -1029,4 +1026,13 @@
       padding-inline: 10px;
     }
   }
+}
+
+/* Only the completed run enters this section. The shared result page has
+   its own loading transition. Keep the final reading positions fixed. */
+@media (prefers-reduced-motion: no-preference) {
+  #resultsState:not(.hidden) { animation: resultReveal 240ms var(--ease-out); }
+}
+@keyframes resultReveal {
+  from { opacity: .35; }
 }

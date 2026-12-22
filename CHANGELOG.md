@@ -21,8 +21,12 @@ in Git history and pull requests, not release notes.
 
 - Classic remains the default. Servers using the retired Nebelwald or
   Feldberg designs fall back to Classic and keep their published logos.
-  Current offers a choice of shared card colors without another result save.
-
+- Each theme has a completion animation that respects reduced motion.
+  The theme editor previews phone, tablet and desktop layouts and all test phases.
+- All themes offer colored result cards and local PNG downloads. IP addresses
+  remain opt-in for images and links. Local history can compare consecutive tests.
+- New results distinguish zero jitter from unavailable measurements. Previous
+  ambiguous zeros display as unavailable. Shared links show their creation time.
 - The English and German privacy pages describe how openByte handles data
   from the first address check through sharing and cleanup.
 - Classic shows overall progress from ping through upload, marks completed

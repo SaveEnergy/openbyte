@@ -87,3 +87,35 @@
   .app #testingState .phase-step { padding: 8px; }
   .app :is(#resultsState,#resultView) .results-main .result-card { padding: 6px 12px; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  #resultsState .results-main { position: relative; isolation: isolate; }
+  #resultsState .results-main::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    height: 100%;
+    max-width: 90%;
+    aspect-ratio: 1;
+    background: #d1b5ff;
+    mask: var(--bloom) 100% center / 400% 100% no-repeat;
+    opacity: 0;
+    pointer-events: none;
+    animation: bloomPetals 470ms var(--ease-out);
+  }
+  #resultsState .result-card {
+    transform-origin: right center;
+    animation: bloomOpen 520ms cubic-bezier(.22,.91,.31,1.12) backwards;
+  }
+  #resultsState .result-secondary { transform-origin: left center; }
+}
+@keyframes bloomPetals {
+  from { opacity: 1; transform: scale(1.05) rotate(40deg); }
+  to { opacity: 0; transform: scale(.65) rotate(-8deg); }
+}
+@keyframes bloomOpen {
+  from { opacity: .15; transform: scale(.14,.72); border-radius: 50%; }
+  60% { opacity: 1; }
+  to { transform: scale(1); }
+}

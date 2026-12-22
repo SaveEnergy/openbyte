@@ -58,6 +58,8 @@ Measurement pings return only the client IP.
 - The browser creates a shared result only on an explicit share or copy.
   It omits both address fields unless the user opts in for that test.
   Each version has its own cached link for the duration of the result view.
+  The canvas preview and PNG are generated on the device and use the same
+  address choice. Comparisons with local history stay out of both formats.
 - The Classic and Orbit rings, Bloom wave and accessible meter cover the whole
   run. Ping takes the first 10%, download the next 45% and upload the final
   45%. Each transfer uses its own adaptive ramp and measurement progress estimate.
@@ -69,12 +71,17 @@ Measurement pings return only the client IP.
   design reuses the same controls, measurement worker and responsive layout.
   Orbit uses a glass dial, Bloom selects a petal mask by phase, and
   Current fills three bars using the individual phase progress. The
-  optional Current card color travels in a URL fragment. It has no effect
+  optional card color travels in a URL fragment. It has no effect
   on the result payload or the choice to include IP addresses.
   The server resolves retired preset names to Classic on load, retaining
   logo overrides and leaving the stored selection available for rollback.
 
 ## Backend
+
+- A missing jitter value and a measured zero are distinct. SQLite records
+  availability on each insert. Pre-upgrade zeros have no availability flag
+  and are reported as unavailable. The result API keeps the numeric field
+  and signals an unavailable value with `jitter_unavailable: true`.
 
 - Routing uses stdlib `net/http.ServeMux` method patterns.
 - Direct HTTP/2 advertises a 128 KiB maximum incoming frame size while

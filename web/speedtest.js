@@ -294,7 +294,7 @@ async function captureClientIPIfNeeded(res, capturedRef, signal) {
 }
 
 function computeJitter(samples) {
-  if (samples.length < 2) return 0;
+  if (samples.length < 2) return null;
   let sumDiff = 0;
   for (let i = 1; i < samples.length; i++) {
     sumDiff += Math.abs(samples[i] - samples[i - 1]);

@@ -185,7 +185,7 @@ again and review the new values before retrying. For compatibility, a
 ### Theme studio
 
 Classic is the default. Orbit uses a luminous dial, Bloom changes shape for
-each phase, and Current pairs a ribbon with three progress bars. Current lets
+each phase, and Current pairs a ribbon with three progress bars. All designs let
 visitors choose a color for their result card. The link carries that choice
 in its fragment. Changing color alone does not save another result.
 
@@ -195,7 +195,9 @@ the old record intact for rollback. Publishing a theme replaces that record.
 
 1. Under **Appearance**, select a theme. Edit the primary (action and
    download) and secondary (upload) colors for light and dark modes. The
-   preview uses sample values and runs no transfers. **Use preset** restores
+   preview shows phone, tablet and desktop layouts in light or dark mode.
+   Switch between Ready, Ping, Download, Upload and Results to see sample
+   values and long addresses without running transfers. **Use preset** restores
    that design's colors in the draft.
 2. Under **Header logo**, choose a PNG or JPEG for both modes. Add a
    **Dark override** if you have a separate version for dark backgrounds.

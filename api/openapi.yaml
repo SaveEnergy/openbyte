@@ -663,6 +663,7 @@ components:
           format: double
           minimum: 0
         jitter_ms:
+          description: Omit when unavailable. Zero indicates measured zero jitter.
           type: number
           format: double
           minimum: 0
@@ -708,6 +709,10 @@ components:
         jitter_ms:
           type: number
           format: double
+        jitter_unavailable:
+          description: True when no jitter was measured or a legacy zero is ambiguous. Ignore jitter_ms in that case.
+          type: boolean
+          default: false
         loaded_latency_ms:
           type: number
           format: double

@@ -1,0 +1,118 @@
+const { test, expect } = require("@playwright/test");
+const { readFile } = require("node:fs/promises");
+
+async function showResult(page, jitter = 0) {
+  return page.evaluate(async (jitter) => {
+    const load = (name) => import(new URL(name + ".js", document.scripts[0].src));
+    const { state } = await load("state");
+    const { showResults } = await load("ui");
+    Object.assign(state, {
+      phase: "results", downloadResult: 412.4, uploadResult: 97.6,
+      latencyResult: 12, jitterResult: jitter, downloadLatency: 51, uploadLatency: 29,
+      networkInfo: { ipv4: "192.0.2.1", ipv6: "2001:db8::1", complete: true },
+    });
+    showResults();
+    return document.getElementById("resultsState").getAnimations({ subtree: true })
+      .map((a) => a.animationName);
+  }, jitter);
+}
+
+test("the PNG matches the preview, honors address consent and never posts a result", async ({ page }) => {
+  const posts = [];
+  page.on("request", (r) => { if (r.method() === "POST") posts.push(r.url()); });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/");
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await showResult(page)).toContain("resultReveal");
+  const toggle = page.locator("#cardToggle");
+  const preview = page.locator("#cardPreview");
+  const checkbox = page.locator("#includeIPs");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(preview).toHaveAccessibleName(/412\.4 Mbps/);
+  const png = () => preview.evaluate((el) => el.toDataURL("image/png").split(",")[1]);
+  const ocean = await png();
+  await page.locator('#cardColors [value="night"]').check();
+  const privateCard = await png();
+  expect(privateCard === ocean).toBe(false);
+  await expect(preview).not.toHaveAccessibleName(/192\.0\.2|2001:db8/);
+  await checkbox.check();
+  await expect(preview).toHaveAccessibleName(/192\.0\.2\.1.*2001:db8::1/);
+  await expect(page.locator("#downloadCard")).toHaveAccessibleDescription(/public IP addresses/);
+  expect((await png()) === privateCard).toBe(false);
+  await checkbox.uncheck();
+  const download = page.waitForEvent("download");
+  await page.locator("#downloadCard").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("openbyte-night.png");
+  const bytes = await readFile(await file.path());
+  expect(bytes.readUInt32BE(16)).toBe(1200);
+  expect(bytes.equals(Buffer.from(privateCard, "base64"))).toBe(true);
+  expect(posts).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkbox.check();
+  await showResult(page);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(checkbox).not.toBeChecked();
+  await expect(preview).toHaveJSProperty("width", 0);
+});
+
+test("enlarged text keeps the primary measurements visible and respects reduced motion", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
+  expect(await showResult(page)).toEqual([]);
+  await expect(page.locator("#resultsState h2")).toBeFocused();
+  for (const id of ["#downloadResult", "#uploadResult"]) {
+    await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("compares only completed tests on this device and removes changes on opt-out", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("openbyte-history-enabled", "true");
+    localStorage.setItem("openbyte-history", JSON.stringify([
+      { ts: Date.now() - 60000, down: 100, up: 20, latency: 23, loaded: 41, jitter: 1, grade: "A" },
+    ]));
+  });
+  await page.goto("/?maxStreams=1&measureDuration=1&rampDuration=1");
+  await page.locator("#startBtn").click();
+  await expect(page.locator(".comparison-caption")).toBeVisible({ timeout: 60000 });
+  const expected = await page.evaluate(async () => {
+    const { formatSpeedText } = await import(new URL("presentation.js", document.scripts[0].src));
+    const [current, previous] = JSON.parse(localStorage.getItem("openbyte-history"));
+    const diff = current.down - previous.down;
+    return (diff < 0 ? "−" : diff > 0 ? "+" : "") + formatSpeedText(Math.abs(diff));
+  });
+  await expect(page.locator(".result-primary .comparison")).toHaveText(expected);
+  await expect(page.locator(".result-secondary .comparison")).toBeVisible();
+  await expect(page.locator(".results-extra .comparison").first()).toBeVisible();
+  await page.locator(".preferences-trigger").click();
+  await page.locator("#historyPreference").uncheck();
+  await expect(page.locator(".comparison")).toHaveCount(0);
+  await expect(page.locator("#historySection")).toBeHidden();
+});
+
+test("measured zero jitter and missing jitter remain distinct in a shared result", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "share", { value: async ({ url }) => { window.saved = url; } });
+  });
+  for (const [jitter, expected] of [[0, "0.0 ms"], [null, "—"]]) {
+    await page.goto("/");
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    await showResult(page, jitter);
+    await expect(page.locator("#jitterResult")).toHaveText(expected);
+    await page.locator("#cardToggle").click();
+    await page.locator('#cardColors [value="sunset"]').check();
+    await page.locator("#shareBtn").click();
+    await expect.poll(() => page.evaluate(() => window.saved)).toBeTruthy();
+    await page.goto(await page.evaluate(() => window.saved));
+    await expect(page.locator("#jitterResult")).toHaveText(expected);
+    await expect(page.locator("#resultsMain")).toHaveCSS("background-image", /linear-gradient/);
+    await expect(page.getByText("Shared at")).toBeVisible();
+    await expect(page.locator(".comparison")).toHaveCount(0);
+  }
+});

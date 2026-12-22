@@ -10,6 +10,7 @@ import {
   TEST_CONFIG,
 } from "./state.js";
 import { t } from "./i18n.js";
+import { cardColor, initResultCard } from "./share-card.js";
 import { computeBufferbloatGrade, fetchWithTimeout } from "./utils.js";
 import { formatLatency, formatSpeedText } from "./presentation.js";
 import {
@@ -32,7 +33,7 @@ import {
   checkServer,
   renderNetworkState,
 } from "./network.js";
-import { renderHistory, saveHistoryEntry } from "./history.js";
+import { clearComparison, renderHistory, saveHistoryEntry } from "./history.js";
 
 function testErrorKey(error) {
   const code = error?.code;
@@ -59,11 +60,13 @@ function isCurrentRun(signal) {
 }
 
 function recordRunInHistory() {
-  saveHistoryEntry({
+  return saveHistoryEntry({
     ts: Date.now(),
     down: state.downloadResult,
     up: state.uploadResult,
-    latency: Number.isFinite(state.latencyResult) ? state.latencyResult : 0,
+    latency: state.latencyResult,
+    loaded: Math.max(state.downloadLatency, state.uploadLatency) || null,
+    jitter: state.jitterResult,
     grade:
       computeBufferbloatGrade(
         state.latencyResult,
@@ -131,8 +134,8 @@ async function startTest() {
 
     setPhaseStepValue("upload", formatSpeedText(state.uploadResult));
     state.phase = "results";
-    recordRunInHistory();
-    showResults();
+    const previous = recordRunInHistory();
+    showResults(previous);
   } catch (e) {
     if (!isCurrentRun(signal)) return;
     resetToIdle();
@@ -185,7 +188,7 @@ export async function saveAndEnableShare(includeIPs = false) {
         download_mbps: state.downloadResult,
         upload_mbps: state.uploadResult,
         latency_ms: state.latencyResult || 0,
-        jitter_ms: state.jitterResult || 0,
+        jitter_ms: state.jitterResult ?? undefined,
         loaded_latency_ms: loadedLat,
         bufferbloat_grade: bbGrade,
         ipv4: includeIPs ? state.networkInfo.ipv4 || undefined : undefined,
@@ -246,11 +249,8 @@ async function handleShare() {
 
   const generation = state.runGeneration;
   const includeIPs = elements.includeIPs?.checked === true;
-  // Current's card color travels only in the URL fragment. All colors reuse
-  // the same stored result for the chosen level of address disclosure.
-  const tone = elements.cardColors?.getClientRects().length
-    ? elements.cardColors.querySelector(":checked")?.value
-    : null;
+  // Card colors only affect the URL fragment, never the saved payload.
+  const tone = cardColor();
   const fragment = tone === "sunset" || tone === "night" ? "#card-" + tone : "";
   const current = () => state.phase === "results" && state.runGeneration === generation;
   hideError();
@@ -284,11 +284,15 @@ function bindEvents() {
   elements.cancelBtn?.addEventListener("click", resetToIdle);
   elements.shareBtn?.addEventListener("click", handleShare);
   elements.includeIPs?.addEventListener("change", updateShareNotice);
+  initResultCard();
 }
 
 function init() {
   initElements();
-  const refreshHistory = () => renderHistory(elements.historyList, elements.historySection);
+  const refreshHistory = () => {
+    clearComparison(elements.resultsState);
+    renderHistory(elements.historyList, elements.historySection);
+  };
   document.addEventListener(HISTORY_PREFERENCE_EVENT, refreshHistory);
   refreshHistory();
   renderNetworkState("connecting");

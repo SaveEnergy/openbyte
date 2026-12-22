@@ -15,12 +15,14 @@ import (
 
 const (
 	insertResultColumns = `INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms,
-	loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at)`
-	insertResultSQL  = insertResultColumns + ` VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	insertMetricsSQL = insertResultColumns + ` VALUES (?, ?, ?, ?, ?, ?, '', '', '', '', ?)`
+	loaded_latency_ms, jitter_unavailable, bufferbloat_grade, ipv4, ipv6, server_name, created_at)`
+	insertResultSQL  = insertResultColumns + ` VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	insertMetricsSQL = insertResultColumns + ` VALUES (?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?)`
 )
 
 // modernc builds metadata and copies text per column on every lookup.
+// Legacy clients saved zero for both unavailable and measured zero jitter.
+// Treat ambiguous zeros as unavailable until the flag is present.
 // Keep measurements numeric. Select +created_at without the declared
 // TIMESTAMP type so the driver leaves parsing to lookupTimestamp. Return
 // a lone server name directly unless it starts with NUL. Packed text has
@@ -28,7 +30,7 @@ const (
 // The API limits (5, 45, 45) fit in single-byte UTF-8 characters.
 const (
 	lookupMetrics = `SELECT +download_mbps AS d, +upload_mbps AS u, +latency_ms AS l,
-		+jitter_ms AS j, +loaded_latency_ms AS b, `
+		+jitter_ms AS j, +loaded_latency_ms AS b, COALESCE(jitter_unavailable, jitter_ms = 0) AS missing, `
 	lookupByID      = ` FROM results WHERE id = ?`
 	lookupResultSQL = lookupMetrics + `
 		CASE WHEN bufferbloat_grade = '' AND ipv4 = '' AND ipv6 = ''
@@ -211,11 +213,11 @@ func (s *Store) insertResult(ctx context.Context, id string, r Result, now time.
 			s.insertMetrics = stmt
 		}
 		_, err := s.insertMetrics.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
-			r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, now)
+			r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, r.JitterUnavailable, now)
 		return err
 	}
 	_, err := s.insert.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
-		r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, r.BufferbloatGrade,
+		r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, r.JitterUnavailable, r.BufferbloatGrade,
 		r.IPv4, r.IPv6, r.ServerName, now)
 	return err
 }
@@ -345,10 +347,10 @@ func scanResult(rows *sql.Rows, id string, separateText bool) (*Result, error) {
 	var err error
 	if separateText {
 		err = rows.Scan(&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
-			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName, &r.CreatedAt)
+			&r.LoadedLatencyMs, &r.JitterUnavailable, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName, &r.CreatedAt)
 	} else {
 		err = rows.Scan(&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
-			&r.LoadedLatencyMs, &r.ServerName, (*lookupTimestamp)(&r.CreatedAt))
+			&r.LoadedLatencyMs, &r.JitterUnavailable, &r.ServerName, (*lookupTimestamp)(&r.CreatedAt))
 	}
 	if err != nil {
 		return nil, err

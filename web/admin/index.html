@@ -82,12 +82,25 @@
                 <button type="button" data-mode="dark" data-copy="dark">Dark</button>
               </div>
             </div>
-            <iframe title="Preview" id="preview" data-style="/site.css" sandbox="allow-same-origin" tabindex="-1" srcdoc="<!doctype html><html><head></head><body></body></html>"></iframe>
+            <div class="device-row">
+              <div class="devices">
+                <button type="button" data-device="phone" data-copy="phone">Phone</button>
+                <button type="button" data-device="tablet">Tablet</button>
+                <button type="button" data-device="desktop">Desktop</button>
+              </div>
+              <span id="dimensions"></span>
+            </div>
             <div class="steps">
               <button type="button" data-step="idle" data-copy="ready">Ready</button>
+              <button type="button" data-step="ping">Ping</button>
               <button type="button" data-step="download">Download</button>
               <button type="button" data-step="upload">Upload</button>
               <button type="button" data-step="results" data-copy="results">Results</button>
+            </div>
+            <div id="previewStage">
+              <div id="previewBox">
+                <iframe title="Preview" id="preview" data-style="/site.css" sandbox="allow-same-origin" tabindex="-1" srcdoc="<!doctype html><html><head></head><body></body></html>"></iframe>
+              </div>
             </div>
           </section>
           <div class="actions">

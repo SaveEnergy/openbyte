@@ -23,24 +23,31 @@ func migrate(db *sql.DB) error {
 	if err := createTables(db); err != nil {
 		return err
 	}
-	// Existing installations predate the optional retention column. Never
-	// replace their settings row or delete results during schema migration.
+	if err := addColumn(db, "site_settings", "retention_days", retentionColumn); err != nil {
+		return err
+	}
+	return addColumn(db, "results", "jitter_unavailable", jitterColumn)
+}
+
+// All identifiers and definitions come from the schema constants below.
+func addColumn(db *sql.DB, table, column, definition string) error {
 	ctx := context.Background()
 	return retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
 		var exists bool
-		const probe = `SELECT EXISTS(SELECT 1 FROM pragma_table_info('site_settings') WHERE name = 'retention_days')`
-		if err := db.QueryRowContext(ctx, probe).Scan(&exists); err != nil || exists {
+		const probe = `SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name = ?)`
+		if err := db.QueryRowContext(ctx, probe, table, column).Scan(&exists); err != nil || exists {
 			return err
 		}
-		_, err := db.ExecContext(ctx, `ALTER TABLE site_settings ADD COLUMN `+retentionColumn)
+		_, err := db.ExecContext(ctx, `ALTER TABLE `+table+` ADD COLUMN `+definition)
 		// Another process may have added the same column after the probe.
-		if err != nil && db.QueryRowContext(ctx, probe).Scan(&exists) == nil && exists {
+		if err != nil && db.QueryRowContext(ctx, probe, table, column).Scan(&exists) == nil && exists {
 			return nil
 		}
 		return err
 	})
 }
 
+const jitterColumn = `jitter_unavailable INTEGER CHECK(jitter_unavailable IN (0,1))`
 const retentionColumn = `retention_days INTEGER CHECK(retention_days > 0)`
 
 func createTables(execer execContexter) error {
@@ -51,6 +58,7 @@ func createTables(execer execContexter) error {
 		upload_mbps REAL NOT NULL,
 		latency_ms REAL NOT NULL,
 		jitter_ms REAL NOT NULL,
+		`+jitterColumn+`,
 		loaded_latency_ms REAL NOT NULL DEFAULT 0,
 		bufferbloat_grade TEXT NOT NULL DEFAULT '',
 		ipv4 TEXT NOT NULL DEFAULT '',

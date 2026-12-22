@@ -66,6 +66,19 @@ test("previews, publishes and resets site themes without affecting other visitor
     const preview = page.frameLocator("#preview");
     await expect(preview.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(preview.locator("#startBtn")).toHaveText("GO");
+    await expect(preview.locator("#idleNetworkIPv6")).toHaveText("2001:0db8:3400:1f82:41bc:cc39:8af1:7c56");
+    for (const [device, w, h] of [["desktop",1440,900], ["tablet",768,1024], ["phone",390,844]]) {
+      await page.click(`[data-device="${device}"]`);
+      await expect(page.locator(`[data-device="${device}"]`)).toHaveAttribute("aria-pressed", "true");
+      expect(await page.locator("#preview").evaluate(({ contentWindow: frame }) =>
+        [frame.innerWidth, frame.innerHeight])).toEqual([w, h]);
+    }
+    await page.click('[data-step="ping"]');
+    await expect(preview.locator("#phaseStepPing")).toHaveAttribute("data-status", "active");
+    await expect(preview.locator("#phaseStepDownload")).toHaveAttribute("data-status", "pending");
+    await expect(preview.locator("#speedUnit")).toHaveText("ms");
+    await expect(preview.locator("#testType")).toContainText("Ping");
+    await page.click('[data-step="idle"]');
     await expect(page.locator("#published")).toContainText("Classic");
     await expect(page.locator("#reset")).toBeDisabled();
     expect(loginPreviews).toEqual([]);
@@ -88,6 +101,8 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(page.locator("#save")).toBeDisabled();
     await page.fill("#primaryDark", "#fce29b");
     await page.click('[data-step="download"]');
+    await expect(preview.locator("#speedUnit")).toHaveText("Mbps");
+    await expect(preview.locator("#phaseStepPing")).toHaveAttribute("data-status", "done");
     await expect(preview.locator("#testType")).toHaveCSS("color", "rgb(252, 226, 155)");
     await page.click('[data-mode="light"]');
     await expect(preview.locator("#testType")).toHaveCSS("color", "rgb(17, 91, 156)");
@@ -253,6 +268,20 @@ test("optional themes use their own cached artwork, real progress and reduced mo
         await page.setViewportSize({ width, height });
         await page.goto(url);
         await expect(page.locator("#startBtn")).toBeEnabled();
+        if (data.name === "current") {
+          const shift = await page.evaluate(async () => {
+            const load = (name) => import(new URL(name + ".js", document.scripts[0].src));
+            const { state } = await load("state");
+            const { updateNetworkDisplay } = await load("network");
+            await document.fonts.ready;
+            const top = () => document.querySelector("#startBtn").getBoundingClientRect().top;
+            const before = top();
+            state.networkInfo.ipv6 = "2001:0db8:3400:1f82:41bc:cc39:8af1:7c56";
+            updateNetworkDisplay();
+            return top() - before;
+          });
+          expect(shift).toBe(0);
+        }
         const artwork = await page.evaluate(() =>
           performance
             .getEntriesByType("resource")
@@ -288,6 +317,25 @@ test("optional themes use their own cached artwork, real progress and reduced mo
         await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
         await page.locator("#cancelBtn").click();
         await expect(page.locator("#startBtn")).toBeVisible();
+      }
+      for (const reducedMotion of ["no-preference", "reduce"]) {
+        await page.emulateMedia({ reducedMotion });
+        const animations = await page.evaluate(async () => {
+          const ui = await import(new URL("ui.js", document.scripts[0].src));
+          const results = document.querySelector("#resultsState");
+          const names = () => results.getAnimations({ subtree: true }).map((a) => a.animationName);
+          ui.showState("testing");
+          const during = names();
+          ui.showResults();
+          return { during, completed: names() };
+        });
+        expect(animations.during).toEqual([]);
+        if (reducedMotion === "reduce") {
+          expect(animations.completed).toEqual([]);
+        } else {
+          const effect = { orbit: "orbitSplit", bloom: "bloomOpen", current: "ribbonSettle" };
+          expect(animations.completed).toContain(effect[data.name]);
+        }
       }
     }
   } finally {
@@ -339,6 +387,7 @@ test("Current shares the chosen card color without a second save or address disc
       });
       showResults();
     });
+    await page.locator("#cardToggle").click();
     for (const color of ["sunset", "night", "ocean"]) {
       await page.locator(`#cardColors [value="${color}"]`).check();
       await page.locator("#shareBtn").click();

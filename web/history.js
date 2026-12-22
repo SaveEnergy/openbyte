@@ -1,6 +1,6 @@
 /** Optional recent-results history stored locally on this device. */
 
-import { formatDateTime, formatRelativeTime, t } from "./i18n.js";
+import { formatDateTime, formatNumber, formatRelativeTime, t } from "./i18n.js";
 import { formatLatency, formatSpeedText } from "./presentation.js";
 import { isHistoryEnabled } from "./preferences.js";
 
@@ -31,8 +31,10 @@ function loadHistory() {
 export function saveHistoryEntry(entry) {
   if (!isHistoryEnabled() || !isValidEntry(entry)) return;
   try {
-    const entries = [entry, ...loadHistory()].slice(0, MAX_STORED_ENTRIES);
+    const recent = loadHistory();
+    const entries = [entry, ...recent].slice(0, MAX_STORED_ENTRIES);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    return recent[0];
   } catch {
     // Storage unavailable: history is a convenience, ignore.
   }
@@ -81,4 +83,47 @@ export function renderHistory(listEl, sectionEl) {
     item.append(when, speeds, meta);
     listEl.append(item);
   }
+}
+
+// Comparisons are local to this result. Never look up a "previous" run on
+// the shared page or include comparison text in the exported measurements.
+export function clearComparison(section) {
+  for (const note of section?.querySelectorAll(".comparison") ?? []) note.remove();
+}
+
+export function renderComparison(section, current, previous) {
+  clearComparison(section);
+  if (!section || !previous || !isHistoryEnabled()) return;
+  const speed = (value) => {
+    const sign = value < 0 ? "−" : value > 0 ? "+" : "";
+    return sign + formatSpeedText(Math.abs(value));
+  };
+  const ms = (value) => formatNumber(value, {
+    maximumFractionDigits: 1, signDisplay: "exceptZero",
+  }) + " ms";
+  function note(id, text) {
+    const value = section.querySelector("#" + id);
+    if (!value) return;
+    const label = document.createElement("span");
+    label.className = "comparison";
+    label.textContent = text;
+    (value.closest(".reading") || value).after(label);
+  }
+  function delta(id, now, last, format) {
+    if (Number.isFinite(now) && Number.isFinite(last)) note(id, format(now - last));
+  }
+  delta("downloadResult", current.downloadResult, previous.down, speed);
+  delta("uploadResult", current.uploadResult, previous.up, speed);
+  const loaded = Math.max(current.downloadLatency, current.uploadLatency);
+  delta("latencyResult", current.latencyResult || null, previous.latency || null, ms);
+  delta("loadedLatencyResult", loaded || null, previous.loaded, ms);
+  delta("jitterResult", current.jitterResult, previous.jitter, ms);
+  if (loaded > 0 && current.latencyResult > 0 && previous.loaded > 0 && previous.latency > 0) {
+    delta("latencyChangeResult", loaded - current.latencyResult, previous.loaded - previous.latency, ms);
+  }
+  if (previous.grade) note("bufferbloatResult", t("history.was", { grade: previous.grade }));
+  const caption = document.createElement("p");
+  caption.className = "comparison comparison-caption";
+  caption.textContent = t("history.compared", { time: formatWhen(previous.ts) });
+  section.querySelector(".results-extra")?.after(caption);
 }

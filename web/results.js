@@ -8,6 +8,7 @@ import {
 } from "./utils.js";
 import { formatDateTime, t } from "./i18n.js";
 import {
+  formatJitter,
   formatLatency,
   formatLatencyChange,
   formatLoadedLatencyAdvisory,
@@ -108,12 +109,12 @@ function updateServerDetails(d, refs) {
   }
 }
 
-function updateCreatedAt(createdAt, testedAtEl) {
-  if (!createdAt || !testedAtEl) return;
+function updateCreatedAt(createdAt, sharedAtEl) {
+  if (!createdAt || !sharedAtEl) return;
   try {
     const date = new Date(createdAt);
     if (Number.isFinite(date.getTime())) {
-      testedAtEl.textContent = formatDateTime(date, {
+      sharedAtEl.textContent = formatDateTime(date, {
         dateStyle: "medium",
         timeStyle: "short",
       });
@@ -150,7 +151,7 @@ function renderResult(d) {
     const serverLabelEl = document.getElementById("serverLabel");
     const serverItemEl = document.getElementById("serverItem");
     const serverValueEl = document.getElementById("serverValue");
-    const testedAtEl = document.getElementById("testedAt");
+    const sharedAtEl = document.getElementById("sharedAt");
 
     const dl = formatSpeed(d.download_mbps);
     const ul = formatSpeed(d.upload_mbps);
@@ -164,7 +165,7 @@ function renderResult(d) {
     setText(ulUnit, ul.unit);
 
     setText(latencyEl, formatLatency(d.latency_ms));
-    setText(jitterEl, formatLatency(d.jitter_ms));
+    setText(jitterEl, formatJitter(d.jitter_unavailable ? null : d.jitter_ms));
     setText(loadedLatencyEl, formatLatency(d.loaded_latency_ms));
     setText(
       document.getElementById("latencyChangeResult"),
@@ -177,7 +178,7 @@ function renderResult(d) {
     renderIPv6(ipv6El, d.ipv6 || "-");
     if (d.ipv4 || d.ipv6) document.querySelector(".addresses")?.classList.remove("hidden");
     updateServerDetails(d, { serverLabelEl, serverItemEl, serverValueEl });
-    updateCreatedAt(d.created_at, testedAtEl);
+    updateCreatedAt(d.created_at, sharedAtEl);
 
     document.title =
       "openByte — " +

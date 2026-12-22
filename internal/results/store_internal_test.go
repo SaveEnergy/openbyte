@@ -852,3 +852,38 @@ func TestSettingsInheritChangedDefaultsAcrossRestarts(t *testing.T) {
 		t.Fatalf("reset kept overrides: %+v %v", got, err)
 	}
 }
+
+func TestMigrateJitterAvailability(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	s, err := New(path, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model the schema and data written before missing readings were tracked.
+	_, err = s.db.Exec(`ALTER TABLE results DROP COLUMN jitter_unavailable;
+	INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms)
+	VALUES ('legacy01', 42, 4, 12, 0), ('legacy02', 42, 4, 12, 1.5)`)
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s, err = New(path, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			id      string
+			jitter  float64
+			missing bool
+		}{
+			{"legacy01", 0, true}, {"legacy02", 1.5, false},
+		} {
+			r, err := s.Get(t.Context(), tc.id)
+			if err != nil || r == nil || r.JitterMs != tc.jitter || r.JitterUnavailable != tc.missing {
+				t.Errorf("reopened %s: %+v, %v", tc.id, r, err)
+			}
+		}
+		s.Close()
+	}
+}

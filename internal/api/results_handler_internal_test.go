@@ -56,7 +56,8 @@ func TestDecodeResultFieldCompatibility(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || got != want || math.Signbit(got.JitterMs) != math.Signbit(want.JitterMs) {
+		if err != nil || !reflect.DeepEqual(got, want) ||
+			(want.JitterMs != nil && math.Signbit(*got.JitterMs) != math.Signbit(*want.JitterMs)) {
 			t.Errorf("%s decoded as %+v, %v, want %+v", body, got, err, want)
 		}
 	}
@@ -271,6 +272,7 @@ func TestResultJSONCompatibility(t *testing.T) {
 		{BufferbloatGrade: "<"},
 		{ServerName: strings.Repeat("\x01", 200)},
 		{IPv4: "\xff", ServerName: "\xfe"},
+		{JitterUnavailable: true},
 		{JitterMs: math.NaN()},
 		{LoadedLatencyMs: math.Inf(1)},
 		{CreatedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)},

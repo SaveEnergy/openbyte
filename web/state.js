@@ -67,9 +67,12 @@ export function initElements() {
   elements.successMessage = document.getElementById("successMessage");
   elements.shareBtn = document.getElementById("shareBtn");
   elements.shareLabel = document.getElementById("shareLabel");
+  elements.cardToggle = document.getElementById("cardToggle");
+  elements.cardPanel = document.getElementById("cardPanel");
+  elements.cardPreview = document.getElementById("cardPreview");
+  elements.downloadCard = document.getElementById("downloadCard");
   elements.cardColors = document.getElementById("cardColors");
   elements.includeIPs = document.getElementById("includeIPs");
-  elements.shareOptions = document.getElementById("shareOptions");
   elements.shareNotice = document.getElementById("shareNotice");
   elements.speedSparkline = document.getElementById("speedSparkline");
   elements.phaseSteps = {

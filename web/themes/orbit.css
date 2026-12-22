@@ -63,4 +63,39 @@
   }
   .app .results-extra .extra-stat + .extra-stat { border-top: 1px solid var(--rule); }
   .app .extra-stat .extra-value { font-size: 1rem; }
+  .app .results-extra .extra-stat .comparison {
+    flex: 0 0 4.7rem;
+    text-align: right;
+  }
+  .app .results-extra .extra-stat .extra-label { margin-right: auto; }
+}
+
+/* Two halves of the lens travel to the download and upload readings. */
+@media (prefers-reduced-motion: no-preference) {
+  #resultsState .results-main { position: relative; overflow: clip; }
+  #resultsState .result-card { z-index: 1; }
+  #resultsState .results-main::before, #resultsState .results-main::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 100%;
+    aspect-ratio: 1;
+    translate: -50% 0;
+    background: var(--lens) center / contain no-repeat;
+    filter: var(--lens-filter);
+    mask-image: radial-gradient(closest-side, transparent 48%, black 68% 80%, transparent 98%),
+      linear-gradient(var(--side), black 32%, transparent 50%);
+    mask-composite: intersect;
+    pointer-events: none;
+    opacity: 0;
+    animation: orbitSplit 720ms var(--ease-out);
+  }
+  #resultsState .results-main::before { --side: to right; --offset: max(-156px,-22cqw); }
+  #resultsState .results-main::after { --side: to left; --offset: min(156px,22cqw); }
+}
+@keyframes orbitSplit {
+  0%, 12% { transform: translateX(0); opacity: .78; }
+  65% { opacity: .42; }
+  100% { transform: translateX(var(--offset)); opacity: 0; }
 }

@@ -75,12 +75,17 @@ const speedTest = {
   "action.testAgain": "Nochmal testen",
   "action.share": "Teilen",
   "action.copyLink": "Link kopieren",
+  "share.card": "Bildkarte",
+  "share.download": "PNG sichern",
+  "share.failed": "Bild konnte nicht erstellt werden.",
+  "history.compared": "Vergleich mit dem letzten Test · {time}",
+  "history.was": "zuvor {grade}",
   "share.color": "Kartenfarbe",
   "share.ocean": "Ozean",
   "share.sunset": "Abendrot",
   "share.night": "Nacht",
-  "share.includeIPs": "IP-Adressen im Link teilen",
-  "share.notice": "Alle mit dem Link sehen Ihre öffentlichen IP-Adressen.",
+  "share.includeIPs": "IP-Adressen teilen",
+  "share.notice": "Der Link und das Bild zeigen Ihre öffentlichen IP-Adressen.",
   "share.preparing": "Link wird erstellt…",
   "share.copied": "Link kopiert",
   "share.unavailable": "Link konnte nicht erstellt werden. Bitte erneut versuchen.",
@@ -112,7 +117,7 @@ const sharedResult = {
   "meta.shared.title": "openByte — Geteiltes Testergebnis",
   "result.sharedHeading": "Testergebnis",
   "result.server": "Server",
-  "result.tested": "Getestet am",
+  "result.shared": "Geteilt am",
   "result.loading": "Ergebnis wird geladen…",
   "action.runOwnTest": "Eigenen Speedtest starten",
   "action.runSpeedTest": "Speedtest starten",
@@ -133,7 +138,7 @@ const privacy = {
   "privacy.heading": "Datenschutz und Datenverarbeitung",
   "privacy.intro":
     "Ihr Browser berechnet das Testergebnis. Erst wenn Sie „Teilen“ oder „Link kopieren“ wählen, speichert der Server das Ergebnis. Standardmäßig enthält der Link keine IP-Adressen.",
-  "privacy.updated": "Stand 22. Dezember 2026",
+  "privacy.updated": "Stand 23. Dezember 2026",
   "privacy.scope.heading": "Beim Öffnen der Testseite",
   "privacy.scope.body":
     "Der Server sieht die IP-Adresse jeder Verbindung. Schon vor dem Test sendet Ihr Browser kurze Anfragen, um die Erreichbarkeit zu prüfen und Ihre öffentlichen IPv4- und IPv6-Adressen anzuzeigen, soweit verfügbar. Anhand der IP-Adresse begrenzt der Server auch gleichzeitige Übertragungen und Anfragen zum Speichern oder Abrufen von Ergebnissen.",
@@ -142,13 +147,13 @@ const privacy = {
     "Ihr Browser und der Server tauschen zufällig erzeugte Daten aus, um die Download- und Uploadgeschwindigkeit zu messen. Für den Upload erzeugt Ihr Browser die Testdaten selbst. Der Server zählt die empfangenen Bytes und verwirft die Daten. Anhand kurzer Anfragen misst Ihr Browser die Antwortzeit (Latenz), ihre Schwankungen (Jitter) und die Latenz unter Last.",
   "privacy.share.heading": "Ergebnis teilen",
   "privacy.share.body":
-    "Wenn Sie „Teilen“ oder „Link kopieren“ wählen, speichert der Server eine Kopie und erstellt einen Link. Alle mit diesem Link sehen die Download- und Uploadgeschwindigkeit, Latenz, Jitter, Latenz unter Last, die Bufferbloat-Note, den Servernamen und den Zeitpunkt des Teilens. Nur wenn Sie „IP-Adressen im Link teilen“ auswählen, sehen sie auch Ihre öffentlichen IP-Adressen. Für die beiden Varianten gibt es getrennte Links. Bestehende Links bleiben unverändert. Die Kopie bleibt auch dann gespeichert, wenn Sie den Dialog schließen.",
+    "Wenn Sie „Teilen“ oder „Link kopieren“ wählen, speichert der Server eine Kopie und erstellt einen Link. Alle mit diesem Link sehen die Download- und Uploadgeschwindigkeit, Latenz, Jitter, Latenz unter Last, die Bufferbloat-Note, den Servernamen und den Zeitpunkt des Teilens. Die Kopie bleibt auch dann gespeichert, wenn Sie den Dialog schließen. PNG-Bilder erstellt Ihr Browser lokal, ohne das Ergebnis auf dem Server zu speichern. Mit „IP-Adressen teilen“ zeigen Sie Ihre öffentlichen IP-Adressen im Link und im Bild an. Für die beiden Varianten gibt es getrennte Links. Bestehende Links bleiben unverändert.",
   "privacy.retention.heading": "Wie lange Links gültig bleiben",
   "privacy.retention.body":
     "Der Server prüft die gespeicherten Ergebnisse beim Start und danach stündlich. Er löscht Ergebnisse, die älter als die eingestellte Aufbewahrungsdauer sind (standardmäßig 90 Tage). Bleiben zu viele Ergebnisse übrig, löscht er die ältesten zuerst. Sobald ein Ergebnis gelöscht ist, funktioniert der Link nicht mehr.",
   "privacy.local.heading": "Was im Browser bleibt",
   "privacy.local.body":
-    "Ihr Browser speichert Ihre Auswahl für Sprache und Darstellung. Der lokale Verlauf ist standardmäßig ausgeschaltet. Wenn Sie ihn einschalten, speichert dieser Browser bis zu 10 Tests mit Zeitpunkt, Geschwindigkeiten, Latenz und Bufferbloat-Note. Sie löschen den Verlauf, indem Sie ihn ausschalten oder die Websitedaten löschen. Geteilte Ergebnisse auf dem Server bleiben davon unberührt.",
+    "Ihr Browser speichert Ihre Auswahl für Sprache und Darstellung. Der lokale Verlauf ist standardmäßig ausgeschaltet. Wenn Sie ihn einschalten, speichert dieser Browser bis zu 10 Tests mit Zeitpunkt, Geschwindigkeiten, Latenz im Leerlauf und unter Last, Jitter und Bufferbloat-Note. Er vergleicht jeden Test mit dem vorherigen auf diesem Gerät. Sie löschen den Verlauf, indem Sie ihn ausschalten oder die Websitedaten löschen. Geteilte Ergebnisse auf dem Server bleiben davon unberührt.",
   "privacy.logs.heading": "Anfrageprotokolle und Limits",
   "privacy.logs.body":
     "Um Fehler und langsame Anfragen zu untersuchen, kann openByte bei API-Anfragen die IP-Adresse, die Anfragemethode, den Pfad, den Antwortstatus und die Dauer protokollieren. Der Pfad kann die Kennung eines geteilten Ergebnisses enthalten. Ping-Anfragen erscheinen nicht im Zugriffsprotokoll. Die Anfragezähler pro IP-Adresse liegen im Arbeitsspeicher. Nach 10 Minuten ohne Aktivität können sie gelöscht werden. Ein Neustart löscht alle Zähler.",

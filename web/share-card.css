@@ -1,0 +1,98 @@
+.app {
+  --ocean: linear-gradient(140deg,#0089ef,#3f32d8);
+  --sunset: linear-gradient(140deg,#ad2935,#a00d5c 55%,#7024a0);
+  --night: linear-gradient(140deg,#122b49,#160e2c);
+}
+.share-tools, .card-tools, .card-colors,
+#cardToggle, #downloadCard {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.share-tools, .card-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 6px;
+}
+#cardToggle, #downloadCard {
+  min-height: 44px;
+  padding-inline: 0;
+  gap: 6px;
+  border: none;
+  background: none;
+  font: 600 .875rem/1.25 var(--font-body);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+#cardToggle svg, #downloadCard svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+}
+#cardToggle svg:last-child { width: 15px; }
+#cardToggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+#cardToggle:hover, #downloadCard:hover { text-decoration: underline; }
+#cardPanel {
+  margin-bottom: 12px;
+  padding: clamp(8px,2.4cqw,14px);
+  border-radius: 20px;
+  background: var(--soft);
+}
+#cardPreview {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 13px;
+}
+.card-tools { max-width: 28rem; margin: 6px auto 0; }
+.card-colors { border: none; padding: 0; }
+.card-colors input {
+  appearance: none;
+  margin: 0;
+  width: 44px;
+  height: 44px;
+  border: 8px solid transparent;
+  background: var(--ocean) padding-box;
+  cursor: pointer;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--text-primary) 35%,transparent);
+}
+.card-colors input[value="night"] { background-image: var(--night); }
+.card-colors input[value="sunset"] { background-image: var(--sunset); }
+.card-colors input:checked { box-shadow: inset 0 0 0 2px white; outline: 2px solid var(--text-primary); outline-offset: -6px; }
+.card-colors input:focus-visible { outline: 3px solid var(--accent-primary); outline-offset: -2px; }
+
+@media (forced-colors: active) {
+  .card-colors input { appearance: auto; }
+}
+@media (min-width:540px) and (max-height:560px) {
+  .app #resultsState:has(#cardToggle[aria-expanded=true]) :is(.share-options,.results-actions) {
+    grid-column: 1 / -1;
+  }
+}
+#resultsState:has(.card-colors [value="night"]:checked), #resultView[data-card="night"] { --card-bg: var(--night); }
+#resultsState:has(.card-colors [value="sunset"]:checked), #resultView[data-card="sunset"] { --card-bg: var(--sunset); }
+/* Keep the published theme for normal links. Non-default colors are
+   specified by an allowlisted fragment on the shared result page. */
+#resultView:is([data-card="night"],[data-card="sunset"]) .results-main {
+  background: var(--card-bg);
+  padding: 1rem;
+  padding-bottom: var(--ribbon-size, 1rem);
+  border-radius: 20px;
+  --text-primary: white;
+  --text-secondary: #f5f7ff;
+  --download-color: white;
+  --upload-color: white;
+  --ink: white;
+}
+.app #resultView:is([data-card="night"],[data-card="sunset"]) .results-main .result-card {
+  background: none;
+  padding: 0;
+}

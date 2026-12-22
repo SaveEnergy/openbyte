@@ -102,6 +102,7 @@ test.describe("openByte UI", () => {
       timeout: 60_000,
     });
     await expect(page.locator("#historySection")).toBeVisible();
+    await expect(page.locator(".comparison")).toHaveCount(0);
     await expect(page.locator("#historyList")).toBeHidden();
     await page.locator("#historySection summary").click();
     await expect(page.locator("#historyList")).toBeVisible();

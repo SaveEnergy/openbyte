@@ -82,7 +82,7 @@ func TestHandlerSaveDoesNotInheritFields(t *testing.T) {
 		if err != nil || got == nil {
 			t.Fatalf("read saved result: %v, %v", got, err)
 		}
-		want := results.Result{ID: saved.ID, CreatedAt: got.CreatedAt, DownloadMbps: 1.25}
+		want := results.Result{ID: saved.ID, CreatedAt: got.CreatedAt, DownloadMbps: 1.25, JitterUnavailable: true}
 		if *got != want {
 			t.Fatalf("unexpected fields after status %d: %+v", prior.status, got)
 		}

@@ -3,6 +3,7 @@
 import { state, elements } from "./state.js";
 import { t } from "./i18n.js";
 import {
+  formatJitter,
   formatLatency,
   formatLatencyChange,
   formatLoadedLatencyAdvisory,
@@ -11,7 +12,7 @@ import {
 } from "./presentation.js";
 import { computeBufferbloatGrade } from "./utils.js";
 import { updateNetworkDisplay } from "./network.js";
-import { renderHistory } from "./history.js";
+import { renderComparison, renderHistory } from "./history.js";
 
 function bufferbloatBadgeClass(grade) {
   if (grade === "A+" || grade === "A") return "bb-good";
@@ -69,8 +70,10 @@ export function setSharePreparing(preparing) {
 export function updateShareNotice() {
   const included = elements.includeIPs?.checked === true;
   elements.shareNotice?.classList.toggle("hidden", !included);
-  if (included) elements.shareBtn?.setAttribute("aria-describedby", "shareNotice");
-  else elements.shareBtn?.removeAttribute("aria-describedby");
+  for (const action of [elements.shareBtn, elements.downloadCard]) {
+    if (included) action?.setAttribute("aria-describedby", "shareNotice");
+    else action?.removeAttribute("aria-describedby");
+  }
 }
 
 export function resetSharing() {
@@ -78,6 +81,12 @@ export function resetSharing() {
   state.resultIdWithIPs = null;
   state.shareSavePromise = null;
   if (elements.includeIPs) elements.includeIPs.checked = false;
+  if (elements.cardPanel) elements.cardPanel.hidden = true;
+  elements.cardToggle?.setAttribute("aria-expanded", "false");
+  if (elements.cardPreview) {
+    elements.cardPreview.width = 0;
+    elements.cardPreview.removeAttribute("aria-label");
+  }
   const ocean = elements.cardColors?.querySelector('[value="ocean"]');
   if (ocean) ocean.checked = true;
   updateShareNotice();
@@ -106,7 +115,7 @@ function renderResultsContent() {
   if (uploadUnit) uploadUnit.textContent = upload.unit;
 
   elements.latencyResult.textContent = formatLatency(state.latencyResult);
-  elements.jitterResult.textContent = formatLatency(state.jitterResult);
+  elements.jitterResult.textContent = formatJitter(state.jitterResult);
 
   const loadedLatency = Math.max(state.downloadLatency, state.uploadLatency);
   if (elements.loadedLatencyResult) {
@@ -128,12 +137,13 @@ function renderResultsContent() {
   renderHistory(elements.historyList, elements.historySection);
 }
 
-export function enterResults() {
+export function enterResults(previous) {
   resetSharing();
-  elements.shareOptions?.classList.toggle(
+  elements.includeIPs?.closest(".share-choice")?.classList.toggle(
     "hidden",
     !state.networkInfo.ipv4 && !state.networkInfo.ipv6,
   );
   elements.shareBtn?.classList.remove("hidden");
   renderResultsContent();
+  renderComparison(elements.resultsState, state, previous);
 }

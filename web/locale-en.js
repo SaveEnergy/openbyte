@@ -75,12 +75,17 @@ const speedTest = {
   "action.testAgain": "Test again",
   "action.share": "Share",
   "action.copyLink": "Copy link",
+  "share.card": "Result card",
+  "share.download": "Save PNG",
+  "share.failed": "Couldn’t create the image.",
+  "history.compared": "Compared with your last test · {time}",
+  "history.was": "was {grade}",
   "share.color": "Card color",
   "share.ocean": "Ocean",
   "share.sunset": "Sunset",
   "share.night": "Night",
-  "share.includeIPs": "Include IP addresses in link",
-  "share.notice": "Anyone with the link can see your public IP addresses.",
+  "share.includeIPs": "Include IPs",
+  "share.notice": "The link and image will show your public IP addresses.",
   "share.preparing": "Creating link…",
   "share.copied": "Link copied",
   "share.unavailable": "Couldn’t create the link. Please try again.",
@@ -110,7 +115,7 @@ const sharedResult = {
   "meta.shared.title": "openByte — Shared Result",
   "result.sharedHeading": "Test result",
   "result.server": "Server",
-  "result.tested": "Tested at",
+  "result.shared": "Shared at",
   "result.loading": "Loading result…",
   "action.runOwnTest": "Run your own test",
   "action.runSpeedTest": "Run a speed test",
@@ -129,7 +134,7 @@ const privacy = {
   "privacy.heading": "Privacy and data handling",
   "privacy.intro":
     "Your browser calculates your speed test result. The server saves the result only when you choose Share or Copy link. Shared results exclude IP addresses by default.",
-  "privacy.updated": "Updated 22 December 2026",
+  "privacy.updated": "Updated 23 December 2026",
   "privacy.scope.heading": "When you open the test page",
   "privacy.scope.body":
     "The server sees the IP address used for each connection. Before you start a test, your browser sends short requests to check availability and display your public IPv4 and IPv6 addresses where available. The server also uses IP addresses to limit simultaneous transfers and requests to save or view results.",
@@ -138,13 +143,13 @@ const privacy = {
     "Your browser and the server exchange randomly generated data to measure download and upload speeds. The upload uses test data generated in your browser. The server counts the bytes received and discards the upload. Your browser times small requests to measure latency, how much it varies (jitter) and how it changes under load.",
   "privacy.share.heading": "Sharing a result",
   "privacy.share.body":
-    "Choosing Share or Copy link saves a copy on the server and creates a link. Anyone with the link can see your download and upload speeds, latency, jitter, latency under load, bufferbloat grade, server name and sharing time. Only select “Include IP addresses in link” if you want to share your public IP addresses too. Changing this choice creates a separate link the next time you share. Existing links remain unchanged. Closing the sharing dialog leaves the saved copy in place.",
+    "Choosing Share or Copy link saves a copy on the server and creates a link. Anyone with the link can see your download and upload speeds, latency, jitter, latency under load, bufferbloat grade, server name and sharing time. Closing the sharing dialog leaves the saved copy in place. Your browser creates PNG images locally without saving a result on the server. Select “Include IPs” to show your public IP addresses in both the link and image. Changing this choice creates a separate link the next time you share. Existing links remain unchanged.",
   "privacy.retention.heading": "How long shared links work",
   "privacy.retention.body":
     "The server checks saved results when it starts and every hour after that. It deletes results older than the configured retention period (90 days by default). If too many results remain, it deletes the oldest first. A link stops working when its result is deleted.",
   "privacy.local.heading": "What stays in your browser",
   "privacy.local.body":
-    "Your browser remembers your language and appearance choices. Saving recent results is off by default. If you turn it on, this browser keeps up to 10 tests with the time, speeds, latency and bufferbloat grade. Turning it off or clearing site data deletes this local history. Copies you shared on the server are separate.",
+    "Your browser remembers your language and appearance choices. Saving recent results is off by default. If you turn it on, this browser keeps up to 10 tests with the time, speeds, idle and loaded latency, jitter and bufferbloat grade. It compares each test with the previous one on this device. Turning it off or clearing site data deletes this local history. Copies you shared on the server are separate.",
   "privacy.logs.heading": "Request logs and limits",
   "privacy.logs.body":
     "To help diagnose errors and slow requests, openByte can log the IP address, request method, path, response status and duration of API requests. The path can include a shared result ID. The access log skips ping requests. The server keeps request counters per IP address in memory and can remove them after 10 minutes of inactivity. Restarting clears the counters.",

@@ -49,14 +49,16 @@ to keep the live download and upload graphs on the results screen. Both use
 the same speed scale. The graphs stay in the current page and are omitted
 from recent tests and shared links.
 
-Choose **Share** or **Copy link** to save a result on the server. Links
-exclude IP addresses by default. Check **Include IP addresses in link**
-before sharing to include them for that test. The two versions have separate
-links. Closing the system share sheet leaves the saved result in place.
+Open **Result card** to preview a color and save a PNG locally. Choose
+**Share** or **Copy link** to save a result on the server. Links and images
+exclude IP addresses by default. **Include IPs** adds them to both for that
+test. The two versions have separate links. Closing the system share sheet
+leaves the saved result in place. **Shared at** shows when the link was created.
 
 Turn on **Save recent results on this device** in Preferences to see recent
-tests on the start and results screens. This history stays in the browser.
-Turning it off clears the local history.
+tests on the start and results screens. Changes since the previous test
+stay on this device. Turning off history clears these comparisons and the
+saved tests.
 
 ## Measurement Methodology
 

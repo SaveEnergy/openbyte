@@ -65,15 +65,15 @@ func newResultHandler(store *results.Store) *resultHandler {
 }
 
 type saveResultRequest struct {
-	DownloadMbps     float64 `json:"download_mbps"`
-	UploadMbps       float64 `json:"upload_mbps"`
-	LatencyMs        float64 `json:"latency_ms"`
-	JitterMs         float64 `json:"jitter_ms"`
-	LoadedLatencyMs  float64 `json:"loaded_latency_ms"`
-	BufferbloatGrade string  `json:"bufferbloat_grade"`
-	IPv4             string  `json:"ipv4"`
-	IPv6             string  `json:"ipv6"`
-	ServerName       string  `json:"server_name"`
+	DownloadMbps     float64  `json:"download_mbps"`
+	UploadMbps       float64  `json:"upload_mbps"`
+	LatencyMs        float64  `json:"latency_ms"`
+	JitterMs         *float64 `json:"jitter_ms"`
+	LoadedLatencyMs  float64  `json:"loaded_latency_ms"`
+	BufferbloatGrade string   `json:"bufferbloat_grade"`
+	IPv4             string   `json:"ipv4"`
+	IPv6             string   `json:"ipv6"`
+	ServerName       string   `json:"server_name"`
 }
 
 // Decode through a pointer so JSON null clears dst while {} leaves a
@@ -129,13 +129,17 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var jitter float64
+	if req.JitterMs != nil {
+		jitter = *req.JitterMs
+	}
 	if req.DownloadMbps < 0 || req.UploadMbps < 0 || req.LatencyMs < 0 ||
-		req.JitterMs < 0 || req.LoadedLatencyMs < 0 {
+		jitter < 0 || req.LoadedLatencyMs < 0 {
 		negativeResultField.write(w)
 		return
 	}
 	if req.DownloadMbps > 100000 || req.UploadMbps > 100000 ||
-		req.LatencyMs > 60000 || req.JitterMs > 60000 || req.LoadedLatencyMs > 60000 {
+		req.LatencyMs > 60000 || jitter > 60000 || req.LoadedLatencyMs > 60000 {
 		resultOutOfRange.write(w)
 		return
 	}
@@ -152,15 +156,16 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 		save = h.store.SaveQueued
 	}
 	id, err := save(r.Context(), results.Result{
-		DownloadMbps:     req.DownloadMbps,
-		UploadMbps:       req.UploadMbps,
-		LatencyMs:        req.LatencyMs,
-		JitterMs:         req.JitterMs,
-		LoadedLatencyMs:  req.LoadedLatencyMs,
-		BufferbloatGrade: req.BufferbloatGrade,
-		IPv4:             req.IPv4,
-		IPv6:             req.IPv6,
-		ServerName:       req.ServerName,
+		DownloadMbps:      req.DownloadMbps,
+		UploadMbps:        req.UploadMbps,
+		LatencyMs:         req.LatencyMs,
+		JitterMs:          jitter,
+		JitterUnavailable: req.JitterMs == nil,
+		LoadedLatencyMs:   req.LoadedLatencyMs,
+		BufferbloatGrade:  req.BufferbloatGrade,
+		IPv4:              req.IPv4,
+		IPv6:              req.IPv6,
+		ServerName:        req.ServerName,
 	})
 	if err != nil {
 		abortCanceledResult(r, err)

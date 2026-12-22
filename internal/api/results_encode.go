@@ -73,6 +73,9 @@ func appendResultJSON(dst []byte, r *results.Result) []byte {
 		dst = append(dst, field.key...)
 		dst = jsontext.AppendFloat(dst, field.value, 64)
 	}
+	if r.JitterUnavailable {
+		dst = append(dst, `,"jitter_unavailable":true`...)
+	}
 	for _, field := range [...]struct{ key, value string }{
 		{`,"bufferbloat_grade":`, r.BufferbloatGrade},
 		{`,"ipv4":`, r.IPv4},

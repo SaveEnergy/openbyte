@@ -41,10 +41,15 @@ export function formatSpeedText(speed) {
   return `${formatted.value} ${formatted.unit}`;
 }
 
+export function formatJitter(value) {
+  return Number.isFinite(value) && value >= 0 ? milliseconds(value) : "—";
+}
+
 export function formatLatency(value) {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    return "-";
-  }
+  return Number.isFinite(value) && value > 0 ? milliseconds(value) : "-";
+}
+
+function milliseconds(value) {
   return `${formatNumber(value, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,

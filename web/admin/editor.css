@@ -58,7 +58,21 @@ fieldset { border: none; min-width: 0; }
 .modes, .steps { gap: .25rem; }
 .modes button, .steps button { color: var(--text-secondary); border: none; background: transparent; min-height: 2.35rem; padding-inline: .8rem; }
 button[aria-pressed=true] { background: var(--bg-hover); color: var(--text-primary); }
-iframe { display: block; width: 100%; height: clamp(35rem, 72vh, 43rem); border-radius: 1.1rem; border: 1px solid var(--card-border); margin: .7rem 0; }
+#editor section { min-width: 0; }
+.device-row, .devices { display: flex; align-items: center; gap: .25rem; }
+.device-row { flex-wrap: wrap; justify-content: space-between; margin-block: .75rem; }
+.devices { padding: .2rem; background: var(--bg-secondary); border-radius: .8rem; }
+.devices button { min-height: 2.4rem; border: 0; font-size: .82rem; padding-inline: clamp(.4rem, 1vw, .9rem); }
+#dimensions { font-size: .8rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+#previewStage { margin-top: .55rem; padding: 12px; background: var(--bg-secondary); border-radius: 1.4rem; }
+#previewBox { position: relative; overflow: hidden; }
+#preview {
+  position: absolute;
+  left: 50%;
+  transform-origin: center top;
+  border: none;
+  border-radius: 1.1rem;
+}
 .steps { justify-content: center; flex-wrap: wrap; }
 .actions { grid-column: 1 / -1; padding-top: 1.2rem; border-top: 1px solid var(--card-border); gap: 1rem; }
 #status { flex: 1; text-align: right; }

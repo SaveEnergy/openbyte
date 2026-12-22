@@ -75,3 +75,35 @@ func TestGetReturnsInternalErrorWhenStoreFails(t *testing.T) {
 	newResultsAPI(store).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, resultsPath+"/abc12345", nil))
 	checkError(t, rec, http.StatusInternalServerError, "internal error")
 }
+
+func TestJitterAvailabilityRoundTrip(t *testing.T) {
+	h := newResultsAPI(tempStore(t, 100))
+	for _, tc := range []struct {
+		body    string
+		missing bool
+		want    float64
+	}{
+		{`{}`, true, 0},
+		{`{"jitter_ms":null,"server_name":"Frankfurt"}`, true, 0},
+		{`{"jitter_ms":0,"server_name":"Frankfurt"}`, false, 0},
+		{`{"jitter_ms":0.4}`, false, .4},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, saveRequest(tc.body))
+		checkResponse(t, rec, http.StatusCreated)
+		var saved struct{ ID string }
+		if err := json.NewDecoder(rec.Body).Decode(&saved); err != nil {
+			t.Fatal(err)
+		}
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, resultsPath+"/"+saved.ID, nil))
+		checkResponse(t, rec, http.StatusOK)
+		var result results.Result
+		if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+			t.Fatal(err)
+		}
+		if result.JitterUnavailable != tc.missing || result.JitterMs != tc.want {
+			t.Errorf("save %s returned %+v", tc.body, result)
+		}
+	}
+}

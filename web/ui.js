@@ -23,10 +23,21 @@ function focusStateAction(stateName) {
   const target = targets[stateName];
   if (!target || typeof target.focus !== "function") return;
   requestAnimationFrame(() => {
-    if (target.classList.contains("hidden")) return;
-    // Keep the dial and primary readings anchored on short screens.
+    if (!target.getClientRects().length) return;
+    const actions = stateName === "results" && target.closest(".results-actions");
+    if (actions) {
+      // Start at the readings if scrolling to the actions would hide them.
+      const result = elements.resultsState;
+      const top = result.getBoundingClientRect().top;
+      if (actions.getBoundingClientRect().bottom - top > window.innerHeight - 8) {
+        result.querySelector("h2")?.focus({ preventScroll: true });
+        result.scrollIntoView({ block: "start" });
+        return;
+      }
+      if (top < 0) result.scrollIntoView({ block: "start" });
+    }
     target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: "nearest" });
+    (actions || target).scrollIntoView({ block: "nearest" });
   });
 }
 
@@ -449,9 +460,9 @@ export function showState(stateName) {
   focusStateAction(stateName);
 }
 
-export function showResults() {
+export function showResults(previous) {
   showState("results");
-  enterResults();
+  enterResults(previous);
   const upload = sparkline.samples;
   if (
     downloadTrace?.length >= 2 &&
