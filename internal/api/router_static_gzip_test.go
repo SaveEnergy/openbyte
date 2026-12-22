@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -741,6 +742,43 @@ func TestWebRootGzipHeaders(t *testing.T) {
 			h.ServeHTTP(got, req)
 			if got.Code != want.Code || got.Body.Len() != 0 || !reflect.DeepEqual(got.Header(), want.Header()) {
 				t.Fatalf("HEAD at %v returned %d %v, want %d %v", mod, got.Code, got.Header(), want.Code, want.Header())
+			}
+		}
+	}
+}
+
+func TestWebRootHeaderGrowth(t *testing.T) {
+	const name = "openbyte.js"
+	mod := time.Unix(1_700_000_000, 0).UTC()
+	h := newStaticAllowlistHandler(http.FS(fstest.MapFS{
+		name: &fstest.MapFile{Data: []byte("const test = 1;"), ModTime: mod},
+	}))
+	for _, status := range []int{http.StatusOK, http.StatusNotModified, http.StatusPreconditionFailed} {
+		req := httptest.NewRequest("GET", "/"+name, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		switch status {
+		case http.StatusNotModified:
+			req.Header.Set("If-Modified-Since", mod.Format(http.TimeFormat))
+		case http.StatusPreconditionFailed:
+			req.Header.Set("If-Match", `"old"`)
+		}
+		spare := []string{"Origin", ""}[:1]
+		for _, prior := range [][]string{nil, {"Origin"}, make([]string, 0, 1), {"Origin", "Accept-Language"}, spare} {
+			rec := httptest.NewRecorder()
+			wantVary := append(slices.Clone(prior), "Accept-Encoding")
+			rec.Header()["Vary"] = prior
+			h.ServeHTTP(rec, req)
+			got := rec.Header()
+			if rec.Code != status || !slices.Equal(got["Vary"], wantVary) || got.Get("Last-Modified") != mod.Format(http.TimeFormat) {
+				t.Fatalf("expected %d with Vary %v, got %d %v", status, wantVary, rec.Code, got)
+			}
+			want := got.Clone()
+			for key := range want {
+				got.Add(key, "extra")
+				want.Add(key, "extra")
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("growing headers on %d corrupted a neighboring field: got %v, want %v", status, got, want)
 			}
 		}
 	}

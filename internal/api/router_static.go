@@ -332,11 +332,8 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 	defer f.close()
 	modTime := f.modTime
 	vary := compressibleAsset(name)
-	if vary {
-		w.Header().Add("Vary", "Accept-Encoding")
-	}
 	if modified := firstHeader(r.Header, "If-Modified-Since"); modified != "" && asset.date.matches(r.Header, modTime, modified) {
-		writeNotModified(w, modified)
+		writeNotModified(w, modified, vary)
 		return
 	}
 	useGzip := vary && !hasRange(r.Header) && requestAcceptsGzip(r.Header)
@@ -353,16 +350,17 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		case checkTags && (dates != http.StatusOK || none == "*"):
 			// Even an unresolved tag list cannot result in a body here.
 			// Let ServeContent decide between 304 and 412 before compression.
+			if vary {
+				w.Header().Add("Vary", "Accept-Encoding")
+			}
 			http.ServeContent(w, r, name, modTime, f.body())
 			return
 		case tags == http.StatusPreconditionFailed || dates == http.StatusPreconditionFailed:
-			if date := asset.date.format(modTime); date != "" {
-				w.Header()["Last-Modified"] = []string{date}
-			}
+			setWebRootCacheHeaders(w.Header(), vary, asset.date.format(modTime), 0)
 			w.WriteHeader(http.StatusPreconditionFailed)
 			return
 		case tags == http.StatusNotModified || dates == http.StatusNotModified:
-			writeNotModified(w, asset.date.format(modTime))
+			writeNotModified(w, asset.date.format(modTime), vary)
 			return
 		}
 	}
@@ -375,10 +373,15 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 			version.serve(w, r, name, modTime, checkTags)
 			return
 		}
+		// Compression failed. Rewind for the identity response.
 		if _, err := f.body().Seek(0, io.SeekStart); err != nil {
+			w.Header().Add("Vary", "Accept-Encoding")
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
+	}
+	if vary {
+		w.Header().Add("Vary", "Accept-Encoding")
 	}
 	// Preserve native file copies (including HTTP/1.1 sendfile). Writers
 	// without ReadFrom, such as HTTP/2, would allocate a buffer per body.
@@ -416,6 +419,39 @@ func (w *webRootResponse) ReadFrom(src io.Reader) (int64, error) {
 	return n, err
 }
 
+// Set Vary and Last-Modified in one response-local array, returning extra
+// slots for the gzip headers. Cap each field so Header.Add cannot overwrite
+// a neighboring value, even if middleware retains the response.
+func setWebRootCacheHeaders(h http.Header, vary bool, date string, extra int) []string {
+	var prior []string
+	var count int
+	if vary {
+		prior = h["Vary"]
+		if len(prior) < cap(prior) {
+			h["Vary"] = append(prior, "Accept-Encoding")
+		} else {
+			count = len(prior) + 1
+		}
+	}
+	n := count + extra
+	if date != "" {
+		n++
+	}
+	values := make([]string, n)
+	if count > 0 {
+		copy(values, prior)
+		values[len(prior)] = "Accept-Encoding"
+		h["Vary"] = values[:count:count]
+		values = values[count:]
+	}
+	if date != "" {
+		values[0] = date
+		h["Last-Modified"] = values[:1:1]
+		values = values[1:]
+	}
+	return values
+}
+
 func (v *gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, checkTags bool) {
 	// ServeContent handles unresolved tags, sniffing and middleware overrides,
 	// including an explicitly suppressed Content-Type.
@@ -425,19 +461,21 @@ func (v *gzipFileVersion) serve(w http.ResponseWriter, r *http.Request, name str
 		contentType = mime.TypeByExtension(path.Ext(name))
 	}
 	if contentType == "" {
+		h.Add("Vary", "Accept-Encoding")
 		http.ServeContent(&staticGzipResponseWriter{w}, r, name, modTime, bytes.NewReader(v.data))
 		return
 	}
 
-	// Each field can grow independently, even if middleware retains the response.
-	values := [...][1]string{{contentType}, {v.length}, {"bytes"}, {"gzip"}, {v.lastModified}}
-	h[headerContentType] = values[0][:]
-	h["Content-Length"] = values[1][:]
-	h["Accept-Ranges"] = values[2][:]
-	h["Content-Encoding"] = values[3][:]
-	if v.lastModified != "" {
-		h["Last-Modified"] = values[4][:]
+	fields := setWebRootCacheHeaders(h, true, v.lastModified, 4)
+	set := func(key, value string) {
+		fields[0] = value
+		h[key] = fields[:1:1]
+		fields = fields[1:]
 	}
+	set(headerContentType, contentType)
+	set("Content-Length", v.length)
+	set("Accept-Ranges", "bytes")
+	set("Content-Encoding", "gzip")
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(v.data)
@@ -489,15 +527,17 @@ func assetTagStatus(match, none string, response http.Header) int {
 
 // Match ServeContent's 304 header cleanup. Embedded files have no
 // modification time, so preserve any existing date unless an ETag wins.
-func writeNotModified(w http.ResponseWriter, lastModified string) {
+func writeNotModified(w http.ResponseWriter, lastModified string, vary bool) {
 	h := w.Header()
 	delete(h, headerContentType)
 	delete(h, "Content-Length")
 	delete(h, "Content-Encoding")
 	if firstHeader(h, "Etag") != "" {
 		delete(h, "Last-Modified")
-	} else if lastModified != "" {
-		h["Last-Modified"] = []string{lastModified}
+		lastModified = ""
+	}
+	if vary || lastModified != "" {
+		setWebRootCacheHeaders(h, vary, lastModified, 0)
 	}
 	w.WriteHeader(http.StatusNotModified)
 }
@@ -629,7 +669,7 @@ func (asset *embeddedAsset) serve(w http.ResponseWriter, r *http.Request, name, 
 		return
 	}
 	if status == http.StatusNotModified {
-		writeNotModified(w, "")
+		writeNotModified(w, "", false)
 		return
 	}
 	if status == http.StatusPreconditionFailed {

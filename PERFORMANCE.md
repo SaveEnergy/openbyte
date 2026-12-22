@@ -379,7 +379,10 @@ requests without a range, the handler checks remaining dates with
 `http.ParseTime` before compression.
 The same tag checks used for embedded assets let the handler skip
 compression for known 304 and 412 responses and send cached headers
-directly when the conditions pass. Unresolved tag lists and content
+directly when the conditions pass. These responses group new `Vary`,
+`Last-Modified` and gzip header values in one allocation per response.
+Each field can grow independently. Existing `Vary` values keep their
+order and reuse spare capacity. Unresolved tag lists and content
 type or encoding overrides on full responses retain `http.ServeContent`
 handling.
 
