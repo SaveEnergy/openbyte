@@ -2,6 +2,7 @@ package results_test
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,6 +60,44 @@ func checkSavedResult(t *testing.T, store *results.Store, r results.Result) {
 	if *got != r {
 		t.Errorf("result changed on round trip: got %+v, want %+v", *got, r)
 	}
+}
+
+func TestStoreGetPreservesTextBoundaries(t *testing.T) {
+	store := tempStore(t, 100)
+	for _, r := range []results.Result{
+		{BufferbloatGrade: "A+", IPv4: "192.0.2.1", IPv6: "2001:db8::1", ServerName: "München, 東京"},
+		{BufferbloatGrade: "\x00", IPv4: "a\x00b", IPv6: "\t\n", ServerName: "\x00North\x00"},
+		{BufferbloatGrade: `","`, IPv4: `\u0000`, IPv6: `\`, ServerName: `["a","b","c","d"]`},
+		{ServerName: "invalid \xff with a quote \""},
+		{BufferbloatGrade: "å", IPv4: "München", IPv6: "東京", ServerName: "🛰"},
+		{BufferbloatGrade: strings.Repeat("x", 128), IPv4: "after"},
+		{IPv4: strings.Repeat("ü", 64), IPv6: "after"},
+		{IPv6: strings.Repeat("x", 128), ServerName: "after"},
+		{IPv4: strings.Repeat("x", 45), IPv6: strings.Repeat("y", 45), ServerName: strings.Repeat("ü", 100)},
+	} {
+		r.DownloadMbps = 12.345678901234567
+		checkSavedResult(t, store, r)
+	}
+}
+
+func TestStoreGetExistingUTF16Database(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "utf16.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// SQLite fixes the encoding when the first table is created.
+	_, err = db.Exec(`PRAGMA encoding='UTF-16le'; CREATE TABLE existing (value TEXT)`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := results.New(path, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	checkSavedResult(t, store, results.Result{BufferbloatGrade: "A", IPv4: "192.0.2.1", IPv6: "::1", ServerName: "München / 東京"})
 }
 
 func TestStoreGetPreservesDateLikeText(t *testing.T) {

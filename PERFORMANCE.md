@@ -514,8 +514,13 @@ goroutine directly. Both paths pass the request context to SQLite and
 wait between busy retries outside the readers.
 Each lookup reads SQLite and allocates a result only when a row exists.
 The query omits unused column type metadata but keeps the creation timestamp
-typed. Database paths with query parameters also keep text types so driver
-options cannot turn a date-like server name into a timestamp.
+typed. On plain UTF-8 databases, SQLite returns the grade and both addresses
+in one string to reduce column metadata and allocations. Two byte lengths
+separate the fields, including text containing NULs. The server name stays
+separate. This changes only the query result, leaving the database format
+and numeric measurements intact. Oversized legacy fields can require a second
+read. Other database encodings and paths with query parameters keep separate
+typed columns so driver options preserve date-like text.
 `BenchmarkGetResult` measures a hit and a miss against a file-backed
 database, plus an invalid ID rejected before lookup. It uses a cancellable
 request and excludes the router and access log. Fixed result errors and

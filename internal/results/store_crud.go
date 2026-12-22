@@ -20,21 +20,23 @@ const (
 	insertMetricsSQL = insertResultColumns + ` VALUES (?, ?, ?, ?, ?, ?, '', '', '', '', ?)`
 )
 
-// modernc builds column names and declared types on every query, even for
-// prepared statements. Scan is positional, so use one-byte aliases. SQLite's
-// unary + omits declared types without changing values. Keep the timestamp
-// type so the driver still decodes created_at into time.Time.
-func lookupResultSQL(dbPath string) string {
-	const metrics = `SELECT +download_mbps AS d, +upload_mbps AS u, +latency_ms AS l,
+// modernc builds metadata and copies text per column on every lookup.
+// Keep the measurements numeric and created_at typed. Return one string
+// for the grade and addresses, prefixed with the byte lengths of the
+// grade and IPv4. Their API limits (5 and 45) fit in one UTF-8 byte each.
+// This preserves embedded NULs without processing the server name.
+const (
+	lookupMetrics = `SELECT +download_mbps AS d, +upload_mbps AS u, +latency_ms AS l,
 		+jitter_ms AS j, +loaded_latency_ms AS b, `
-	const lookup = `, created_at AS t FROM results WHERE id = ?`
-	// With DSN options such as _texttotime the driver can interpret untyped
-	// strings as dates. Keep explicit TEXT types for all parameterized paths.
-	if strings.Contains(dbPath, "?") {
-		return metrics + `bufferbloat_grade AS g, ipv4 AS "4", ipv6 AS "6", server_name AS s` + lookup
-	}
-	return metrics + `+bufferbloat_grade AS g, +ipv4 AS "4", +ipv6 AS "6", +server_name AS s` + lookup
-}
+	lookupByID      = `, created_at AS t FROM results WHERE id = ?`
+	lookupResultSQL = lookupMetrics + `
+		CASE WHEN bufferbloat_grade = '' AND ipv4 = '' AND ipv6 = ''
+			THEN '' ELSE concat(
+				char(octet_length(bufferbloat_grade), octet_length(ipv4)),
+				bufferbloat_grade, ipv4, ipv6)
+		END AS g, +server_name AS s` + lookupByID
+	lookupSeparateSQL = lookupMetrics + `bufferbloat_grade AS g, ipv4 AS "4", ipv6 AS "6", server_name AS s` + lookupByID
+)
 
 // A burst of canceled requests can leave many workers returning the
 // same error. Keep its operation and cause without formatting it per call.
@@ -311,6 +313,35 @@ func (s *Store) lookupResult(ctx context.Context, id string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	r, err := scanResult(rows, id, s.separateText)
+	if err != nil || r == nil || s.separateText {
+		return r, err
+	}
+	text := r.BufferbloatGrade
+	if text == "" {
+		return r, nil
+	}
+	if len(text) >= 2 && text[0] < 128 && text[1] < 128 {
+		endGrade := 2 + int(text[0])
+		endIPv4 := endGrade + int(text[1])
+		if endIPv4 <= len(text) {
+			r.BufferbloatGrade = text[2:endGrade]
+			r.IPv4 = text[endGrade:endIPv4]
+			r.IPv6 = text[endIPv4:]
+			return r, nil
+		}
+	}
+
+	// Older or directly inserted rows may exceed the single-byte limits.
+	// Read a fresh complete row so a concurrent prune cannot mix snapshots.
+	rows, err = s.db.QueryContext(ctx, lookupSeparateSQL, id)
+	if err != nil {
+		return nil, err
+	}
+	return scanResult(rows, id, true)
+}
+
+func scanResult(rows *sql.Rows, id string, separateText bool) (*Result, error) {
 	defer rows.Close()
 	if !rows.Next() {
 		return nil, rows.Err()
@@ -319,10 +350,15 @@ func (s *Store) lookupResult(ctx context.Context, id string) (*Result, error) {
 	// Allocate only for a hit and publish it only after a successful
 	// close. A busy retry may see a different row or a miss.
 	r := &Result{ID: id}
-	if err := rows.Scan(
-		&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
-		&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName,
-		&r.CreatedAt); err != nil {
+	var err error
+	if separateText {
+		err = rows.Scan(&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
+			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName, &r.CreatedAt)
+	} else {
+		err = rows.Scan(&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
+			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.ServerName, &r.CreatedAt)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if err := rows.Close(); err != nil {

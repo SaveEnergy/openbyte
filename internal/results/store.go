@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,6 +34,7 @@ type Store struct {
 	insert        *sql.Stmt
 	insertMetrics *sql.Stmt
 	lookup        *sql.Stmt
+	separateText  bool
 	putTheme      *sql.Stmt
 	putLogo       *sql.Stmt
 	writeSlot     chan struct{}
@@ -77,7 +79,17 @@ func New(dbPath string, maxResults int) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("prepare result insert: %w", err)
 	}
-	lookup, err := prepareWithBusyRetry(db, lookupResultSQL(dbPath))
+	// octet_length measures bytes in the database encoding, but the
+	// driver returns UTF-8. Also keep typed columns for DSN options such
+	// as _texttotime, which can interpret untyped strings as dates.
+	var encoding string
+	separateText := strings.Contains(dbPath, "?") ||
+		db.QueryRow("PRAGMA encoding").Scan(&encoding) != nil || encoding != "UTF-8"
+	query := lookupResultSQL
+	if separateText {
+		query = lookupSeparateSQL
+	}
+	lookup, err := prepareWithBusyRetry(db, query)
 	if err != nil {
 		insert.Close()
 		db.Close()
@@ -85,14 +97,15 @@ func New(dbPath string, maxResults int) (*Store, error) {
 	}
 
 	s := &Store{
-		db:         db,
-		insert:     insert,
-		lookup:     lookup,
-		writeSlot:  make(chan struct{}, 1),
-		inserts:    make(chan resultInsert),
-		lookups:    make(chan resultLookup),
-		maxResults: maxResults,
-		stopCh:     make(chan struct{}),
+		db:           db,
+		insert:       insert,
+		lookup:       lookup,
+		separateText: separateText,
+		writeSlot:    make(chan struct{}, 1),
+		inserts:      make(chan resultInsert),
+		lookups:      make(chan resultLookup),
+		maxResults:   maxResults,
+		stopCh:       make(chan struct{}),
 	}
 
 	s.cleanup()
