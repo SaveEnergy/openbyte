@@ -10,7 +10,7 @@ import { renderHistory } from "./history.js";
 const RING_CIRCUMFERENCE = 2 * Math.PI * 90;
 
 const PHASE_ORDER = ["ping", "download", "upload"];
-// The meter and ring span the run. Scenic animations track each phase.
+// The meter and ring span the run. Theme indicators can also track each phase.
 const PHASE_BOUNDS = [0, 10, 55, 100];
 let phaseIndex = 0;
 
@@ -315,10 +315,11 @@ export function updateProgress(progress) {
   const phaseProgress = (clamped / 100).toFixed(3);
   if (phaseProgress !== lastPhaseProgress) {
     lastPhaseProgress = phaseProgress;
-    elements.testingLandscape?.style.setProperty(
+    elements.themeProgress?.style.setProperty(
       "--phase-progress",
       phaseProgress,
     );
+    elements.themeProgress?.style.setProperty("--overall", overall.toFixed(2) + "%");
     activePhaseStep?.style.setProperty("--phase-progress", phaseProgress);
   }
 
@@ -357,7 +358,8 @@ export function resetProgress() {
     elements.progressRing.style.strokeDasharray = `0 ${RING_CIRCUMFERENCE_STR}`;
     elements.progressRing.style.removeProperty("--instrument-glow-size");
   }
-  elements.testingLandscape?.style.removeProperty("--phase-progress");
+  elements.themeProgress?.style.removeProperty("--phase-progress");
+  elements.themeProgress?.style.removeProperty("--overall");
   activePhaseStep?.style.removeProperty("--phase-progress");
   elements.speedNumber.textContent = lastSpeedText;
 }

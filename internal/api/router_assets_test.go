@@ -91,16 +91,16 @@ func TestAssetManifestCannotAddRoutes(t *testing.T) {
 
 func TestAssetReleaseTracksDependencies(t *testing.T) {
 	files := fstest.MapFS{
-		"index.html":       {Data: []byte(`<script src="main.js"></script><link rel="modulepreload" href="/dep.js"><link href="/site.css"><link href="/fonts/a.woff2"><link href="/branding.css">`)},
-		"main.js":          {Data: []byte(`import "./dep.js"; new Worker(new URL("./worker.js", import.meta.url))`)},
-		"dep.js":           {Data: []byte("first")},
-		"worker.js":        {Data: []byte("self.onmessage = run")},
-		"results.js":       {Data: []byte(web.StandaloneBundlePrefix + "showResult()")},
-		"privacy.js":       {Data: []byte(web.StandaloneBundlePrefix + "initPreferences()")},
-		"site.css":         {Data: []byte(`@import "base.css";`)},
-		"base.css":         {Data: []byte(`@font-face {src: url("fonts/a.woff2")}`)},
-		"fonts/a.woff2":    {Data: []byte("font")},
-		"themes/mist.webp": {Data: []byte("art")},
+		"index.html":        {Data: []byte(`<script src="main.js"></script><link rel="modulepreload" href="/dep.js"><link href="/site.css"><link href="/fonts/a.woff2"><link href="/branding.css">`)},
+		"main.js":           {Data: []byte(`import "./dep.js"; new Worker(new URL("./worker.js", import.meta.url))`)},
+		"dep.js":            {Data: []byte("first")},
+		"worker.js":         {Data: []byte("self.onmessage = run")},
+		"results.js":        {Data: []byte(web.StandaloneBundlePrefix + "showResult()")},
+		"privacy.js":        {Data: []byte(web.StandaloneBundlePrefix + "initPreferences()")},
+		"site.css":          {Data: []byte(`@import "base.css";`)},
+		"base.css":          {Data: []byte(`@font-face {src: url("fonts/a.woff2")}`)},
+		"fonts/a.woff2":     {Data: []byte("font")},
+		"themes/bloom.webp": {Data: []byte("art")},
 	}
 	names := slices.Sorted(maps.Keys(files))
 	before := prepareSourceRelease(files)
@@ -119,7 +119,7 @@ func TestAssetReleaseTracksDependencies(t *testing.T) {
 		{"privacy.js", []string{"privacy.js"}},
 		{"base.css", []string{"base.css", "site.css"}},
 		{"fonts/a.woff2", []string{"fonts/a.woff2", "base.css", "site.css"}},
-		{"themes/mist.webp", []string{"themes/mist.webp"}},
+		{"themes/bloom.webp", []string{"themes/bloom.webp"}},
 	} {
 		t.Run(change.file, func(t *testing.T) {
 			data := files[change.file].Data
@@ -159,7 +159,7 @@ func TestEmbeddedCSSURLs(t *testing.T) {
 	release := embeddedRelease()
 	// esbuild removes quotes when it can. Both spellings must match the
 	// preload, and unknown or query-qualified paths must remain unchanged.
-	for _, file := range []string{"fonts/dm-sans-latin.woff2", "themes/nebelwald.webp"} {
+	for _, file := range []string{"fonts/dm-sans-latin.woff2", "themes/orbit.webp"} {
 		want := `url("` + release.url(file) + `")`
 		for _, path := range []string{file, "/" + file} {
 			for _, ref := range []string{`url("` + path + `")`, "url(" + path + ")"} {
@@ -169,7 +169,7 @@ func TestEmbeddedCSSURLs(t *testing.T) {
 			}
 		}
 	}
-	const other = `url(/themes/nebelwald.webp?v=2),url(/themes/unknown.webp),url(site.css),url(/openbyte.js),url(data:image/svg+xml,...)`
+	const other = `url(/themes/orbit.webp?v=2),url(/themes/unknown.webp),url(site.css),url(/openbyte.js),url(data:image/svg+xml,...)`
 	if got := string(release.rewriteCSS([]byte(other))); got != other {
 		t.Errorf("unexpected rewritten URLs: %s", got)
 	}
@@ -238,7 +238,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 			t.Fatalf("incorrect asset links or caching on %s", page)
 		}
 	}
-	for _, file := range []string{"openbyte.js", "speedtest-worker.js", "speedtest-http-upload.js", "speed.css", "fonts/dm-sans-latin.woff2", "themes/nebelwald.webp", "themes/fir.svg"} {
+	for _, file := range []string{"openbyte.js", "speedtest-worker.js", "speedtest-http-upload.js", "speed.css", "fonts/dm-sans-latin.woff2", "themes/orbit.webp", "themes/bloom-marks.svg"} {
 		data, err := web.Assets.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
@@ -271,7 +271,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 	}
 	// A stale revision can be absent from this release or still valid for a
 	// different file. Both must serve the current bytes without caching them.
-	for _, file := range []string{"speedtest-worker.js", "results.js", "privacy.js", "themes/nebelwald.webp", "fonts/dm-sans-latin.woff2"} {
+	for _, file := range []string{"speedtest-worker.js", "results.js", "privacy.js", "themes/orbit.webp", "fonts/dm-sans-latin.woff2"} {
 		current := serveStaticRequest(h, "GET", url(file), "gzip", "")
 		for _, revision := range []string{strings.Repeat("0", 24), release.revisions["site.css"]} {
 			stale := serveStaticRequest(h, "GET", "/assets/"+revision+"/"+file, "gzip", "")
@@ -300,7 +300,7 @@ func TestEmbeddedAssetRelease(t *testing.T) {
 		!bytes.Equal(alias.Body.Bytes(), plain.Body.Bytes()) {
 		t.Fatal("escaped parent segment changed the unversioned stylesheet response")
 	}
-	for _, name := range []string{"privacy.html", "index.html", "admin/editor.js", "branding.css", "private.js", "themes/scenic.css"} {
+	for _, name := range []string{"privacy.html", "index.html", "admin/editor.js", "branding.css", "private.js", "themes/design.css"} {
 		if rec := serveStaticRequest(h, "GET", "/assets/"+release.revisions["openbyte.js"]+"/"+name, "", ""); rec.Code != 404 {
 			t.Errorf("unexpected versioned access to %q", name)
 		}

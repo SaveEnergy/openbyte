@@ -14,10 +14,14 @@ in Git history and pull requests, not release notes.
   to change the deployment default. Saved
   overrides persist in SQLite and can be reset independently of appearance.
 - An optional, token-protected theme studio at `/admin` previews and publishes
-  Classic, Nebelwald and Feldberg, with separate light and dark brand colors
+  Classic, Orbit, Bloom and Current, with separate light and dark brand colors
   and optional PNG or JPEG header logos.
 
 ### Changed
+
+- Classic remains the default. Servers using the retired Nebelwald or
+  Feldberg designs fall back to Classic and keep their published logos.
+  Current offers a choice of shared card colors without another result save.
 
 - The English and German privacy pages describe how openByte handles data
   from the first address check through sharing and cleanup.

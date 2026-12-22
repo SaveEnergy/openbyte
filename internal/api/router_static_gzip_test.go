@@ -364,7 +364,7 @@ func TestEmbeddedConditionalWrites(t *testing.T) {
 
 func TestEmbeddedRangeWrites(t *testing.T) {
 	h := newStaticAllowlistHandler(nil)
-	const name = "themes/nebelwald.webp"
+	const name = "themes/current.webp"
 	data := h.embedded[name].content.identity.data
 	req := httptest.NewRequest(http.MethodGet, embeddedRelease().url(name), nil)
 	req.Header.Set("Range", "bytes=17-70000")
@@ -502,10 +502,10 @@ func TestEmbeddedResponsesMatchServeContent(t *testing.T) {
 }
 
 // Classic has no branding overrides. Exercise gzip with a published stylesheet.
-func routerWithScenicCSS(t testing.TB) *Router {
+func routerWithThemeCSS(t testing.TB) *Router {
 	t.Helper()
 	r := NewRouter(nil, nil)
-	theme, err := r.themes.render(r.themes.presets[nebelwaldPreset], r.themes.defaults.logos)
+	theme, err := r.themes.render(r.themes.presets[orbitPreset], r.themes.defaults.logos)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,7 +514,7 @@ func routerWithScenicCSS(t testing.TB) *Router {
 }
 
 func TestCachedAssetHeaders(t *testing.T) {
-	h := routerWithScenicCSS(t).SetupRoutes()
+	h := routerWithThemeCSS(t).SetupRoutes()
 	for _, path := range []string{"/", brandingCSSPath, embeddedRelease().url("site.css"), "/openbyte.js"} {
 		t.Run(path, func(t *testing.T) {
 			get := serveStaticRequest(h, "GET", path, "gzip, deflate, br, zstd", "")

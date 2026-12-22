@@ -317,7 +317,7 @@ func TestThemeLogoUpdateRollsBackAndCanRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := before
-	after.Name, after.LogoDark = "feldberg", []byte("dusk")
+	after.Name, after.LogoDark = "current", []byte("dusk")
 	if err := s.SaveTheme(ctx, &after, true); err == nil || !strings.Contains(err.Error(), "logo rejected") {
 		t.Fatalf("expected rejected logo update, got %v", err)
 	}

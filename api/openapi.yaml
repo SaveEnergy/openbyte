@@ -597,7 +597,7 @@ components:
       properties:
         name:
           type: string
-          enum: [classic, nebelwald, feldberg]
+          enum: [classic, orbit, bloom, current]
         primaryLight:
           $ref: "#/components/schemas/BrandColor"
         primaryDark:

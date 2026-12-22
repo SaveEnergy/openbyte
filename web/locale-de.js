@@ -46,7 +46,7 @@ const measurements = {
 const speedTest = {
   "common.error": "Fehler",
   "common.success": "Erfolgreich",
-  "preferences.motion": "Bewegung",
+  "test.speedTitle": "Speedtest",
 
   "server.connecting": "Verbindung wird hergestellt…",
   "server.ready": "Bereit",
@@ -75,6 +75,10 @@ const speedTest = {
   "action.testAgain": "Nochmal testen",
   "action.share": "Teilen",
   "action.copyLink": "Link kopieren",
+  "share.color": "Kartenfarbe",
+  "share.ocean": "Ozean",
+  "share.sunset": "Abendrot",
+  "share.night": "Nacht",
   "share.includeIPs": "IP-Adressen im Link teilen",
   "share.notice": "Alle mit dem Link sehen Ihre öffentlichen IP-Adressen.",
   "share.preparing": "Link wird erstellt…",

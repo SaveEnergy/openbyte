@@ -32,8 +32,9 @@ fieldset { border: none; min-width: 0; }
 #themes button[aria-pressed=true] { border-color: var(--accent-primary); background: color-mix(in srgb,var(--accent-primary) 8%,var(--bg-secondary)); }
 #themes [aria-pressed=true]::after { content: "✓"; margin-left: auto; color: var(--accent-primary); }
 #themes button::before { content: ""; width: 4.6rem; height: 2.8rem; background: radial-gradient(circle,#172321 22%,#00d4aa 23% 25%,#0a0a0f 26%); border-radius: .4rem; }
-#themes [data-theme-id="feldberg"]::before { background: url("/themes/feldberg.webp") center / cover; }
-#themes [data-theme-id="nebelwald"]::before { background: url("/themes/nebelwald.webp?dusk") center / cover; }
+#themes [data-theme-id="orbit"]::before { background: #070b16 url("/themes/orbit.webp") center / contain no-repeat; }
+#themes [data-theme-id="bloom"]::before { background: #fff7e9 url("/themes/bloom-marks.svg") center / contain no-repeat; background-image: url("/themes/bloom-marks.svg"), radial-gradient(circle, #ffda55 40%, transparent 41%); }
+#themes [data-theme-id="current"]::before { background: white url("/themes/current.webp") center / cover no-repeat; }
 #restore, #removeLogo, #sameLogo { background: none; border: 0; padding: 0; color: var(--accent-primary); font-size: .85rem; }
 #colors, .logos { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .9rem; }
 #colors label, .logos label { display: block; font-size: .8rem; color: var(--text-secondary); }
@@ -63,7 +64,7 @@ iframe { display: block; width: 100%; height: clamp(35rem, 72vh, 43rem); border-
 #status { flex: 1; text-align: right; }
 @media (max-width: 860px) {
   #editor { grid-template-columns: minmax(0, 1fr); }
-  #themes { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #themes { grid-template-columns: repeat(2,minmax(0,1fr)); }
   #themes button { flex-direction: column; padding: .35rem; font-size: .8rem; gap: .25rem; }
   #themes button::before { width: 100%; }
   #themes [aria-pressed=true]::after { display: none; }

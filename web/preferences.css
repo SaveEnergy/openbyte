@@ -1,9 +1,5 @@
 /* Compact, accessible preference disclosure shared by every page. */
 
-.mist-toggle {
-  display: none;
-}
-
 .header-tools {
   display: flex;
   align-items: center;

@@ -27,7 +27,7 @@ func BenchmarkEmbeddedThemeStylesheets(b *testing.B) {
 	PrepareAssets()
 	b.ReportAllocs()
 	for b.Loop() {
-		for _, name := range []string{"scenic", "nebelwald", "nebelwald-custom", "feldberg"} {
+		for _, name := range []string{"design", "orbit", "bloom", "current"} {
 			if css, err := themeStylesheet(name)(true); err != nil || len(css) == 0 {
 				b.Fatalf("loading %s: %v", name, err)
 			}
@@ -92,7 +92,7 @@ func BenchmarkEmbeddedColdConditional(b *testing.B) {
 // The HTML request precedes the parallel requests for the release page assets.
 func BenchmarkHomeGzipBurst(b *testing.B) {
 	release := embeddedRelease()
-	r := routerWithScenicCSS(b)
+	r := routerWithThemeCSS(b)
 	theme := r.themes.active.Load()
 	paths := []string{
 		release.url("site.css"), release.url("openbyte.js"),

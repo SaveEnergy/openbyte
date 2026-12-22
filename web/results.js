@@ -24,6 +24,16 @@ const errorView = document.getElementById("errorView");
 const errorMessage = document.querySelector("#errorView .error-message");
 const errorCode = document.getElementById("errorCode");
 
+function applyCardColor() {
+  if (!resultView) return;
+  const hash = globalThis.location.hash;
+  resultView.dataset.card = hash === "#card-sunset" || hash === "#card-night"
+    ? hash.slice(6)
+    : "ocean";
+}
+applyCardColor();
+globalThis.addEventListener("hashchange", applyCardColor);
+
 function trimTrailingSlashes(value) {
   if (typeof value !== "string" || value.length === 0) return value;
   let end = value.length;

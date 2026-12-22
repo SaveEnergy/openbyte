@@ -79,7 +79,8 @@ Unlock `/admin` with the original token.
   privacy and Impressum links, transfer limits, request rates and shared
   result retention. By default, cleanup keeps up to 10,000 results for 90 days.
 - In [Appearance](DEPLOYMENT.md#theme-studio), preview and publish Classic,
-  Nebelwald or Feldberg, edit colors and upload logos for light and dark modes.
+  Orbit, Bloom or Current, edit colors and upload logos for light and dark modes.
+  Classic is the default.
 
 Changes persist in SQLite across restarts. Keep the data volume when upgrading.
 For deployment defaults, see the [container settings](DEPLOYMENT.md#official-container-contract-and-upgrades),

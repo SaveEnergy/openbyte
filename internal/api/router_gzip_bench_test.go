@@ -77,7 +77,7 @@ func BenchmarkEmbeddedAsset(b *testing.B) {
 		{"site.css", url("site.css")},
 		{"openbyte.js", url("openbyte.js")},
 		{"dm-sans-latin.woff2", url("fonts/dm-sans-latin.woff2")},
-		{"nebelwald.webp", url("themes/nebelwald.webp")},
+		{"orbit.webp", url("themes/orbit.webp")},
 	} {
 		b.Run(asset.name, func(b *testing.B) {
 			req := httptest.NewRequest(http.MethodGet, asset.path, nil)
@@ -101,8 +101,8 @@ func BenchmarkEmbeddedRange(b *testing.B) {
 	for _, tc := range []struct{ name, file, span string }{
 		{"script", "openbyte.js", "bytes=10-1033"},
 		{"font", "fonts/dm-sans-latin.woff2", "bytes=4096-"},
-		{"artwork", "themes/nebelwald.webp", "bytes=16384-49151"},
-		{"suffix", "themes/feldberg.webp", "bytes=-65536"},
+		{"artwork", "themes/orbit.webp", "bytes=16384-49151"},
+		{"suffix", "themes/current.webp", "bytes=-65536"},
 		{"clippedEnd", "openbyte.js", "bytes=0-65535"},
 		{"clippedSuffix", "fonts/dm-sans-latin.woff2", "bytes=-65536"},
 	} {
@@ -326,7 +326,7 @@ func BenchmarkVersionedAssets(b *testing.B) {
 	benchmarkPageRequests(b, []string{
 		url("site.css"), url("openbyte.js"), url("state.js"),
 		url("fonts/dm-sans-latin.woff2"), url("fonts/jetbrains-mono-latin.woff2"),
-		url("themes/nebelwald.webp"), url("themes/mist.webp"), url("themes/fir.svg"),
+		url("themes/orbit.webp"), url("themes/bloom.webp"), url("themes/bloom-marks.svg"),
 	}, "public, max-age=31536000, immutable")
 }
 

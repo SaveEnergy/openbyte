@@ -46,7 +46,7 @@ func TestThemeEditorOptIn(t *testing.T) {
 	cfg := config.DefaultConfig()
 	store := newTestResultsStore(t)
 	h := api.NewRouter(cfg, store).SetupRoutes()
-	for _, path := range []string{"/admin", "/admin/", "/admin/index.html", "/admin/editor.js", "/admin/logos.js", "/admin/settings.js", settingsPath, "/admin/editor.css", "/themes/scenic.css", adminPath, adminPath + "/preview"} {
+	for _, path := range []string{"/admin", "/admin/", "/admin/index.html", "/admin/editor.js", "/admin/logos.js", "/admin/settings.js", settingsPath, "/admin/editor.css", "/themes/design.css", adminPath, adminPath + "/preview"} {
 		if got := themeRequest(h, "GET", path, testToken, "").Code; got != 404 {
 			t.Errorf("disabled %s returned %d", path, got)
 		}
@@ -176,10 +176,10 @@ func TestThemeEditorRejectsInvalidChanges(t *testing.T) {
 	if rec.Code != 403 {
 		t.Fatalf("cross-origin delete returned %d", rec.Code)
 	}
-	const valid = `{"name":"feldberg","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
+	const valid = `{"name":"current","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
 	for _, body := range []string{
 		"null", "{}", valid + "{}", strings.Replace(valid, "{", `{"extra":1,`, 1),
-		strings.Replace(valid, "feldberg", "../admin/editor", 1),
+		strings.Replace(valid, "current", "../admin/editor", 1),
 		strings.Replace(valid, "#ffcd7a", "#000000", 1),
 		strings.Replace(valid, "#165654", "#ffffff", 1),
 		strings.Replace(valid, "#9c381e", "green;display:none", 1),
@@ -241,13 +241,16 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	}
 	read := func() string { return themeRequest(h, "GET", adminPath, testToken, "").Body.String() }
 	initial := read()
-	if err := json.Unmarshal([]byte(initial), &data); err != nil || len(data.Presets) != 3 {
+	if err := json.Unmarshal([]byte(initial), &data); err != nil || len(data.Presets) != 4 {
 		t.Fatalf("get presets: %+v %v", data, err)
 	}
 	if data.Active != data.Presets[0] || data.Active.PrimaryDark != cfg.BrandPrimaryColorDark || data.Customized || data.Logo != "wordmark" {
 		t.Fatalf("unexpected deployment theme: %+v", data)
 	}
-	for _, preset := range data.Presets {
+	for i, preset := range data.Presets {
+		if preset.Name != []string{"classic", "orbit", "bloom", "current"}[i] {
+			t.Fatalf("unexpected theme %d: %s", i, preset.Name)
+		}
 		body, _ := json.Marshal(preset)
 		before := css()
 		preview := themeRequest(h, "POST", adminPath+"/preview", testToken, string(body))
@@ -282,7 +285,7 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	}
 	saved := css()
 	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
-	if !strings.Contains(css(), "feldberg.webp") || strings.Contains(css(), ".footer-impressum") {
+	if !strings.Contains(css(), "current.webp") || strings.Contains(css(), ".footer-impressum") {
 		t.Fatal("stored design or new environment was not applied")
 	}
 	h = api.NewRouter(cfg, store).SetupRoutes()
@@ -302,11 +305,11 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	}
 }
 
-func publishNebelwald(t *testing.T, h http.Handler) {
+func publishOrbit(t *testing.T, h http.Handler) {
 	t.Helper()
-	const dusk = `{"name":"nebelwald","primaryDark":"#ffda95","primaryLight":"#805310","secondaryDark":"#a4f1d8","secondaryLight":"#146454"}`
-	if saved := themeRequest(h, "PUT", adminPath, testToken, dusk); saved.Code != 200 {
-		t.Fatalf("publishing Nebelwald: %d", saved.Code)
+	const orbit = `{"name":"orbit","primaryDark":"#95eaff","primaryLight":"#115b9c","secondaryDark":"#c5b6ff","secondaryLight":"#6347bd"}`
+	if saved := themeRequest(h, "PUT", adminPath, testToken, orbit); saved.Code != 200 {
+		t.Fatalf("publishing Orbit: %d", saved.Code)
 	}
 }
 
@@ -321,11 +324,11 @@ func TestClassicDefaultAndExplicitSceneSurviveRestart(t *testing.T) {
 		}
 	}
 	checkClassic()
-	publishNebelwald(t, h)
+	publishOrbit(t, h)
 	h = api.NewRouter(config.DefaultConfig(), store).SetupRoutes()
 	css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
-	if !strings.Contains(css, "/themes/nebelwald.webp") || !strings.Contains(css, "/themes/mist.webp") ||
-		strings.Contains(css, "--brand-primary:") || strings.Contains(css, "feldberg.webp") {
+	if !strings.Contains(css, "/themes/orbit.webp") || strings.Contains(css, "/themes/bloom.webp") ||
+		!strings.Contains(css, "--brand-primary:") || strings.Contains(css, "current.webp") {
 		t.Fatal("restart lost the explicitly published scene or its built-in brand palette")
 	}
 	h = api.NewRouter(cfg, store).SetupRoutes()
@@ -341,7 +344,7 @@ func TestConcurrentThemePreviews(t *testing.T) {
 	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
 	var drafts []string
 	var styles []string
-	for _, name := range []string{"nebelwald", "classic", "feldberg"} {
+	for _, name := range []string{"orbit", "classic", "bloom", "current"} {
 		body := `{"name":"` + name + `","primaryDark":"#abcdef","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
 		if got := themeRequest(h, "PUT", adminPath, testToken, body).Code; got != 200 {
 			t.Fatalf("publish %s: %d", name, got)
@@ -374,7 +377,7 @@ func TestConcurrentThemePublication(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 16 {
 		wg.Go(func() {
-			name := []string{"feldberg", "nebelwald"}[i%2]
+			name := []string{"current", "orbit"}[i%2]
 			body := `{"name":"` + name + `","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
 			saved := themeRequest(h, "PUT", adminPath, testToken, body)
 			var reply struct{ Active results.Theme }
@@ -382,7 +385,7 @@ func TestConcurrentThemePublication(t *testing.T) {
 				t.Errorf("wrong publication for %s: %d %q", name, saved.Code, saved.Body)
 			}
 			css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
-			if strings.Contains(css, "feldberg.webp") == strings.Contains(css, "nebelwald.webp") {
+			if strings.Contains(css, "current.webp") == strings.Contains(css, "orbit.webp") {
 				t.Error("incomplete or mixed theme")
 			}
 		})
@@ -398,20 +401,20 @@ func TestWebRootKeepsThemeArtworkUnversioned(t *testing.T) {
 	cfg := adminConfig()
 	cfg.WebRoot = t.TempDir()
 	h := api.NewRouter(cfg, newTestResultsStore(t)).SetupRoutes()
-	publishNebelwald(t, h)
+	publishOrbit(t, h)
 	css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
-	local := strings.Contains(css, `url("/themes/nebelwald.webp")`) || strings.Contains(css, "url(/themes/nebelwald.webp)")
+	local := strings.Contains(css, `url("/themes/orbit.webp")`) || strings.Contains(css, "url(/themes/orbit.webp)")
 	if !local || strings.Contains(css, "/assets/") {
 		t.Fatal("WEB_ROOT must resolve local artwork without immutable URLs")
 	}
 	// The same server process may also render a versioned copy of this scene.
 	cfg.WebRoot = ""
 	embedded := api.NewRouter(cfg, newTestResultsStore(t)).SetupRoutes()
-	publishNebelwald(t, embedded)
+	publishOrbit(t, embedded)
 	if !strings.Contains(themeRequest(embedded, "GET", "/branding.css", "", "").Body.String(), "/assets/") {
 		t.Fatal("embedded router reused unversioned artwork")
 	}
-	publishNebelwald(t, h)
+	publishOrbit(t, h)
 	if themeRequest(h, "GET", "/branding.css", "", "").Body.String() != css {
 		t.Fatal("embedded artwork leaked into WEB_ROOT")
 	}
@@ -458,9 +461,9 @@ func TestThemeStatePreviewParameter(t *testing.T) {
 		}
 	}
 
-	const dusk = `{"name":"nebelwald","primaryDark":"#ffda95","primaryLight":"#805310","secondaryDark":"#a4f1d8","secondaryLight":"#146454"}`
-	active, got := parse(themeRequest(h, "PUT", adminPath+"?preview=1", testToken, dusk))
-	if active.Name != "nebelwald" || got == nil || *got != css() || !strings.Contains(*got, "nebelwald.webp") {
+	const orbit = `{"name":"orbit","primaryDark":"#95eaff","primaryLight":"#115b9c","secondaryDark":"#c5b6ff","secondaryLight":"#6347bd"}`
+	active, got := parse(themeRequest(h, "PUT", adminPath+"?preview=1", testToken, orbit))
+	if active.Name != "orbit" || got == nil || *got != css() || !strings.Contains(*got, "orbit.webp") {
 		t.Fatal("PUT ?preview=1 css did not match published branding.css")
 	}
 
@@ -496,7 +499,7 @@ func TestThemeStatePreviewParameter(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 16 {
 		wg.Go(func() {
-			name := []string{"feldberg", "nebelwald"}[i%2]
+			name := []string{"current", "orbit"}[i%2]
 			body := `{"name":"` + name + `","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
 			putActive, putCSS := parse(themeRequest(h, "PUT", adminPath+"?preview=1", testToken, body))
 			if putActive.Name != name || putCSS == nil || !strings.Contains(*putCSS, name+".webp") {
@@ -513,7 +516,7 @@ func TestThemeStatePreviewParameter(t *testing.T) {
 
 func TestPublishedThemeGzipAndArtCache(t *testing.T) {
 	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
-	for _, name := range []string{"feldberg", "nebelwald"} {
+	for _, name := range []string{"current", "bloom", "orbit"} {
 		body := `{"name":"` + name + `","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
 		if res := themeRequest(h, "PUT", adminPath, testToken, body); res.Code != http.StatusOK {
 			t.Fatalf("publish %s: %d", name, res.Code)

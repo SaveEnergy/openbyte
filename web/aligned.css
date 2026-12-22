@@ -1,5 +1,4 @@
-/* Classic uses the Aligned layout. The scenic presets opt out of this
-   named container and keep their own instruments and page geometry. */
+/* Responsive layout shared by Classic and the optional server themes. */
 :where(body:not(.legal-view)) {
   container: aligned / inline-size;
 }

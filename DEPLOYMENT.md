@@ -184,7 +184,16 @@ again and review the new values before retrying. For compatibility, a
 
 ### Theme studio
 
-1. Under **Appearance**, select Classic, Nebelwald or Feldberg. Edit the primary (action and
+Classic is the default. Orbit uses a luminous dial, Bloom changes shape for
+each phase, and Current pairs a ribbon with three progress bars. Current lets
+visitors choose a color for their result card. The link carries that choice
+in its fragment. Changing color alone does not save another result.
+
+Servers with a saved Nebelwald or Feldberg selection open in Classic with
+the deployment colors and their published logo choice. Startup leaves
+the old record intact for rollback. Publishing a theme replaces that record.
+
+1. Under **Appearance**, select a theme. Edit the primary (action and
    download) and secondary (upload) colors for light and dark modes. The
    preview uses sample values and runs no transfers. **Use preset** restores
    that design's colors in the draft.

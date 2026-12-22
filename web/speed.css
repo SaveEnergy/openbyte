@@ -1,5 +1,5 @@
 /* speed test and results view */
-.start-dial, .landscape { display: none; }
+.start-dial, .current-intro, .theme-progress, .card-colors { display: none; }
 
 .speed-section {
   display: flex;

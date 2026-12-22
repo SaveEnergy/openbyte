@@ -1,0 +1,59 @@
+/* The optional server designs inherit Aligned's phone, landscape and text
+   breakpoints. The editor uses this same sheet in its scriptless preview. */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@container aligned (min-width: 0px) {
+  :root body:not(.legal-view) .app {
+    background: var(--surface);
+    --soft: var(--panel);
+    --rule: color-mix(in srgb, var(--text-primary) 14%, transparent);
+    --text-secondary: var(--secondary-ink);
+    --text-primary: var(--ink);
+  }
+  .app .header .logo { font: 700 1.5rem/1.2 var(--font-body); letter-spacing: -.065em; }
+  .app .logo-accent { color: inherit; }
+  .app .start-dial { display: none; }
+  .app .start-btn { background: none; overflow: visible; isolation: isolate; }
+  .app .instrument-cluster { isolation: isolate; }
+  .app .start-btn-text { position: relative; z-index: 1; }
+  .app .speed-unit { font-weight: 500; }
+  .app #testingState .phase-steps {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-width: 28rem;
+    position: relative;
+  }
+  /* The active measurement is already in the instrument. Retain the full
+     ordered list for assistive technology. */
+  .app .phase-step[data-status="active"] {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+  .app .phase-step:not([data-status="active"]) {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .app .phase-step-name { font-size: .94rem; }
+  .app .phase-step-value { font-size: 1.06rem; }
+  .app .speed-sparkline { max-width: 28rem; }
+  .app #idleState .public-ip, .app #idleState #historySection { max-width: 28rem; }
+  .app .cancel-btn { min-height: 46px; }
+  @media (min-height: 651px) {
+    .app { --dial: clamp(212px, min(84cqw,38dvh), 328px); }
+  }
+  @media (max-height: 650px) and (max-width: 539px) {
+    .app { --dial: clamp(144px, min(76cqw,36dvh), 216px); }
+  }
+  @media (min-width: 540px) and (max-height: 560px) {
+    .app .phase-step-name, .app .phase-step-value { font-size: .87rem; }
+  }
+}

@@ -58,18 +58,21 @@ Measurement pings return only the client IP.
 - The browser creates a shared result only on an explicit share or copy.
   It omits both address fields unless the user opts in for that test.
   Each version has its own cached link for the duration of the result view.
-- The progress ring and accessible meter cover the whole run. Ping takes
-  the first 10%, download the next 45% and upload the final 45%. Each
-  transfer uses its own adaptive ramp and measurement progress estimate.
+- The Classic and Orbit rings, Bloom wave and accessible meter cover the whole
+  run. Ping takes the first 10%, download the next 45% and upload the final
+  45%. Each transfer uses its own adaptive ramp and measurement progress estimate.
 - The unlinked admin panel uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
   copy of the page. Visitors never load the editor. Published designs take
   precedence over Classic, the deployment default. Classic uses any configured
-  brand colors and logos and requests no scenic artwork.
-  In the optional Nebelwald theme, the photograph masks two drifting copies
-  of a small mist texture. CSS handles motion independently of the measurement loop.
-  Feldberg uses a pre-rendered landscape and a gondola positioned by the
-  current transfer phase's progress. Both respect reduced motion.
+  brand colors and logos and requests no theme artwork. Each optional
+  design reuses the same controls, measurement worker and responsive layout.
+  Orbit uses a glass dial, Bloom selects a petal mask by phase, and
+  Current fills three bars using the individual phase progress. The
+  optional Current card color travels in a URL fragment. It has no effect
+  on the result payload or the choice to include IP addresses.
+  The server resolves retired preset names to Classic on load, retaining
+  logo overrides and leaving the stored selection available for rollback.
 
 ## Backend
 

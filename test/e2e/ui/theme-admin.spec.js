@@ -75,52 +75,42 @@ test("previews, publishes and resets site themes without affecting other visitor
       if (r.url().endsWith("/admin/theme/preview")) previews.push(r.postDataJSON().primaryDark);
     });
     await page.fill("#primaryDark", "#ffffff");
-    await page.click('[data-theme-id="nebelwald"]');
-    await expect(preview.locator(".valley-mist")).toHaveCSS("position", "fixed");
+    await page.click('[data-theme-id="orbit"]');
+    await expect(page.locator("#themes button")).toHaveText(["Classic", "Orbit", "Bloom", "Current"]);
+    await expect.poll(() => preview.locator("#startBtn").evaluate((el) =>
+      getComputedStyle(el, "::before").backgroundImage)).toContain("orbit.webp");
     await page.clock.fastForward(500);
     await page.fill("#primaryDark", "#111");
     await page.fill("#primaryDark", "#111111");
     await page.clock.resume();
     await expect(page.locator("#status")).toContainText("contrast");
-    expect(previews).toEqual(["#ffda95", "#111111"]);
+    expect(previews).toEqual(["#95eaff", "#111111"]);
     await expect(page.locator("#save")).toBeDisabled();
     await page.fill("#primaryDark", "#fce29b");
     await page.click('[data-step="download"]');
-    await expect(preview.locator("#speedNumber")).toHaveCSS("color", "rgb(252, 226, 155)");
+    await expect(preview.locator("#testType")).toHaveCSS("color", "rgb(252, 226, 155)");
     await page.click('[data-mode="light"]');
-    await expect(preview.locator("#speedNumber")).toHaveCSS("color", "rgb(128, 83, 16)");
+    await expect(preview.locator("#testType")).toHaveCSS("color", "rgb(17, 91, 156)");
     await page.click('[data-step="results"]');
-    await expect(preview.locator("#downloadResult")).toHaveCSS("color", "rgb(17, 24, 39)");
-    await expect(preview.locator(".result-primary .result-unit")).toHaveCSS("color", "rgb(51, 65, 85)");
+    await expect(preview.locator("#downloadResult")).toHaveCSS("color", "rgb(12, 26, 52)");
+    await expect(preview.locator(".result-primary .result-unit")).toHaveCSS("color", "rgb(69, 86, 119)");
     expect(await css()).toBe(original);
     await page.click("#save");
-    await expect(page.locator("#published")).toContainText("Nebelwald");
+    await expect(page.locator("#published")).toContainText("Orbit");
     await visitor.goto(url);
-    await expect(visitor.locator(".start-btn")).toHaveCSS("background-color", "rgb(252, 226, 155)");
+    await expect(visitor.locator(".start-btn-text")).toHaveCSS("color", "rgb(252, 226, 155)");
     await visitor.evaluate(() => localStorage.setItem("openbyte-theme", "light"));
-    await page.click('[data-theme-id="feldberg"]');
+    await page.click('[data-theme-id="current"]');
     await page.click("#save");
-    await expect(page.locator("#published")).toContainText("Feldberg");
-    await expect(visitor.locator("#idleState .landscape")).toBeHidden();
+    await expect(page.locator("#published")).toContainText("Current");
+    await expect(visitor.locator(".current-intro")).toBeHidden();
     await visitor.goto(url + "/?maxStreams=1&measureDuration=1");
-    await expect(visitor.locator("#idleState .landscape")).toBeVisible();
+    await expect(visitor.locator(".current-intro")).toBeVisible();
     await expect(visitor.locator("html")).toHaveAttribute("data-theme", "light");
     await visitor.click("#startBtn");
-    await expect(visitor.locator("#testingState .landscape")).toBeVisible();
-    const gondola = await visitor.evaluate(() => {
-      const land = document.querySelector("#testingState .landscape");
-      const cs = getComputedStyle(land, "::after");
-      return {
-        left: cs.left,
-        transition: cs.transitionProperty,
-        containerType: getComputedStyle(land).containerType,
-      };
-    });
-    expect(gondola).toEqual({
-      left: "0px",
-      transition: "transform",
-      containerType: "size",
-    });
+    await expect(visitor.locator("#testingState .theme-progress")).toBeVisible();
+    await expect.poll(() => visitor.locator(".instrument-cluster").evaluate((node) =>
+      getComputedStyle(node, "::after").backgroundImage)).toContain("current.webp");
     await expect(visitor.locator("#restartBtn")).toBeFocused();
     for (const id of ["#downloadResult", "#uploadResult", "#restartBtn"]) {
       await expect(visitor.locator(id)).toBeInViewport({ ratio: 1 });
@@ -133,7 +123,7 @@ test("previews, publishes and resets site themes without affecting other visitor
     await page.click("#reset");
     await expect(page.locator("#published")).toContainText("Classic");
     await visitor.goto(url);
-    await expect(visitor.locator(".mist-toggle")).toBeHidden();
+    await expect(visitor.locator(".current-intro")).toBeHidden();
     expect(await visitor.evaluate(() =>
       performance.getEntriesByType("resource").filter((r) => r.name.includes("/themes/")).length,
     )).toBe(0);
@@ -193,7 +183,7 @@ test("previews logos privately and publishes one logo or separate light and dark
     const logo = visitor.locator(".brand-logo");
     await expect(logo).toHaveJSProperty("naturalWidth", 90);
     await upload("#logoDark", 120);
-    await page.click('[data-theme-id="feldberg"]');
+    await page.click('[data-theme-id="current"]');
     await expect(preview).toHaveJSProperty("naturalWidth", 120);
     await publish();
     await visitor.reload();
@@ -224,7 +214,7 @@ test("previews logos privately and publishes one logo or separate light and dark
     await publish();
     await visitor.goto(url);
     await expect(visitor.locator(".brand-wordmark")).toBeVisible();
-    await expect(visitor.locator("#idleState .landscape")).toBeVisible();
+    await expect(visitor.locator(".current-intro")).toBeVisible();
     expect((await request.get(url + "/branding/logo")).status()).toBe(404);
   } finally {
     server.kill();
@@ -232,66 +222,137 @@ test("previews logos privately and publishes one logo or separate light and dark
   }
 });
 
-test("published Nebelwald supports pausing, reduced motion and cached artwork", async ({ page, request }, info) => {
+test("optional themes use their own cached artwork, real progress and reduced motion", async ({
+  page,
+  request,
+}, info) => {
   const token = randomBytes(32).toString("hex");
   const { server, url } = await startEditor(info, token);
   try {
     const themeURL = url + "/api/v1/admin/theme";
     const headers = { Authorization: "Bearer " + token };
-    await expect.poll(async () => {
-      try { return (await request.get(themeURL, { headers })).ok(); } catch { return false; }
-    }).toBe(true);
+    await expect
+      .poll(async () => {
+        try {
+          return (await request.get(themeURL, { headers })).ok();
+        } catch {
+          return false;
+        }
+      })
+      .toBe(true);
     const { presets } = await (await request.get(themeURL, { headers })).json();
-    const data = presets.find((preset) => preset.name === "nebelwald");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("openbyte-language", "de"));
+    for (const data of presets.slice(1)) {
+      expect((await request.put(themeURL, { headers, data })).ok()).toBe(true);
+      for (const [width, height] of [
+        [320, 568],
+        [568, 320],
+        [390, 844],
+      ]) {
+        await page.setViewportSize({ width, height });
+        await page.goto(url);
+        await expect(page.locator("#startBtn")).toBeEnabled();
+        const artwork = await page.evaluate(() =>
+          performance
+            .getEntriesByType("resource")
+            .filter((entry) => entry.name.includes("/themes/") && entry.name.endsWith(".webp"))
+            .map(({ name, transferSize }) => ({ name, transferSize })),
+        );
+        expect(artwork).toHaveLength(1);
+        expect(artwork[0].name).toContain("/themes/" + data.name + ".webp");
+        expect(artwork[0].name).toMatch(/\/assets\/[a-f0-9]{24}\/themes\//);
+        if (width !== 320) expect(artwork[0].transferSize).toBe(0);
+        const instrument = await page.evaluate(async (theme) => {
+          const ui = await import(new URL("ui.js", document.scripts[0].src));
+          ui.showState("testing");
+          ui.setPhaseStepValue("ping", "12,0 ms");
+          ui.setActivePhaseStep("download");
+          ui.updateTestType("test.phase.download", "downloading", "↓");
+          ui.updateProgress(60);
+          ui.updateSpeed(486.2, "download");
+          const el = document.querySelector(".instrument-cluster");
+          const art = document.querySelector(".theme-progress");
+          return {
+            width: document.documentElement.scrollWidth,
+            total: art.style.getPropertyValue("--overall"),
+            phase: art.style.getPropertyValue("--phase-progress"),
+            motion: getComputedStyle(el, theme === "current" ? "::after" : "::before")
+              .transitionDuration,
+            mask: getComputedStyle(el, "::before").maskImage,
+          };
+        }, data.name);
+        expect(instrument).toMatchObject({ width, total: "37.00%", phase: "0.600", motion: "0s" });
+        if (data.name === "bloom") expect(instrument.mask).toContain("bloom.webp");
+        await expect(page.locator("#speedNumber")).toHaveText("486,2");
+        await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
+        await page.locator("#cancelBtn").click();
+        await expect(page.locator("#startBtn")).toBeVisible();
+      }
+    }
+  } finally {
+    server.kill();
+  }
+});
+
+test("Current shares the chosen card color without a second save or address disclosure", async ({
+  page,
+  request,
+}, info) => {
+  const token = randomBytes(32).toString("hex");
+  const { server, url } = await startEditor(info, token);
+  try {
+    const themeURL = url + "/api/v1/admin/theme";
+    const headers = { Authorization: "Bearer " + token };
+    await expect
+      .poll(async () => {
+        try {
+          return (await request.get(themeURL, { headers })).ok();
+        } catch {
+          return false;
+        }
+      })
+      .toBe(true);
+    const { presets } = await (await request.get(themeURL, { headers })).json();
+    const data = presets.find((t) => t.name === "current");
     expect((await request.put(themeURL, { headers, data })).ok()).toBe(true);
-    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.addInitScript(() => {
-      localStorage.setItem("openbyte-theme", "light");
-      localStorage.setItem("openbyte-language", "de");
+      globalThis.shared = [];
+      Object.defineProperty(navigator, "share", {
+        value: async ({ url }) => globalThis.shared.push(url),
+      });
+    });
+    let saves = 0;
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().endsWith("/api/v1/results")) saves++;
     });
     await page.goto(url);
-    const motion = page.getByRole("button", { name: "Bewegung" });
-    const mist = page.locator(".valley-mist");
-    const layers = () => mist.evaluate((node) =>
-      ["::before", "::after"].map((layer) => {
-        const style = getComputedStyle(node, layer);
-        return style.animationName === "none" ? "none" : style.animationPlayState;
-      }),
-    );
-    await expect(motion).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("#startBtn")).toHaveCSS("background-color", "rgb(230, 244, 251)");
-    expect(await layers()).toEqual(["running", "running"]);
-    await motion.click();
-    await expect(motion).toHaveAttribute("aria-pressed", "false");
-    expect(await layers()).toEqual(["paused", "paused"]);
-    await motion.click();
-    expect(await layers()).toEqual(["running", "running"]);
-    await page.locator("#startBtn").click();
-    await expect(page.locator("#testingState")).toBeVisible();
-    expect(await layers()).toEqual(["paused", "paused"]);
-    await page.locator("#cancelBtn").click();
-    await expect(page.locator("#idleState")).toBeVisible();
-    expect(await layers()).toEqual(["running", "running"]);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(motion).toBeHidden();
-    expect(await layers()).toEqual(["none", "none"]);
     await expect(page.locator("#startBtn")).toBeEnabled();
-    expect(await page.evaluate(() => getComputedStyle(document.body, "::before").backgroundImage))
-      .toMatch(/\/assets\/[a-f0-9]{24}\/themes\/nebelwald\.webp/);
-
-    await page.setViewportSize({ width: 320, height: 800 });
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await expect(motion).toBeVisible();
-    const wordmark = await page.locator(".brand-wordmark").boundingBox();
-    const control = await motion.boundingBox();
-    expect(control.height).toBeGreaterThanOrEqual(44);
-    expect(wordmark.x + wordmark.width).toBeLessThanOrEqual(control.x);
-    await page.goto(url + "/?maxStreams=1");
-    const transfers = await page.evaluate(() => performance.getEntriesByType("resource")
-      .filter((entry) => entry.name.endsWith("/themes/nebelwald.webp"))
-      .map((entry) => entry.transferSize));
-    expect(transfers.length).toBeGreaterThan(0);
-    for (const bytes of transfers) expect(bytes).toBe(0);
+    await page.evaluate(async () => {
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
+      const { showResults } = await import(new URL("ui.js", document.scripts[0].src));
+      Object.assign(state, {
+        phase: "results",
+        downloadResult: 486.2,
+        uploadResult: 86.4,
+        latencyResult: 12,
+      });
+      showResults();
+    });
+    for (const color of ["sunset", "night", "ocean"]) {
+      await page.locator(`#cardColors [value="${color}"]`).check();
+      await page.locator("#shareBtn").click();
+      await expect(page.locator("#shareBtn")).toBeEnabled();
+    }
+    await expect.poll(() => page.evaluate(() => globalThis.shared.length)).toBe(3);
+    const links = await page.evaluate(() => globalThis.shared);
+    expect(saves).toBe(1);
+    expect(links).toEqual([links[2] + "#card-sunset", links[2] + "#card-night", links[2]]);
+    await page.goto(links[0]);
+    await expect(page.locator("#resultView")).toHaveAttribute("data-card", "sunset");
+    await expect(page.locator("#downloadResult")).toHaveText("486.2");
+    await expect(page.locator("#resultsMain")).toHaveCSS("background-image", /linear-gradient/);
+    await expect(page.locator(".addresses")).toBeHidden();
   } finally {
     server.kill();
   }
@@ -312,7 +373,7 @@ test("server settings apply independently of draft themes and warn before reduci
     await expect(page.locator("#sections")).toBeHidden();
     await page.fill("#token", token);
     await page.click("#login button");
-    await page.click('[data-theme-id="feldberg"]');
+    await page.click('[data-theme-id="current"]');
     await page.click("#settingsTab");
     await expect(page.locator("#serverName")).toBeEnabled();
     await expect(page.locator("#saveSettings")).toBeDisabled();
@@ -335,7 +396,7 @@ test("server settings apply independently of draft themes and warn before reduci
     await retention.fill("30");
     await page.fill("#maxStoredResults", "42");
     await page.click("#appearanceTab");
-    await expect(page.locator('[data-theme-id="feldberg"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-theme-id="current"]')).toHaveAttribute("aria-pressed", "true");
     await page.click("#settingsTab");
     await expect(page.locator("#maxStoredResults")).toHaveValue("42");
     const ping = async () => (await (await request.get(url + "/api/v1/ping?meta=1")).json()).server_name;

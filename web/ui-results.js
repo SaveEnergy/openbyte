@@ -59,6 +59,7 @@ export function setSharePreparing(preparing) {
     elements.shareBtn.classList.toggle("copy-link", !native);
   }
   if (elements.includeIPs) elements.includeIPs.disabled = preparing;
+  if (elements.cardColors) elements.cardColors.disabled = preparing;
   if (elements.shareLabel) {
     const action = native ? "action.share" : "action.copyLink";
     elements.shareLabel.textContent = t(preparing ? "share.preparing" : action);
@@ -77,6 +78,8 @@ export function resetSharing() {
   state.resultIdWithIPs = null;
   state.shareSavePromise = null;
   if (elements.includeIPs) elements.includeIPs.checked = false;
+  const ocean = elements.cardColors?.querySelector('[value="ocean"]');
+  if (ocean) ocean.checked = true;
   updateShareNotice();
   setSharePreparing(false);
 }

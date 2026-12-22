@@ -16,9 +16,10 @@ import (
 
 	"github.com/saveenergy/openbyte/internal/api"
 	"github.com/saveenergy/openbyte/internal/config"
+	"github.com/saveenergy/openbyte/internal/results"
 )
 
-const logoTheme = `{"name":"nebelwald","primaryDark":"#ffda95","primaryLight":"#805310","secondaryDark":"#a4f1d8","secondaryLight":"#146454"`
+const logoTheme = `{"name":"orbit","primaryDark":"#ffda95","primaryLight":"#805310","secondaryDark":"#a4f1d8","secondaryLight":"#146454"`
 
 type logoPart struct {
 	name string
@@ -153,7 +154,7 @@ func TestThemeLogoPublication(t *testing.T) {
 	check("dark", "image/jpeg", dark.Bytes())
 	// A theme-only change must retain both logos, including on restart
 	// with admin routes disabled.
-	next := strings.Replace(logoTheme, "nebelwald", "feldberg", 1)
+	next := strings.Replace(logoTheme, "orbit", "current", 1)
 	if rec := themeRequest(h, "PUT", adminPath, testToken, next+"}"); rec.Code != 200 {
 		t.Fatalf("theme-only publication: %d", rec.Code)
 	}
@@ -175,7 +176,7 @@ func TestThemeLogoPublication(t *testing.T) {
 		t.Fatal("wordmark retained a public logo")
 	}
 	css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
-	if strings.Contains(css, ".brand-logo") || !strings.Contains(css, "feldberg.webp") {
+	if strings.Contains(css, ".brand-logo") || !strings.Contains(css, "current.webp") {
 		t.Fatal("removing logo should preserve the design")
 	}
 	if rec := themeRequest(h, "DELETE", adminPath, testToken, ""); rec.Code != 200 {
@@ -282,6 +283,45 @@ func TestInvalidLogoNeverPublishesPartialChanges(t *testing.T) {
 			}
 			if saved, err := store.LoadTheme(t.Context()); saved != nil || err != nil {
 				t.Fatal("rejected theme persisted")
+			}
+		})
+	}
+}
+
+func TestRetiredThemesUseClassicWithoutDroppingPublishedLogos(t *testing.T) {
+	var logo bytes.Buffer
+	if err := png.Encode(&logo, image.NewNRGBA(image.Rect(0, 0, 14, 8))); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"nebelwald", "feldberg"} {
+		t.Run(name, func(t *testing.T) {
+			store := newTestResultsStore(t)
+			legacy := &results.SavedTheme{
+				Theme:    results.Theme{Name: name, PrimaryDark: "#ffda95", PrimaryLight: "#805310", SecondaryDark: "#a4f1d8", SecondaryLight: "#146454"},
+				LogoMode: "single", LogoLight: logo.Bytes(),
+			}
+			if err := store.SaveTheme(t.Context(), legacy, true); err != nil {
+				t.Fatal(err)
+			}
+			cfg := adminConfig()
+			cfg.BrandPrimaryColorLight, cfg.BrandPrimaryColorDark = "#12556a", "#81dcfe"
+			h := api.NewRouter(cfg, store).SetupRoutes()
+			css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
+			if strings.Contains(css, "/themes/") || !strings.Contains(css, "#12556a") || scenePreload(t, h) != "" {
+				t.Fatal("expected Classic with deployment colors and no theme assets")
+			}
+			if got := themeRequest(h, "GET", "/branding/logo", "", ""); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), logo.Bytes()) {
+				t.Fatal("published logo was lost")
+			}
+			if saved, err := store.LoadTheme(t.Context()); err != nil || saved == nil || saved.Theme != legacy.Theme {
+				t.Fatalf("startup should preserve the record for rollback: %v", err)
+			}
+			payload := strings.Replace(logoTheme, "orbit", name, 1) + "}"
+			if res := themeRequest(h, "PUT", adminPath, testToken, payload); res.Code != 400 {
+				t.Fatalf("retired theme accepted: %s", name)
+			}
+			if got := themeRequest(h, "GET", "/themes/"+name+".webp", "", ""); got.Code != 404 {
+				t.Fatalf("retired theme asset is still public: %s", name)
 			}
 		})
 	}

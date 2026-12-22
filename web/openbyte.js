@@ -246,6 +246,12 @@ async function handleShare() {
 
   const generation = state.runGeneration;
   const includeIPs = elements.includeIPs?.checked === true;
+  // Current's card color travels only in the URL fragment. All colors reuse
+  // the same stored result for the chosen level of address disclosure.
+  const tone = elements.cardColors?.getClientRects().length
+    ? elements.cardColors.querySelector(":checked")?.value
+    : null;
+  const fragment = tone === "sunset" || tone === "night" ? "#card-" + tone : "";
   const current = () => state.phase === "results" && state.runGeneration === generation;
   hideError();
   setSharePreparing(true);
@@ -253,7 +259,7 @@ async function handleShare() {
     // Use a cached link synchronously while the tap is still active.
     const id = state[linkKey(includeIPs)] || (await saveAndEnableShare(includeIPs));
     if (id && current()) {
-      await shareLink(globalThis.location.origin + "/results/" + id, current);
+      await shareLink(globalThis.location.origin + "/results/" + id + fragment, current);
     }
   } catch (err) {
     console.debug("Share save unavailable:", err);

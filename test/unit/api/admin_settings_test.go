@@ -96,7 +96,7 @@ func TestAdminSettingsLivePersistenceAndReset(t *testing.T) {
 	cfg.PrivacyURL = "https://example.org/default"
 	h := api.NewRouter(cfg, store).SetupRoutes()
 	get := func(path string) *httptest.ResponseRecorder { return themeRequest(h, "GET", path, "", "") }
-	const theme = `{"name":"feldberg","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
+	const theme = `{"name":"current","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
 	if rec := themeRequest(h, "PUT", adminPath, testToken, theme); rec.Code != 200 {
 		t.Fatal(rec.Body)
 	}
@@ -129,7 +129,7 @@ func TestAdminSettingsLivePersistenceAndReset(t *testing.T) {
 			t.Fatal("incorrect legal routes")
 		}
 		css := get("/branding.css").Body.String()
-		if !strings.Contains(css, ".footer-impressum") || !strings.Contains(css, "feldberg.webp") {
+		if !strings.Contains(css, ".footer-impressum") || !strings.Contains(css, "current.webp") {
 			t.Fatal("missing legal link or theme")
 		}
 		// A regression should fail the assertion without streaming into memory.

@@ -35,8 +35,8 @@ export const elements = {};
 export function initElements() {
   elements.idleState = document.getElementById("idleState");
   elements.testingState = document.getElementById("testingState");
-  elements.testingLandscape =
-    elements.testingState?.querySelector(".landscape") || null;
+  elements.themeProgress =
+    elements.testingState?.querySelector(".theme-progress") || null;
   elements.resultsState = document.getElementById("resultsState");
   elements.startBtn = document.getElementById("startBtn");
   elements.speedNumber = document.getElementById("speedNumber");
@@ -67,6 +67,7 @@ export function initElements() {
   elements.successMessage = document.getElementById("successMessage");
   elements.shareBtn = document.getElementById("shareBtn");
   elements.shareLabel = document.getElementById("shareLabel");
+  elements.cardColors = document.getElementById("cardColors");
   elements.includeIPs = document.getElementById("includeIPs");
   elements.shareOptions = document.getElementById("shareOptions");
   elements.shareNotice = document.getElementById("shareNotice");

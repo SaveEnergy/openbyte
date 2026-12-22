@@ -50,8 +50,9 @@ type siteThemes struct {
 
 const (
 	classicPreset = iota
-	nebelwaldPreset
-	feldbergPreset
+	orbitPreset
+	bloomPreset
+	currentPreset
 )
 
 func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
@@ -67,9 +68,10 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 		embedded: cfg.WebRoot == "",
 		store:    store,
 		presets: []results.Theme{
-			classicPreset:   classic,
-			nebelwaldPreset: {Name: "nebelwald", PrimaryDark: "#ffda95", PrimaryLight: "#805310", SecondaryDark: "#a4f1d8", SecondaryLight: "#146454"},
-			feldbergPreset:  {Name: "feldberg", PrimaryDark: "#ffcd7a", PrimaryLight: "#9c381e", SecondaryDark: "#a4eadb", SecondaryLight: "#165654"},
+			classicPreset: classic,
+			orbitPreset:   {Name: "orbit", PrimaryDark: "#95eaff", PrimaryLight: "#115b9c", SecondaryDark: "#c5b6ff", SecondaryLight: "#6347bd"},
+			bloomPreset:   {Name: "bloom", PrimaryDark: "#ffda55", PrimaryLight: "#501735", SecondaryDark: "#d1b5ff", SecondaryLight: "#782555"},
+			currentPreset: {Name: "current", PrimaryDark: "#88bbff", PrimaryLight: "#075ed5", SecondaryDark: "#c7a6ff", SecondaryLight: "#7037c3"},
 		},
 	}
 	logos := &themeLogos{light: deploymentLogo(cfg, "light")}
@@ -91,7 +93,13 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 				slog.Warn("theme: invalid saved logo, using deployment logo")
 				logos = s.defaults.logos
 			}
-			if snapshot, err := s.render(saved.Theme, logos); err == nil {
+			// Retired presets fall back to Classic with the user's logo. Leave the
+			// stored selection intact until an explicit edit, so rollback is safe.
+			theme := saved.Theme
+			if theme.Name == "nebelwald" || theme.Name == "feldberg" {
+				theme = classic
+			}
+			if snapshot, err := s.render(theme, logos); err == nil {
 				s.active.Store(snapshot)
 			} else {
 				slog.Warn("theme: invalid saved theme, using deployment defaults")
@@ -106,10 +114,10 @@ type themeStyle func(embedded bool) ([]byte, error)
 // Share only the fixed source files. A process can host routers with
 // different URL policies, so load each representation independently.
 var (
-	scenicCSS          = themeStylesheet("scenic")
-	nebelwaldCSS       = themeStylesheet("nebelwald")
-	customNebelwaldCSS = themeStylesheet("nebelwald-custom")
-	feldbergCSS        = themeStylesheet("feldberg")
+	designCSS  = themeStylesheet("design")
+	orbitCSS   = themeStylesheet("orbit")
+	bloomCSS   = themeStylesheet("bloom")
+	currentCSS = themeStylesheet("current")
 )
 
 func themeStylesheet(name string) themeStyle {
@@ -135,7 +143,7 @@ func themeStylesheet(name string) themeStyle {
 type preparedTheme struct {
 	theme   results.Theme
 	palette config.BrandPalette
-	layers  [3][]byte
+	layers  [2][]byte
 }
 
 func (s *siteThemes) prepare(t results.Theme) (preparedTheme, error) {
@@ -151,31 +159,24 @@ func (s *siteThemes) prepare(t results.Theme) (preparedTheme, error) {
 	t.SecondaryDark, t.SecondaryLight = palette.Dark.Secondary, palette.Light.Secondary
 	if t == s.presets[classicPreset] {
 		palette = s.defaultPalette
-	} else if t == s.presets[nebelwaldPreset] {
-		// The stock scene uses local foregrounds and retains the built-in
-		// brand and accessible light-mode tokens for preferences.
-		palette = config.BrandPalette{}
 	}
 
 	prepared := preparedTheme{theme: t, palette: palette}
-	var styles [len(prepared.layers)]themeStyle
+	var style themeStyle
 	switch t.Name {
 	case "classic":
-	case "nebelwald":
-		styles[0], styles[1] = scenicCSS, nebelwaldCSS
-		if t != s.presets[nebelwaldPreset] {
-			styles[2] = customNebelwaldCSS
-		}
-	case "feldberg":
-		styles[0], styles[1] = scenicCSS, feldbergCSS
+		return prepared, nil
+	case "orbit":
+		style = orbitCSS
+	case "bloom":
+		style = bloomCSS
+	case "current":
+		style = currentCSS
 	default:
 		return preparedTheme{}, errors.New("unknown theme")
 	}
-	for i, style := range styles {
-		if style == nil {
-			break
-		}
-		data, err := style(s.embedded)
+	for i, layer := range [...]themeStyle{designCSS, style} {
+		data, err := layer(s.embedded)
 		if err != nil {
 			return preparedTheme{}, err
 		}
@@ -197,6 +198,10 @@ func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot,
 	snapshot := newThemeSnapshot(t, logos, css)
 	if s.embedded && t.Name != "classic" {
 		snapshot.preload = "<" + embeddedRelease().url("themes/"+t.Name+".webp") + ">; rel=preload; as=image"
+		// A CSS mask uses anonymous CORS even when its URL is same-origin.
+		if t.Name == "bloom" {
+			snapshot.preload += "; crossorigin=anonymous"
+		}
 	}
 	return snapshot, nil
 }

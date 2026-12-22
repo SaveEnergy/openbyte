@@ -167,7 +167,7 @@ function preparePreview(html, preloaded) {
   app.querySelector("#shareBtn").classList.remove("hidden");
   set("phaseValuePing", formatLatency(12.4));
   app.querySelector("#phaseStepPing").dataset.status = "done";
-  app.querySelector("#testingState .landscape").style.setProperty("--phase-progress", ".63");
+  app.querySelector("#testingState .theme-progress").style.setProperty("--phase-progress", ".63");
   // Canvas shows fallback content in a scriptless frame. Use a static sample.
   const svg = preview.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "speed-sparkline");
@@ -202,7 +202,9 @@ function showPreview() {
   if (state !== "testing") return;
   const upload = step === "upload";
   const phase = step + "ing";
-  preview.getElementById("progressRing").style.strokeDasharray = upload ? "471 565.5" : "217 565.5";
+  const overall = (upload ? 55 : 10) + 45 * .63;
+  preview.querySelector(".theme-progress").style.setProperty("--overall", overall + "%");
+  preview.getElementById("progressRing").style.strokeDasharray = (overall / 100 * 565.5) + " 565.5";
   preview.getElementById("testingState").dataset.phase = phase;
   const number = preview.getElementById("speedNumber");
   number.textContent = formatSpeed(upload ? 84.6 : 486.2).value;

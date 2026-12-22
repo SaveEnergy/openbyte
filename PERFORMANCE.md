@@ -11,28 +11,18 @@ between Chromium and the server. For real links, run the browser harness
 on a separate machine against two deployments.
 
 Use `MODE=ui-cpu` in the [browser harness](test/perf/README.md#single-endpoint-and-experimental-modes)
-to check whether rendering competes with the transfer worker. Nebelwald
-moves both mist layers on the same 50 ms tick on idle and results views
-and pauses the full-scene mist reblend while `#testingState` is active so
-compositing does not compete with the transfer worker. This keeps the
-original 88 and 48 second drift periods whenever the scene is idle or
-showing results while freeing GPU/CPU headroom during measurement.
+to check whether rendering competes with the transfer worker. Classic
+loads no theme artwork. Orbit, Bloom and Current use pre-rendered artwork.
+Their decorative transitions run only when the measurement phase changes
+and respect reduced motion. The instrument has no continuous rendering loop.
 
-During active measurement, the instrument ring pulse animates `transform`
-and `opacity` instead of SVG `stroke-width`, the determinate arc skips
-continuous `stroke-dasharray` and `filter` transitions across 100–200 ms
-updates, Classic's Aligned dial disables the inherited 60 FPS
-`instrumentArcBreathe` opacity loop on its flat progress arc so compositor
-and Viz frames track the 100 ms progress ticks, and Feldberg moves its
-gondola along the cable with a `translate3d()` transform inside a
-size-contained `.landscape` rather than transitioning `top` and `left`. `speedtest.js` coalesces live speed and
-progress updates into the same 100 ms tick, while `ui.js` scopes
-`--instrument-glow-size` to `#progressRing` and `--phase-progress` to
-`.landscape` and the active phase step rather than `#testingState`, steps
-the visually-hidden `#progressMeter` in 5% increments (with
-`contain: strict`) to avoid forced shadow-DOM progress layouts on every 1%
-tick, and caches sparkline dimensions, stroke colors and gradients while
-measuring before style writes.
+`speedtest.js` coalesces speed and progress updates into one 100 ms tick.
+The dial uses the SVG arc length directly. Bloom clips a wave against the
+same whole-test progress. Current fills a segment per phase.
+`ui.js` limits progress style writes to the instrument, the theme indicator
+and the active phase step. It updates the visually hidden `#progressMeter`
+in 5% increments with `contain: strict` and caches sparkline dimensions,
+stroke colors and gradients while measuring before style writes.
 
 The first stream of each ramp and measurement window starts on a microtask.
 This avoids browser delays on nested zero-length timers. Later streams
@@ -152,7 +142,7 @@ reference it. HTML, branding and ping are still fetched on each visit.
 
 Keep the flat imports in cascade order and in the same directory. Use
 double-quoted URLs such as `url("fonts/dm-sans-latin.woff2")` and
-`url("/themes/nebelwald.webp")` without query strings. The server matches
+`url("/themes/orbit.webp")` without query strings. The server matches
 these references to the preloads even when esbuild removes the quotes.
 `WEB_ROOT` uses the original paths directly.
 
@@ -312,7 +302,7 @@ Requests get their own headers and keep `Cache-Control: no-store`.
 
 Full GETs of the embedded home page advertise both stylesheets,
 `openbyte.js`, `state.js` and the metadata ping in a `Link` header.
-For Nebelwald and Feldberg the background image hint follows these
+For Orbit, Bloom and Current the theme image hint follows these
 requests so the artwork is less likely to delay GO on a slow link.
 The HTML retains the same startup URLs for browsers that ignore the
 headers and for `WEB_ROOT`. The module runs after parsing and the

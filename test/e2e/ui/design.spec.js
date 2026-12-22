@@ -53,7 +53,7 @@ test.describe("brand and localized layout", () => {
     page,
   }) => {
     await page.goto("/");
-    await expect(page.locator(".mist-toggle")).toBeHidden();
+    await expect(page.locator(".current-intro")).toBeHidden();
     const styles = await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement);
       const read = (selector) => getComputedStyle(document.querySelector(selector));
@@ -434,7 +434,7 @@ test.describe("brand and localized layout", () => {
       const testingState = document.getElementById("testingState");
       const progressRing = document.getElementById("progressRing");
       const progressMeter = document.getElementById("progressMeter");
-      const landscape = testingState.querySelector(".landscape");
+      const progressArt = testingState.querySelector(".theme-progress");
       const dlStep = document.getElementById("phaseStepDownload");
       const ulStep = document.getElementById("phaseStepUpload");
 
@@ -453,7 +453,7 @@ test.describe("brand and localized layout", () => {
         rootOpacity: testingState.style.getPropertyValue("--instrument-opacity"),
         ringGlow: progressRing.style.getPropertyValue("--instrument-glow-size"),
         ringAnimation: getComputedStyle(progressRing).animationName,
-        landscapePhase: landscape.style.getPropertyValue("--phase-progress"),
+        artPhase: progressArt.style.getPropertyValue("--phase-progress"),
         dlStepPhase: dlStep.style.getPropertyValue("--phase-progress"),
         pendingText,
         meterAt3,
@@ -465,7 +465,7 @@ test.describe("brand and localized layout", () => {
       const duringUpload = {
         dlStepCleared: dlStep.style.getPropertyValue("--phase-progress"),
         ulStepPhase: ulStep.style.getPropertyValue("--phase-progress"),
-        landscapePhase: landscape.style.getPropertyValue("--phase-progress"),
+        artPhase: progressArt.style.getPropertyValue("--phase-progress"),
         meterAt25: progressMeter.value,
       };
 
@@ -475,7 +475,7 @@ test.describe("brand and localized layout", () => {
       const afterReset = {
         ringGlow: progressRing.style.getPropertyValue("--instrument-glow-size"),
         ulStepCleared: ulStep.style.getPropertyValue("--phase-progress"),
-        landscapeCleared: landscape.style.getPropertyValue("--phase-progress"),
+        artCleared: progressArt.style.getPropertyValue("--phase-progress"),
         meterAt100,
         meterAfterReset: progressMeter.value,
       };
@@ -489,7 +489,7 @@ test.describe("brand and localized layout", () => {
       rootOpacity: "",
       ringGlow: "45px",
       ringAnimation: "none",
-      landscapePhase: "0.625",
+      artPhase: "0.625",
       dlStepPhase: "0.625",
       pendingText: "—",
       meterAt3: 10,
@@ -498,13 +498,13 @@ test.describe("brand and localized layout", () => {
     expect(result.duringUpload).toEqual({
       dlStepCleared: "",
       ulStepPhase: "0.250",
-      landscapePhase: "0.250",
+      artPhase: "0.250",
       meterAt25: 65,
     });
     expect(result.afterReset).toEqual({
       ringGlow: "",
       ulStepCleared: "",
-      landscapeCleared: "",
+      artCleared: "",
       meterAt100: 100,
       meterAfterReset: 0,
     });

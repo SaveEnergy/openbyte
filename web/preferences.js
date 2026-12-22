@@ -88,12 +88,6 @@ function wireHistoryPreference(control) {
 }
 
 function init() {
-  const mist = document.querySelector(".mist-toggle");
-  mist?.addEventListener("click", () => {
-    const active = mist.getAttribute("aria-pressed") === "true";
-    mist.setAttribute("aria-pressed", String(!active));
-  });
-
   const menu = document.getElementById("preferencesMenu");
   if (menu) wireDisclosure(menu);
 
