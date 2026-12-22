@@ -13,6 +13,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -21,9 +22,11 @@ const (
 	maxBrandLogoWidth  = 4096
 	maxBrandLogoHeight = 4096
 	maxBrandLogoPixels = 16_000_000
+)
 
-	darkThemeSurface  = "#1a1a24"
-	lightThemeSurface = "#f6f8fb"
+var (
+	darkThemeSurface  = rgbColor{0x1a, 0x1a, 0x24}
+	lightThemeSurface = rgbColor{0xf6, 0xf8, 0xfb}
 )
 
 type BrandTheme struct {
@@ -78,6 +81,11 @@ type rgbColor struct {
 	r uint8
 	g uint8
 	b uint8
+}
+
+type brandColor struct {
+	rgbColor
+	text string
 }
 
 func (c *Config) BrandPalette() (BrandPalette, bool) {
@@ -158,8 +166,8 @@ func (c *Config) ParseBrandPalette() (BrandPalette, bool, error) {
 		if err != nil {
 			return BrandPalette{}, false, err
 		}
-		palette.Dark = brandThemeFromPrimary(dark, rgbColor{255, 255, 255}, 0.30)
-		palette.Light = brandThemeFromPrimary(light, rgbColor{}, 0.22)
+		palette.Dark = brandThemeFromPrimary(dark, rgbColor{255, 255, 255}, "0.30")
+		palette.Light = brandThemeFromPrimary(light, rgbColor{}, "0.22")
 	}
 	if secondarySet {
 		dark, err := parseAndCheckBrandColor(
@@ -174,10 +182,10 @@ func (c *Config) ParseBrandPalette() (BrandPalette, bool, error) {
 		if err != nil {
 			return BrandPalette{}, false, err
 		}
-		palette.Dark.Secondary = dark.hex()
-		palette.Dark.AmbientSecondary = dark.rgba(0.05)
-		palette.Light.Secondary = light.hex()
-		palette.Light.AmbientSecondary = light.rgba(0.05)
+		palette.Dark.Secondary = dark.text
+		palette.Dark.AmbientSecondary = dark.rgba("0.05")
+		palette.Light.Secondary = light.text
+		palette.Light.AmbientSecondary = light.rgba("0.05")
 	}
 	return palette, primarySet || secondarySet, nil
 }
@@ -189,20 +197,20 @@ func validateBrandPair(name, dark, light string) (bool, error) {
 	return dark != "", nil
 }
 
-func parseAndCheckBrandColor(name, value, surface string, minimum float64) (rgbColor, error) {
+func parseAndCheckBrandColor(name, value string, surface rgbColor, minimum float64) (brandColor, error) {
 	color, err := parseHexColor(value)
 	if err != nil {
-		return rgbColor{}, fmt.Errorf("invalid %s %q: must be #RRGGBB", name, value)
+		return brandColor{}, fmt.Errorf("invalid %s %q: must be #RRGGBB", name, value)
 	}
-	background, _ := parseHexColor(surface)
-	ratio := contrastRatio(color, background)
+	ratio := contrastRatio(color, surface)
 	if ratio < minimum {
-		return rgbColor{}, fmt.Errorf(
+		return brandColor{}, fmt.Errorf(
 			"invalid %s %q: contrast against %s is %.2f:1, must be >= %.1f:1",
-			name, value, surface, ratio, minimum,
+			name, value, surface.hex(), ratio, minimum,
 		)
 	}
-	return color, nil
+	// After strict #RRGGBB validation, lowercase input is already CSS-ready.
+	return brandColor{color, strings.ToLower(value)}, nil
 }
 
 func parseHexColor(value string) (rgbColor, error) {
@@ -220,13 +228,13 @@ func parseHexColor(value string) (rgbColor, error) {
 	}, nil
 }
 
-func brandThemeFromPrimary(primary, hoverTarget rgbColor, glowAlpha float64) BrandTheme {
+func brandThemeFromPrimary(primary brandColor, hoverTarget rgbColor, glowAlpha string) BrandTheme {
 	return BrandTheme{
-		Primary:         primary.hex(),
-		AccentSecondary: mixColor(primary, hoverTarget, 0.12).hex(),
+		Primary:         primary.text,
+		AccentSecondary: mixColor(primary.rgbColor, hoverTarget, 0.12).hex(),
 		AccentGlow:      primary.rgba(glowAlpha),
-		OnBrand:         highestContrastForeground(primary),
-		AmbientPrimary:  primary.rgba(0.08),
+		OnBrand:         highestContrastForeground(primary.rgbColor),
+		AmbientPrimary:  primary.rgba("0.08"),
 	}
 }
 
@@ -243,15 +251,14 @@ func highestContrastForeground(background rgbColor) string {
 	black := rgbColor{}
 	white := rgbColor{255, 255, 255}
 	if contrastRatio(background, black) >= contrastRatio(background, white) {
-		return black.hex()
+		return "#000000"
 	}
-	return white.hex()
+	return "#ffffff"
 }
 
 func contrastRatio(a, b rgbColor) float64 {
-	lighter := max(relativeLuminance(a), relativeLuminance(b))
-	darker := min(relativeLuminance(a), relativeLuminance(b))
-	return (lighter + 0.05) / (darker + 0.05)
+	la, lb := relativeLuminance(a), relativeLuminance(b)
+	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
 // sRGB channels are eight bits. Evaluate the same transfer function once
@@ -280,14 +287,15 @@ func (color rgbColor) hex() string {
 	return string(text[:])
 }
 
-func (color rgbColor) rgba(alpha float64) string {
+// Opacity values are fixed CSS literals, including trailing zeros.
+func (color rgbColor) rgba(alpha string) string {
 	var buf [32]byte
 	text := append(buf[:0], "rgba("...)
 	for _, c := range [...]uint8{color.r, color.g, color.b} {
 		text = strconv.AppendUint(text, uint64(c), 10)
 		text = append(text, ',', ' ')
 	}
-	text = strconv.AppendFloat(text, alpha, 'f', 2, 64)
+	text = append(text, alpha...)
 	return string(append(text, ')'))
 }
 

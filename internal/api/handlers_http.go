@@ -21,13 +21,20 @@ var (
 )
 
 func isJSONContentType(contentType string) bool {
+	return requestMediaType(contentType) == contentTypeJSON
+}
+
+func requestMediaType(contentType string) string {
 	// The browser uses the bare type. Leave parameters and case folding
 	// to the MIME parser.
 	if contentType == contentTypeJSON {
-		return true
+		return contentTypeJSON
 	}
 	mediaType, _, err := mime.ParseMediaType(contentType)
-	return err == nil && mediaType == contentTypeJSON
+	if err != nil {
+		return ""
+	}
+	return mediaType
 }
 
 func respondJSON(w http.ResponseWriter, data any, statusCode int) {

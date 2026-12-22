@@ -154,12 +154,17 @@ func TestThemeEditorRejectsInvalidChanges(t *testing.T) {
 	if got := themeRequest(h, "PUT", adminPath, testToken, valid+strings.Repeat(" ", 1024)).Code; got != 413 {
 		t.Errorf("oversized theme: %d", got)
 	}
-	req = httptest.NewRequest("PUT", adminOrigin+adminPath, strings.NewReader(valid))
-	req.Header.Set("Authorization", "Bearer "+testToken)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != 415 {
-		t.Errorf("missing content type: %d", rec.Code)
+	for _, contentType := range []string{"", "application/json; charset", "multipart/form-data; boundary"} {
+		req := httptest.NewRequest("PUT", adminOrigin+adminPath, strings.NewReader(valid))
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != 415 {
+			t.Errorf("content type %q: %d", contentType, rec.Code)
+		}
 	}
 	if css := themeRequest(h, "GET", "/branding.css", "", "").Body.String(); css != original {
 		t.Fatal("unexpected publication")

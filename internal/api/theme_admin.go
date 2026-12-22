@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
-	"mime"
 	"net"
 	"net/http"
 	"strings"
@@ -134,12 +133,12 @@ func (r *Router) updateTheme(w http.ResponseWriter, req *http.Request) {
 		edit = &themeEdit{}
 		controller := http.NewResponseController(w)
 		var err error
-		contentType, _, mediaErr := mime.ParseMediaType(req.Header.Get("Content-Type"))
+		contentType := requestMediaType(req.Header.Get(headerContentType))
 		switch {
-		case mediaErr == nil && contentType == contentTypeJSON:
+		case contentType == contentTypeJSON:
 			_ = controller.SetReadDeadline(time.Now().Add(5 * time.Second))
 			err = decodeSingleObject(w, req, edit, maxThemeBytes)
-		case mediaErr == nil && req.Method == http.MethodPut && contentType == "multipart/form-data":
+		case req.Method == http.MethodPut && contentType == "multipart/form-data":
 			// Limit image buffering and decoding independently of public tests.
 			if !s.logoUploadMu.TryLock() {
 				httpbody.Abort(w, req)

@@ -44,8 +44,13 @@ func TestBrandingColorsLoadNormalizeAndDerive(t *testing.T) {
 		t.Fatalf("on-brand colors = %q/%q, want black/white", palette.Dark.OnBrand, palette.Light.OnBrand)
 	}
 	if palette.Dark.AccentSecondary == palette.Dark.Primary || palette.Dark.AccentGlow != "rgba(0, 212, 170, 0.30)" ||
+		palette.Light.AccentGlow != "rgba(0, 121, 107, 0.22)" ||
 		palette.Light.AmbientPrimary != "rgba(0, 121, 107, 0.08)" || palette.Dark.AmbientSecondary != "rgba(102, 126, 234, 0.05)" {
 		t.Fatalf("unexpected derived colors: %#v", palette)
+	}
+	cfg.BrandPrimaryColorDark, cfg.BrandSecondaryColorLight = "#00D4aA", "#667EeA"
+	if got, _, err := cfg.ParseBrandPalette(); err != nil || got != palette {
+		t.Fatalf("mixed-case palette = %#v, error = %v", got, err)
 	}
 }
 
@@ -79,6 +84,8 @@ func TestBrandingColorsRejectInvalidSyntaxAndContrast(t *testing.T) {
 		want  string
 	}{
 		{name: "short hex", value: "#0da", want: "must be #RRGGBB"},
+		{name: "signed hex", value: "#+FFFFF", want: "must be #RRGGBB"},
+		{name: "digit separator", value: "#FF_FFF", want: "must be #RRGGBB"},
 		{name: "named", value: "teal", want: "must be #RRGGBB"},
 		{name: "css injection", value: "#00d4aa;}", want: "must be #RRGGBB"},
 		{name: "low contrast", value: "#111111", want: "contrast"},

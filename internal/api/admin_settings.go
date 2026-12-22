@@ -8,7 +8,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -91,8 +90,7 @@ func (r *Router) adminSettings(w http.ResponseWriter, req *http.Request) {
 
 func readSettings(w http.ResponseWriter, req *http.Request) (config.ServerSettings, bool) {
 	var settings config.ServerSettings
-	media, _, err := mime.ParseMediaType(req.Header.Get(headerContentType))
-	if err != nil || media != contentTypeJSON {
+	if !isJSONContentType(req.Header.Get(headerContentType)) {
 		httpbody.Abort(w, req)
 		adminError(w, "unsupported content type", http.StatusUnsupportedMediaType)
 		return settings, false

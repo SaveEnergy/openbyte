@@ -143,15 +143,18 @@ The first use of each embedded theme stylesheet resolves artwork URLs
 against the existing revision map. Only matching font or artwork references
 require an output buffer. Embedded and `WEB_ROOT` routers keep separate
 copies, so development URLs remain unversioned.
-Each edit validates its colors and assembles its own CSS with the current
-logo visibility. The server lazily builds a second version with the Impressum
+Each edit validates its colors against fixed RGB backgrounds and reuses
+validated lowercase hex values when assembling CSS. Glow and ambient
+opacities use fixed CSS literals. The stylesheet reflects current logo
+visibility. The server lazily builds a second version with the Impressum
 link visible. Each request selects the version for the active legal settings.
 A preview borrows a private buffer for one response and clears it after
 the write. Only buffers up to 32 KiB return to the pool. Publication keeps
 an independent, immutable copy.
 `BenchmarkThemePreview` measures decoding through response writing after
-authentication. `BenchmarkThemeRender` measures publication before compression
-or storage. Both alternate two colors per theme.
+authentication. Its in-memory writer accepts read deadlines to avoid timing
+unsupported-operation errors. `BenchmarkThemeRender` measures publication
+before compression or storage. Both alternate two colors per theme.
 
 At startup the server uses the open file's size to reserve space for each
 configured logo. It still checks for a byte beyond the 1 MiB limit in case

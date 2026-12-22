@@ -239,6 +239,11 @@ func BenchmarkThemeRender(b *testing.B) {
 	}
 }
 
+type themePreviewWriter struct{ benchJSONWriter }
+
+// Accept read deadlines so the benchmark doesn't measure ErrNotSupported formatting.
+func (*themePreviewWriter) SetReadDeadline(time.Time) error { return nil }
+
 // Include request decoding and the CSS response, after authentication.
 func BenchmarkThemePreview(b *testing.B) {
 	r := NewRouter(nil, nil)
@@ -262,7 +267,7 @@ func BenchmarkThemePreview(b *testing.B) {
 			req := httptest.NewRequest(http.MethodPost, themeAPI+"/preview", reader)
 			req.Header.Set("Content-Type", contentTypeJSON)
 			body := req.Body
-			var w benchJSONWriter
+			var w themePreviewWriter
 			i := 0
 			b.ReportAllocs()
 			for b.Loop() {
