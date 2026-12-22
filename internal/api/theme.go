@@ -73,11 +73,13 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(new(bytes.Buffer), palette, logos.visible(), s.impressum))
 	s.active.Store(s.defaults)
 	if store != nil {
-		saved, err := store.LoadTheme(context.Background())
+		saved, err := store.LoadThemeWithDefaults(context.Background(),
+			logos.light.deploymentMatcher(), logos.dark.deploymentMatcher())
 		if err != nil {
 			slog.Warn("theme: could not read saved theme, using deployment defaults", "error", err)
 		} else if saved != nil {
-			logos, err := s.resolveLogos(s.defaults.logos, saved.LogoMode, saved.LogoLight, saved.LogoDark)
+			// The store already compared each image with its deployment default.
+			logos, err := s.mergeLogos(s.defaults.logos, saved.LogoMode, saved.LogoLight, saved.LogoDark, false)
 			if err != nil {
 				slog.Warn("theme: invalid saved logo, using deployment logo")
 				logos = s.defaults.logos

@@ -141,9 +141,11 @@ The form and per-image byte limits apply independently of the estimate.
 
 The router shares validated deployment images through read-only snapshots.
 Configuration getters that return writable bytes still make independent
-copies. When an admin keeps a deployment image while editing a logo pair,
-the server copies that image once to persist it with the override. Later
-edits reuse the saved bytes.
+copies. On startup the store compares saved images with those snapshots
+while scanning the SQLite row. A match keeps the snapshot and avoids a
+second copy of the image. When an admin later edits the other image, the
+server copies the retained snapshot once to persist it with the override.
+Later edits reuse the saved bytes.
 
 SQLite prepares palette and logo writes on first use. Both still commit in
 one transaction. Logo-only edits can leave the palette page untouched.

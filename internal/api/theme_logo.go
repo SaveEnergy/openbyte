@@ -51,6 +51,13 @@ func deploymentLogo(cfg *config.Config, theme string) themeLogo {
 	}
 }
 
+func (l *themeLogo) deploymentMatcher() func([]byte) bool {
+	if l.deployment == nil {
+		return nil
+	}
+	return l.deployment.Equal
+}
+
 // A partial edit must persist the retained file too. Copy it once into the
 // new override so later edits can use the same bytes as other saved images.
 func (l *themeLogo) retainForStorage() {
@@ -95,6 +102,10 @@ func (l *themeLogos) mode() string {
 // Omitted parts keep the corresponding validated image. No submitted path,
 // filename, MIME type or URL is used to locate or serve a logo.
 func (s *siteThemes) resolveLogos(current *themeLogos, mode string, light, dark []byte) (*themeLogos, error) {
+	return s.mergeLogos(current, mode, light, dark, true)
+}
+
+func (s *siteThemes) mergeLogos(current *themeLogos, mode string, light, dark []byte, compare bool) (*themeLogos, error) {
 	switch mode {
 	case "", "wordmark":
 		if light != nil || dark != nil {
@@ -115,8 +126,8 @@ func (s *siteThemes) resolveLogos(current *themeLogos, mode string, light, dark 
 		return nil, errInvalidLogo
 	}
 	next := *current
-	checkLight := light != nil && !next.light.reuseValidation(light)
-	checkDark := dark != nil && !next.dark.reuseValidation(dark)
+	checkLight := light != nil && (!compare || !next.light.reuseValidation(light))
+	checkDark := dark != nil && (!compare || !next.dark.reuseValidation(dark))
 	switch {
 	case checkLight && checkDark:
 		l, d, err := config.ParseBrandLogoPair(light, dark)

@@ -179,6 +179,40 @@ func TestThemeLogoUpdateRollsBackAndCanRetry(t *testing.T) {
 	}
 }
 
+func TestLoadThemeWithDefaults(t *testing.T) {
+	s, err := New(filepath.Join(t.TempDir(), "theme.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	saved := SavedTheme{Theme: Theme{Name: "classic"}, LogoLight: []byte("light"), LogoDark: []byte("dark")}
+	light := func(b []byte) bool { return string(b) == "light" }
+	dark := func(b []byte) bool { return string(b) == "dark" }
+	ctx := t.Context()
+	// Unexpected columns must remain visible to logo validation.
+	for _, tc := range []struct {
+		mode        string
+		light, dark []byte
+	}{
+		{"pair", nil, nil},
+		{"single", nil, saved.LogoDark},
+		{"wordmark", saved.LogoLight, saved.LogoDark},
+	} {
+		saved.LogoMode = tc.mode
+		if err := s.SaveTheme(ctx, &saved, true); err != nil {
+			t.Fatal(err)
+		}
+		want := saved
+		want.LogoLight, want.LogoDark = tc.light, tc.dark
+		if got, err := s.LoadThemeWithDefaults(ctx, light, dark); err != nil || !reflect.DeepEqual(got, &want) {
+			t.Fatalf("%s with defaults = %+v, error %v", tc.mode, got, err)
+		}
+		if got, err := s.LoadTheme(ctx); err != nil || !reflect.DeepEqual(got, &saved) {
+			t.Fatalf("%s stored theme = %+v, error %v", tc.mode, got, err)
+		}
+	}
+}
+
 func TestBusyRetryWaitHonorsCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
