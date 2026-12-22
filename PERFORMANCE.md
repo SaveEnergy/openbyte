@@ -380,7 +380,10 @@ go test -overlay=bin/web/overlay.json ./internal/api -run '^$' -bench '^Benchmar
 `BenchmarkAcceptEncoding` isolates gzip negotiation for single and repeated
 header lines. The server reads the lines directly, starting with the last.
 The last explicit gzip entry takes precedence over any wildcard. Only the
-selected entry needs its quality weight parsed.
+selected entry needs its quality weight parsed. For a single `q=` parameter
+the server reads the value directly. It checks standard decimal weights
+without floating-point conversion and keeps `strconv.ParseFloat` for other
+formats. Repeated parameters still use the final weight.
 
 `BenchmarkEmbeddedAsset` measures warm embedded responses using a reusable
 request and response buffer. It isolates handler time and allocations

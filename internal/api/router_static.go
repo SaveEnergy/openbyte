@@ -999,10 +999,42 @@ func acceptsGzip(headers ...string) bool {
 	return haveWildcard && acceptsQuality(wildcard)
 }
 
-// Only the final q parameter of the selected encoding affects the response.
 func acceptsQuality(params string) bool {
 	if params == "" {
 		return true
+	}
+	value := qualityValue(params)
+	switch value {
+	case "0", "0.0", "0.00", "0.000":
+		return false
+	case "1", "1.0", "1.00", "1.000":
+		return true
+	}
+	// With zero ruled out, a standard 0.xxx weight always permits gzip.
+	// Keep ParseFloat's behavior for other forms, including exponents.
+	if fraction, ok := strings.CutPrefix(value, "0."); ok && validQualityDigits(fraction) {
+		return true
+	}
+	q, err := strconv.ParseFloat(value, 64)
+	return err == nil && q > 0 && q <= 1
+}
+
+func validQualityDigits(s string) bool {
+	if len(s) < 1 || len(s) > 3 {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// Only the final q parameter of the selected encoding affects the response.
+func qualityValue(params string) string {
+	if v, ok := strings.CutPrefix(params, "q="); ok && !strings.Contains(v, ";") {
+		return strings.TrimSpace(v)
 	}
 	value := "1"
 	for params != "" {
@@ -1013,14 +1045,7 @@ func acceptsQuality(params string) bool {
 			value = strings.TrimSpace(v)
 		}
 	}
-	switch value {
-	case "0", "0.0":
-		return false
-	case "1", "1.0":
-		return true
-	}
-	q, err := strconv.ParseFloat(value, 64)
-	return err == nil && q > 0 && q <= 1
+	return value
 }
 
 func staticPageName(name string) string {

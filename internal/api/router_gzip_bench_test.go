@@ -21,6 +21,8 @@ func BenchmarkAcceptEncoding(b *testing.B) {
 	}{
 		{"absent", nil, false},
 		{"browser", []string{"gzip, deflate, br, zstd"}, true},
+		{"fraction", []string{"gzip;q=0.125"}, true},
+		{"zero", []string{"gzip;q=0.000"}, false},
 		{"weighted", []string{"br;q=1.0, gzip;q=0.8, *;q=0.2"}, true},
 		{"wildcard", []string{"br, *;q=0.2"}, true},
 		{"separate", []string{"br, deflate", "gzip"}, true},
