@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -221,7 +222,14 @@ func (values *resultHeaders) set(h http.Header) {
 
 func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	err := decodeObject(r.Body, dst)
+	// A fixed-length HTTP/1 body can report EOF with its last bytes.
+	// Use the length only as a read hint. MaxBytesReader still enforces the limit.
+	var err error
+	if r.ProtoMajor == 1 && r.ContentLength > 0 && r.ContentLength <= min(limit, maxResultBodyBytes) {
+		err = decodeSizedObject(r.Body, dst, int(r.ContentLength))
+	} else {
+		err = decodeObject(r.Body, dst)
+	}
 	if err != nil {
 		httpbody.DrainAndClose(w, r)
 	}
@@ -236,6 +244,43 @@ var objectOptions = jsonv2.JoinOptions(
 	json.ReportErrorsWithLegacySemantics(false),
 )
 
+type objectBlock struct {
+	data    [maxResultBodyBytes]byte
+	buf     bytes.Buffer
+	rest    io.Reader
+	decoder jsontext.Decoder
+}
+
+func (b *objectBlock) Read(p []byte) (int, error) {
+	if b.buf.Len() > 0 {
+		return b.buf.Read(p)
+	}
+	return b.rest.Read(p)
+}
+
+var objectBlocks = sync.Pool{New: func() any { return new(objectBlock) }}
+
+// Try one read without waiting for more fragments. Only EOF from the
+// bounded body proves that no later bytes can change a field error to 413.
+func decodeSizedObject(body io.Reader, dst any, size int) error {
+	block := objectBlocks.Get().(*objectBlock)
+	n, err := body.Read(block.data[:size])
+	block.buf = *bytes.NewBuffer(block.data[:n:n])
+	defer func() {
+		block.rest = nil
+		clear(block.data[:n])
+		objectBlocks.Put(block)
+	}()
+	if err != io.EOF {
+		// Replay the prefix. MaxBytesReader preserves any non-EOF read error.
+		block.rest = body
+		return decodeObject(block, dst)
+	}
+	block.decoder.Reset(&block.buf, objectOptions)
+	defer block.decoder.Reset(http.NoBody)
+	return decodeJSON(&block.decoder, dst, true)
+}
+
 var objectDecoders = sync.Pool{New: func() any { return new(jsontext.Decoder) }}
 
 func decodeObject(reader io.Reader, dst any) error {
@@ -248,10 +293,14 @@ func decodeObject(reader io.Reader, dst any) error {
 		objectDecoders.Put(decoder)
 	}()
 
+	return decodeJSON(decoder, dst, false)
+}
+
+func decodeJSON(decoder *jsontext.Decoder, dst any, complete bool) error {
 	if err := jsonv2.UnmarshalDecode(decoder, dst); err != nil {
 		// A field error can leave the first value unfinished. Read only
 		// its remaining tokens so an oversized value still reports 413.
-		if _, ok := err.(*jsonv2.SemanticError); ok {
+		if _, ok := err.(*jsonv2.SemanticError); ok && !complete {
 			for decoder.StackDepth() > 0 {
 				if _, readErr := decoder.ReadToken(); readErr != nil {
 					return readErr

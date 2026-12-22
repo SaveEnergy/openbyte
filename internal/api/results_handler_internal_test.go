@@ -1,15 +1,57 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/saveenergy/openbyte/internal/results"
 )
+
+func TestDecodeResultFixedLengthBody(t *testing.T) {
+	decode := func(body io.Reader, length int64) (saveResultRequest, error) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/results", body)
+		req.ContentLength = length
+		return decodeResult(httptest.NewRecorder(), req)
+	}
+	const payload = `{"server_name":"private","download_mbps":1.25}`
+	full := iotest.DataErrReader(strings.NewReader(payload))
+	got, err := decode(full, int64(len(payload)))
+	if err != nil || got.ServerName != "private" || got.DownloadMbps != 1.25 {
+		t.Fatalf("final bytes with EOF: %+v, %v", got, err)
+	}
+	const unknown = `{"server_name":"private","extra":[1,2,3]}`
+	bad, err := decode(iotest.DataErrReader(strings.NewReader(unknown)), int64(len(unknown)))
+	if err == nil || bad != (saveResultRequest{}) {
+		t.Fatalf("unknown field with EOF: %+v, %v", bad, err)
+	}
+	trailing := payload + "{}"
+	if _, err := decode(iotest.DataErrReader(strings.NewReader(trailing)), int64(len(trailing))); !errors.Is(err, errExpectedSingleObject) {
+		t.Fatalf("trailing object with EOF: %v", err)
+	}
+	split := io.MultiReader(strings.NewReader(payload[:7]), strings.NewReader(payload[7:]))
+	if again, err := decode(split, int64(len(payload))); err != nil || again != got {
+		t.Fatalf("split request: %+v, %v", again, err)
+	}
+	stopped := io.MultiReader(strings.NewReader(payload[:7]), iotest.ErrReader(context.Canceled))
+	if _, err := decode(stopped, int64(len(payload))); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled request: %v", err)
+	}
+
+	// A short length hint must not hide an overflow after a field error.
+	const prefix = `{"extra":true,"server_name":"`
+	oversized := prefix + strings.Repeat("x", maxResultBodyBytes) + `"}`
+	_, err = decode(strings.NewReader(oversized), int64(len(prefix)))
+	if _, ok := errors.AsType[*http.MaxBytesError](err); !ok {
+		t.Fatalf("expected size error, got %v", err)
+	}
+}
 
 func TestValidResultID(t *testing.T) {
 	t.Parallel()
