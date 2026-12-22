@@ -30,7 +30,7 @@ Build with Go 1.27.5 or later and run the server from the repository root.
 
 ```bash
 make build
-SERVER_NAME="Frankfurt 25G" ./bin/openbyte
+./bin/openbyte
 ```
 
 Alternatively, use Compose to run the published `edge` image with a persistent
@@ -54,77 +54,22 @@ samples latency during transfers to measure bufferbloat.
 
 ## Configuration
 
-### Server Environment Variables
+You can run openByte without an `.env` file. To enable the optional
+[admin panel](DEPLOYMENT.md#administration), set `THEME_ADMIN_TOKEN_SHA256`
+to the digest of a random token in the server environment or
+[GitHub Actions secrets](DEPLOYMENT.md#github-actions-admin-access).
+Unlock `/admin` with the original token.
 
-Environment variables set deployment defaults. The optional [admin panel](DEPLOYMENT.md#administration)
-at `/admin` lets you change [ten server settings](DEPLOYMENT.md#server-settings)
-without restarting. The panel controls the server name, privacy and Impressum
-links, transfer limits, shared-result request rates, stored result count and retention period.
-SQLite keeps overrides across deployments. You can restore one field or all
-server defaults independently of appearance. The same admin token grants
-access to both sections. For CI deployments, configure the
-[GitHub Actions admin secret](DEPLOYMENT.md#github-actions-admin-access).
+- In [Server settings](DEPLOYMENT.md#server-settings), change the server name,
+  privacy and Impressum links, transfer limits, request rates and shared
+  result retention. By default, cleanup keeps up to 10,000 results for 90 days.
+- In [Appearance](DEPLOYMENT.md#theme-studio), preview and publish Classic,
+  Nebelwald or Feldberg, edit colors and upload logos for light and dark modes.
 
-The official container uses plain HTTP on port `8080` and stores data in
-`/app/data`.
-See the [container settings](DEPLOYMENT.md#official-container-contract-and-upgrades)
-for listener, TLS and profiling overrides.
-
-| Variable              | Default           | Description                                                        |
-| --------------------- | ----------------- | ------------------------------------------------------------------ |
-| `PORT`                | 8080              | HTTP API port                                                      |
-| `SERVER_NAME`         | `openByte Server` | Display name in bootstrap ping metadata, the Web UI, and saved results |
-| `THEME_ADMIN_TOKEN_SHA256` | — | Hex SHA-256 digest of a random token. Enables the unlinked [admin panel](DEPLOYMENT.md#administration) at `/admin`. |
-| `IMPRESSUM_URL`       | —                 | Absolute http(s) URL of the operator's legal notice (Impressum); when set, `/impressum` redirects there and the footer shows the legal-notice link |
-| `PRIVACY_URL`         | —                 | Absolute http(s) URL of the operator-authored privacy notice; when set, `/privacy` redirects there instead of serving the bundled technical summary |
-| `BRAND_PRIMARY_COLOR_DARK` / `BRAND_PRIMARY_COLOR_LIGHT` | — | Primary action/download color pair, in exact `#RRGGBB` form |
-| `BRAND_SECONDARY_COLOR_DARK` / `BRAND_SECONDARY_COLOR_LIGHT` | — | Secondary/upload color pair, in exact `#RRGGBB` form |
-| `BRAND_LOGO_PATH`     | —                 | PNG or JPEG logo path readable by the server (maximum 1 MiB)       |
-| `BRAND_LOGO_PATH_LIGHT` | —               | Logo for light backgrounds; requires `BRAND_LOGO_PATH_DARK`        |
-| `BRAND_LOGO_PATH_DARK` | —                | Logo for dark backgrounds; requires `BRAND_LOGO_PATH_LIGHT`        |
-| `MAX_CONCURRENT_TRANSFERS` | 200           | Concurrent HTTP transfer streams allowed server-wide per direction |
-| `MAX_CONCURRENT_PER_IP` | 64              | Concurrent speed-test streams allowed per client IP and direction  |
-| `RATE_LIMIT_PER_IP`   | 100               | Per-IP requests/minute for shared-result routes                     |
-| `GLOBAL_RATE_LIMIT`   | 1000              | Global requests/minute for shared-result routes                     |
-| `TRUST_PROXY_HEADERS` | false             | Trust proxy headers for client IP                                  |
-| `TRUSTED_PROXY_CIDRS` | —                 | Comma-separated trusted proxy CIDRs                                |
-| `WEB_ROOT`            | _(embedded)_      | Override path to static web assets (for development)               |
-| `MAX_TEST_DURATION`   | `300s`            | Maximum test duration (whole seconds in Go duration format, at least `1s`) |
-| `DATA_DIR`            | `./data`          | Path to SQLite database directory (official image: `/app/data`)    |
-| `MAX_STORED_RESULTS`  | 10000             | Maximum shared results kept after cleanup |
-| `RESULT_RETENTION_DAYS` | 90              | Age limit for shared results in whole days (1–106751). Cleanup runs at startup and hourly. |
-| `BIND_ADDRESS`        | `0.0.0.0`         | Address to bind listeners                                          |
-| `PPROF_ENABLED`       | false             | Enable pprof profiling server                                      |
-| `PPROF_ADDR`          | `127.0.0.1:6060`  | pprof server listen address                                        |
-| `TLS_CERT_FILE` / `TLS_KEY_FILE` | —      | Serve TLS with this PEM pair; both values are required              |
-| `TLS_AUTO_GEN`        | false             | Generate an ephemeral self-signed localhost certificate for development |
-| `HTTP2_ENABLED`       | true              | Enable HTTP/2 when the server is serving TLS                        |
-
-- The bundled `/privacy` page explains how openByte uses data in a direct deployment, but
-  generic self-hosted software cannot identify the controller or choose an
-  operator's legal bases, processors, transfers, log/backup retention, DPO, or
-  supervisory authority. Public deployments subject to GDPR should set
-  `PRIVACY_URL` to a reviewed operator-specific Article 13 notice.
-- Privacy notices and Impressum/legal notices are independent operator
-  documents; configure `PRIVACY_URL` and `IMPRESSUM_URL` separately.
-- Behind a [reverse proxy](DEPLOYMENT.md#reverse-proxies), configure trusted
-  proxy ranges, allow uploads larger than 64 MiB and disable upload buffering.
-  For [IPv4 and IPv6 discovery](DEPLOYMENT.md#ipv4-and-ipv6-discovery), route
-  the dedicated single-stack hostnames to the same server.
-- See [visual branding](DEPLOYMENT.md#visual-branding) for color contrast
-  requirements, logo limits and a working Compose example.
-
-### Site themes
-
-Classic is the default. It uses the configured brand colors and logo, if
-provided, and loads no scenic artwork. A published theme takes precedence.
-
-The [Appearance section](DEPLOYMENT.md#theme-studio) switches the whole
-server between Classic, Nebelwald and Feldberg. Preview the start screen,
-both transfer directions and results in light or dark mode. Upload one PNG
-or JPEG header logo or separate light and dark versions. Publishing applies
-the design, four colors and logos to future page loads. Each visitor's System,
-Light or Dark preference still works independently.
+Changes persist in SQLite across restarts. Keep the data volume when upgrading.
+For deployment defaults, see the [container settings](DEPLOYMENT.md#official-container-contract-and-upgrades),
+[binary settings](DEPLOYMENT.md#bare-metal-service) and
+[reverse proxy guide](DEPLOYMENT.md#reverse-proxies).
 
 ## Development
 

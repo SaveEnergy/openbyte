@@ -81,7 +81,7 @@ func parseServerArgs(args []string) (bool, error) {
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {
 		fmt.Fprintln(os.Stdout, "Usage: openbyte [--version]")
-		fmt.Fprintln(os.Stdout, "\nServer configuration is environment-only; see README.md for variables.")
+		fmt.Fprintln(os.Stdout, "\nSee DEPLOYMENT.md for environment defaults and optional /admin settings.")
 	}
 	version := fs.Bool("version", false, "Print version")
 	if err := fs.Parse(args); err != nil {

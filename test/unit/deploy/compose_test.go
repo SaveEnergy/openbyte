@@ -101,36 +101,16 @@ func TestComposeUsesCanonicalContainerContract(t *testing.T) {
 	}
 }
 
-func TestExampleEnvDefersRuntimeDefaultsToBinary(t *testing.T) {
+func TestExampleEnvIsOptIn(t *testing.T) {
 	t.Parallel()
-
 	example := readRepositoryFile(t, ".env.example")
-	requireText(t, example,
-		"GHCR_OWNER=saveenergy",
-		"SERVER_NAME=",
-		"BRAND_ASSETS_DIR=../branding",
-		"TRAEFIK_HOST_RULE=",
-		"TRUST_PROXY_HEADERS=false",
-		"README.md's environment-variable table",
-	)
-	rejectText(t, example,
-		"\nPORT=",
-		"\nBIND_ADDRESS=",
-		"\nMAX_CONCURRENT_TRANSFERS=",
-		"\nMAX_CONCURRENT_PER_IP=",
-		"\nRATE_LIMIT_PER_IP=",
-		"\nGLOBAL_RATE_LIMIT=",
-		"\nMAX_TEST_DURATION=",
-		"\nMAX_STORED_RESULTS=",
-		"\nRESULT_RETENTION_DAYS=",
-		"\nDATA_DIR=",
-		"\nTLS_CERT_FILE=",
-		"\nTLS_KEY_FILE=",
-		"\nTLS_AUTO_GEN=",
-		"\nHTTP2_ENABLED=",
-		"\nPPROF_ENABLED=",
-		"\nPPROF_ADDR=",
-	)
+	requireText(t, example, "# THEME_ADMIN_TOKEN_SHA256=", "# TRAEFIK_HOST_RULE=", "# ACME_EMAIL=")
+	for line := range strings.SplitSeq(example, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			t.Errorf("copying .env.example would activate %q", line)
+		}
+	}
 }
 
 func TestTraefikComposeKeepsOnlyApplicationRouters(t *testing.T) {

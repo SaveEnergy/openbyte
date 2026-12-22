@@ -5,47 +5,52 @@ are embedded in the binary.
 
 ## Docker
 
-The [quick start](README.md#quick-start) uses Compose and the `edge` tag.
-To run the latest release directly with Docker, use a persistent volume.
+The [Compose quick start](README.md#quick-start) runs the published `edge`
+image with no environment file. This command runs the latest release
+directly with Docker and a persistent volume.
 
 ```bash
 docker run --rm -p 8080:8080 -v openbyte-data:/app/data ghcr.io/saveenergy/openbyte:latest
 ```
 
-Build and run the current checkout:
+To build a local image, start in the repository root.
 
 ```bash
 cd docker
 docker compose -f docker-compose.yaml -f docker-compose.local.yaml up -d --build
 ```
 
-The Traefik overlay removes the host mapping for port 8080. Use a Compose
-client that supports `!reset`. Before starting, check that the rendered
-`openbyte` service has no `ports` section. Compose 2.17 silently keeps the
-mapping. Upgrade the client if the check shows a published port.
+For manual Compose deployments, add just the settings you need to
+`docker/.env` and run Compose from `docker/`. The [sample](.env.example)
+has commented examples for [admin access](#administration) and Traefik.
+[GitHub Actions](#automated-ghcr-deployment) uses `$REMOTE_DIR/.env` on the host.
+
+### Traefik
+
+Set your hostname and certificate contact in `docker/.env`. For separate
+[IPv4 and IPv6 probes](#ipv4-and-ipv6-discovery), include both probe names
+in the host rule. Configure [proxy trust](#reverse-proxies) for manual setups.
+
+The overlay removes the host mapping for port 8080. Use a Compose client
+that supports `!reset`. Run the following in `docker/` and check that
+`openbyte` has no `ports` section before starting. Upgrade the client if
+it keeps the port mapping.
 
 ```bash
-cd docker
 docker compose -f docker-compose.yaml -f docker-compose.traefik.yaml config openbyte
-TRAEFIK_HOST_RULE='Host(`speedtest.example.com`)' \
-  docker compose -f docker-compose.yaml -f docker-compose.traefik.yaml up -d
-
-# Add -f docker-compose.local.yaml before the Traefik overlay to build locally.
+docker compose -f docker-compose.yaml -f docker-compose.traefik.yaml up -d
 ```
 
-The overlay terminates TLS, forwards requests without a buffering middleware,
-and defaults the openByte router to the measured-faster `openbyte-h1@file` ALPN policy. Set
-`TRAEFIK_TLS_OPTIONS=openbyte-h2@file` only for an intentional comparison.
+Traefik handles TLS and streams uploads. The default router uses HTTP/1.1.
+Use `TRAEFIK_TLS_OPTIONS=openbyte-h2@file` to benchmark HTTP/2.
 
 ### Official container contract and upgrades
 
-The published image and bundled Compose service use one fixed internal
-contract: plain HTTP on `8080`, with persistent SQLite data at `/app/data`.
-The binary supplies the remaining defaults, and Compose forwards only
-explicitly configured server, admin digest, branding, proxy, transfer,
-rate and retention settings. Change the public port through the host port
-mapping for standalone deployments. With Traefik, only the proxy publishes
-ports 80 and 443.
+The container serves plain HTTP on port `8080` and stores data in `/app/data`.
+For a different public port, change the host side of the mapping. With
+Traefik, only the proxy publishes ports 80 and 443. Compose forwards
+[server defaults](#server-settings), [branding](#visual-branding),
+[admin access](#administration) and [proxy trust](#reverse-proxies) when set.
 
 New data directories created by the server and the image use owner-only
 permissions (0700). Existing directories and mounts retain their permissions.
@@ -70,66 +75,8 @@ Restore that complete directory into the bind mount or named volume mapped to
 `/app/data` before starting the new container, preserving or granting write
 access for the image's `openbyte` user.
 
-Direct TLS, its HTTP/2 policy, and loopback pprof remain binary features, not
-part of the bundled container contract. An existing custom direct-TLS overlay
-must now explicitly declare either `TLS_CERT_FILE` plus `TLS_KEY_FILE` or
-`TLS_AUTO_GEN`, optional `HTTP2_ENABLED`, any required certificate mounts, and
-an HTTPS-aware healthcheck. A custom pprof deployment must likewise declare its
-variables and exposure deliberately. The bare-metal settings below are
-unchanged.
-
-## Visual branding
-
-The header logo and primary/secondary test colors can be supplied without
-rebuilding the image. For a manual Compose deployment, run these commands from
-the repository root. Put a PNG or JPEG logo in the repository-root branding
-directory and create `docker/.env` on first setup:
-
-```bash
-mkdir -p branding
-install -m 0644 /path/to/company-logo.png branding/logo.png
-test -f docker/.env || cp .env.example docker/.env
-```
-
-Then add the branding values to `docker/.env`:
-
-```dotenv
-BRAND_ASSETS_DIR=../branding
-BRAND_LOGO_PATH=/app/branding/logo.png
-BRAND_PRIMARY_COLOR_DARK="#66E3FF"
-BRAND_PRIMARY_COLOR_LIGHT="#00677A"
-BRAND_SECONDARY_COLOR_DARK="#FFB45C"
-BRAND_SECONDARY_COLOR_LIGHT="#9A4D00"
-```
-
-Compose resolves the default `../branding` source relative to
-`docker/docker-compose.yaml` and mounts it read-only at `/app/branding`.
-Automated deployment instead reads `$REMOTE_DIR/.env`; it leaves
-`$REMOTE_DIR/branding` in place but does not upload operator-provided logos.
-Supply each color as a dark and light pair in `#RRGGBB` format. At startup,
-openByte checks each color against its background. Primary colors require
-a contrast ratio of at least 4.5:1 and secondary colors require 3:1.
-
-The logo replaces the header wordmark on the speed test, shared results
-and privacy pages. Restart the service after changing a logo file.
-To use different logos on light and dark backgrounds, remove
-`BRAND_LOGO_PATH` and set both paths below.
-
-```dotenv
-BRAND_LOGO_PATH_LIGHT=/app/branding/logo-positive.png
-BRAND_LOGO_PATH_DARK=/app/branding/logo-negative.png
-```
-
-Place both files in `BRAND_ASSETS_DIR`. `LIGHT` means artwork for a light
-background; `DARK` means artwork for a dark background. Both must be PNG or
-JPEG, at most 1 MiB each, at most 4096 pixels per dimension and 16 million
-pixels total. A single theme path or mixing these paths with `BRAND_LOGO_PATH`
-fails startup. The browser follows both manual and system theme changes.
-Operator assets in `branding/` and configuration in `.env` files are excluded
-from Git and Docker build contexts; provision them privately on the host.
-
-Branding leaves the favicon, metadata, translated product copy and GitHub
-attribution in place.
+For direct TLS, HTTP/2 or profiling, use the [binary settings](#bare-metal-service).
+Custom TLS containers also need certificate mounts and an HTTPS health check.
 
 ## Administration
 
@@ -183,15 +130,35 @@ To restore one field, choose **Use default** beside it and **Save settings**.
 and preserves the theme and logo. Clearing a legal URL can override a nonempty
 deployment value. Use its default to inherit the deployment link again.
 
-| Controls | Effect |
-| --- | --- |
-| `SERVER_NAME` | Enter 1–200 UTF-8 bytes. New bootstrap requests see the name. Existing shared results keep their recorded name. |
-| `PRIVACY_URL`, `IMPRESSUM_URL` | Use separate absolute HTTP(S) links of up to 2,048 UTF-8 bytes each, without credentials. A blank privacy URL restores the bundled technical summary. A blank Impressum URL hides the footer link and disables its redirect. |
-| `MAX_TEST_DURATION` | Enter whole seconds. The standard browser test requests up to five seconds per transfer. A shorter cap can reject these requests. |
-| `MAX_CONCURRENT_TRANSFERS`, `MAX_CONCURRENT_PER_IP` | The same server-wide and per-IP limits apply independently to downloads and uploads. Existing transfers keep their deadlines and count toward the new limits. |
-| `RATE_LIMIT_PER_IP`, `GLOBAL_RATE_LIMIT` | Requests per minute to save or read shared results. Changing either rate refills the public request budgets. The global limit must cover the per-IP limit. If a changed environment creates a conflict on restart, both rates fall back to deployment values. |
-| `RESULT_RETENTION_DAYS` | **Retention (days)** sets the maximum age of shared results in whole 24-hour periods, from 1 to 106751. The default is 90. |
-| `MAX_STORED_RESULTS` | **Stored results** limits how many shared results the server keeps after deleting expired entries. The default is 10000. |
+| Setting | Default | Optional environment override |
+| --- | --- | --- |
+| Server name | `openByte Server` | `SERVER_NAME` |
+| Privacy notice | Built-in summary | `PRIVACY_URL` |
+| Legal notice (Impressum) | Hidden | `IMPRESSUM_URL` |
+| Maximum transfer duration | 300 seconds | `MAX_TEST_DURATION` (e.g. `300s`) |
+| Streams per direction | 200 total, 64 per IP | `MAX_CONCURRENT_TRANSFERS`, `MAX_CONCURRENT_PER_IP` |
+| Shared result requests per minute | 1,000 total, 100 per IP | `GLOBAL_RATE_LIMIT`, `RATE_LIMIT_PER_IP` |
+| Retention in days | 90 | `RESULT_RETENTION_DAYS` |
+| Stored results | 10,000 | `MAX_STORED_RESULTS` |
+
+- Enter a name of 1–200 UTF-8 bytes. Existing shares keep their original name.
+- Use separate absolute HTTP(S) links for privacy and Impressum, each up to
+  2,048 UTF-8 bytes without credentials. A blank privacy URL serves the
+  built-in summary for direct deployments. A blank Impressum URL hides
+  the link and disables its redirect.
+- Use positive whole numbers. The panel accepts seconds for transfer
+  duration. The environment takes a Go duration in whole seconds. A cap
+  below five seconds can reject standard tests. Active transfers keep
+  their deadlines and count toward the new stream limits.
+- Changing either request rate refills the public request budgets. The
+  global rate must cover the per-IP rate. If the deployment defaults change
+  and conflict with a saved rate, both rates revert to deployment defaults.
+- Retention accepts 1–106,751 whole days of 24 hours each.
+
+For a public deployment subject to the GDPR, use the privacy setting to
+link to the operator's reviewed Article 13 notice. Keep the Impressum
+separate. The built-in summary covers openByte's own data handling and
+default retention period.
 
 At startup and hourly, cleanup applies the current retention period to all
 shared results, then removes the oldest entries above the count limit.
@@ -235,25 +202,41 @@ again and review the new values before retrying. For compatibility, a
    restores Classic with any colors and logos configured in the environment.
    Server settings, including legal links, stay unchanged.
 
+### Visual branding
+
+Use [Appearance](#theme-studio) to publish colors and logos. For optional
+startup defaults, supply dark and light colors together in `#RRGGBB` format.
+Use `BRAND_PRIMARY_COLOR_DARK` and `BRAND_PRIMARY_COLOR_LIGHT` for the
+primary pair (minimum contrast 4.5:1) and `BRAND_SECONDARY_COLOR_DARK` and
+`BRAND_SECONDARY_COLOR_LIGHT` for the secondary pair (3:1).
+
+For one logo set `BRAND_LOGO_PATH`. For separate versions, set only
+`BRAND_LOGO_PATH_LIGHT` and `BRAND_LOGO_PATH_DARK` for the corresponding
+backgrounds. The same image limits apply as in the editor.
+
+Compose mounts `../branding` relative to the Compose file read-only at
+`/app/branding`. For example, put `logo.png` in the repository's `branding/`
+directory and set `BRAND_LOGO_PATH=/app/branding/logo.png` in `docker/.env`.
+Use `BRAND_ASSETS_DIR` only for a different source directory. Provision
+files yourself on the deployment host and restart after replacing them.
+Branding keeps the favicon, metadata, product copy and GitHub attribution.
+
 ## Automated GHCR deployment
 
-Pushes to `main` publish `edge` and commit-SHA images. SemVer tags publish
-Linux/macOS amd64/arm64 archives plus `X.Y.Z`, `X.Y`, `X`, and `latest`
-multi-architecture images with SBOM and provenance.
+Pushes to `main` publish `edge` and a commit-specific image. Release tags
+publish Linux and macOS binaries for amd64 and arm64 plus multi-architecture
+images tagged `X.Y.Z`, `X.Y`, `X` and `latest` with SBOM and provenance.
 
-Configure these GitHub repository variables:
+Configure the shared target under **Settings → Secrets and variables → Actions**.
 
-- `SSH_HOST`, `SSH_USER`, optional `SSH_PORT`
-- `SSH_HOST_FINGERPRINT` — expected SHA256 fingerprint of the host's ED25519 key
-- `REMOTE_DIR` — deployment directory, for example `/opt/openbyte`
-- `GHCR_USERNAME`
-- optional `SERVER_NAME`
+| Type | Required for deployment |
+| --- | --- |
+| Variables | `SSH_HOST`, `SSH_USER`, `SSH_HOST_FINGERPRINT` (ED25519 SHA256), `REMOTE_DIR`, `GHCR_USERNAME` |
+| Secrets | `SSH_KEY` (unencrypted deployment key with Docker access), `GHCR_TOKEN` (with `read:packages`) |
 
-Configure these secrets:
-
-- `SSH_KEY` — unencrypted deployment key with Docker access
-- `GHCR_TOKEN` — token with `read:packages`
-- optional `THEME_ADMIN_TOKEN_SHA256` — [admin token digest](#github-actions-admin-access)
+The workflow derives the image owner and tag. Set `SSH_PORT` only for a
+port other than 22. An optional `SERVER_NAME` sets the deployment default.
+To enable the panel, add the [admin digest secret](#github-actions-admin-access).
 
 Read the fingerprint from a trusted console on the deployment host before
 enabling deployment.
@@ -262,22 +245,14 @@ enabling deployment.
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
 ```
 
-Create the remote directory and `.env` once:
+On first setup, create the deployment directory (for example
+`/opt/openbyte`) and a `.env` file inside it. Set your hostname and
+certificate contact. The workflow supplies proxy trust automatically.
 
-```bash
-mkdir -p /opt/openbyte
-cat >/opt/openbyte/.env <<'EOF'
-SERVER_NAME="Frankfurt 25G"
-TRAEFIK_HOST_RULE="Host(`speedtest.example.com`) || Host(`v4.speedtest.example.com`) || Host(`v6.speedtest.example.com`)"
-PRIVACY_URL="https://example.com/privacy"
-IMPRESSUM_URL="https://example.com/impressum"
-EOF
+```dotenv
+TRAEFIK_HOST_RULE="Host(`speedtest.example.com`)"
+ACME_EMAIL=admin@example.com
 ```
-
-For a public deployment subject to the GDPR, point `PRIVACY_URL` at the
-operator's reviewed Article 13 notice. The bundled `/privacy` page describes how
-openByte processes data when serving users directly. It covers the default
-retention period and omits operator-specific infrastructure.
 
 Both CI and release call `scripts/deploy/deploy.sh`. Every scanned ED25519
 key must match the configured fingerprint. The deployment sends the registry
@@ -329,24 +304,21 @@ returns `200` for `/admin` and `401` for an unauthenticated
 
 ## Reverse proxies
 
-Browser uploads use adaptive request bodies up to 64 MiB. Every proxy must:
+Browser uploads use adaptive request bodies up to 64 MiB. Allow larger
+bodies, disable buffering on `/api/v1/upload` and forward the original
+client address. Use HTTP/1.1 upstream unless measurements on the target
+hardware favor another protocol.
 
-- accept bodies larger than 64 MiB;
-- disable request buffering on `/api/v1/upload`;
-- forward the original client address; and
-- use HTTP/1.1 upstream unless target-hardware measurements prove otherwise.
-
-When proxy headers are enabled, restrict trust to the proxy network:
+For a manual deployment, replace the example subnet with the proxy network.
 
 ```bash
 TRUST_PROXY_HEADERS=true
 TRUSTED_PROXY_CIDRS="172.18.0.0/16"
 ```
 
-For Docker, obtain that exact subnet with `docker network inspect traefik`
-instead of trusting a blanket private range.
+Use `docker network inspect traefik` to find the exact subnet for Traefik.
 
-Minimal Nginx example:
+This Nginx example terminates TLS and forwards the original scheme.
 
 ```nginx
 server {
@@ -359,6 +331,7 @@ server {
         proxy_http_version 1.1;
         proxy_request_buffering off;
         proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
@@ -408,9 +381,6 @@ User=openbyte
 Group=openbyte
 WorkingDirectory=/opt/openbyte
 ExecStart=/opt/openbyte/openbyte
-Environment="PORT=8080"
-Environment="MAX_CONCURRENT_TRANSFERS=200"
-Environment="DATA_DIR=/opt/openbyte/data"
 Restart=always
 RestartSec=5
 
@@ -418,15 +388,26 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-Install the binary, create `/opt/openbyte/data`, enable the service, and expose
-only the application port or reverse-proxy ports required by the deployment.
+Install the binary and create `/opt/openbyte/data` writable by `openbyte`.
+The service uses its working directory to resolve relative paths.
+Override only the defaults your deployment needs.
+
+| Binary setting | Default | Purpose |
+| --- | --- | --- |
+| `BIND_ADDRESS`, `PORT` | `0.0.0.0`, `8080` | HTTP listener |
+| `DATA_DIR` | `./data` | Persistent SQLite directory |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE` | Unset | Supply both PEM files for direct HTTPS |
+| `TLS_AUTO_GEN` | `false` | Temporary self-signed localhost certificate for development |
+| `HTTP2_ENABLED` | `true` | HTTP/2 over direct TLS |
+| `PPROF_ENABLED`, `PPROF_ADDR` | `false`, `127.0.0.1:6060` | Loopback profiling |
+| `WEB_ROOT` | Embedded assets | Local asset overrides for development |
+
+Expose only the application port or the required reverse proxy ports.
 
 ## High-capacity links
 
 - Prefer direct TLS or a bypass for ping/download/upload when proxy CPU becomes
   the bottleneck.
-- Keep `MAX_CONCURRENT_TRANSFERS=200` and `MAX_CONCURRENT_PER_IP=64` unless
-  deliberately changing server-wide or per-client stream limits.
 - Benchmark `HTTP2_ENABLED=false` and Traefik h1/h2 on the target hardware.
 - Use host networking only after measuring Docker bridge/NAT overhead.
 - Tune socket buffers, RSS queues, IRQ affinity, CPU governor, congestion
