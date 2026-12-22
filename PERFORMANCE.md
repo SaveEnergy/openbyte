@@ -45,8 +45,11 @@ back to 1 MiB for that run.
 Stream selection and reported Mbps still include the response wait.
 The result counts only the portion of completed requests overlapping
 the post-warm-up measurement. Downloads count bytes when a read completes.
-A shared deadline stops pending fetches and body reads across all streams
-at the end of each download window or on early convergence.
+A shared deadline stops pending fetches, body reads and network retry waits
+across download streams at the end of a window or on early convergence.
+Upload retries wait at most until the scheduled window ends. Neither
+direction starts a retry with a shortened delay. In-flight uploads can
+still finish, and HTTP 429 and 503 keep their separate `Retry-After` waits.
 The UI shows positive speeds below 1 Mbps in kbps to keep slow transfers
 visible. The API, history data and benchmark results retain Mbps.
 

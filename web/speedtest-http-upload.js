@@ -185,7 +185,6 @@ async function runSingleUploadStream(index, options) {
 
       consecutiveErrors += 1;
       if (consecutiveErrors > TEST_CONFIG.MAX_NETWORK_RETRIES) break;
-      await sleep(TEST_CONFIG.NETWORK_RETRY_DELAY_MS);
     } catch (error) {
       if (error.name === "AbortError") break;
       if (!isNetworkError(error)) throw error;
@@ -194,8 +193,14 @@ async function runSingleUploadStream(index, options) {
       if (consecutiveErrors > TEST_CONFIG.MAX_NETWORK_RETRIES) {
         throw createCodedError("upload.network");
       }
-      await sleep(TEST_CONFIG.NETWORK_RETRY_DELAY_MS);
     }
+
+    // Keep the idle time in the measurement, but never start a retry
+    // with a shortened backoff. In-flight POSTs still finish normally.
+    const remaining = Math.ceil(endTimeRef.value - performance.now());
+    const delay = TEST_CONFIG.NETWORK_RETRY_DELAY_MS;
+    await sleep(Math.min(remaining, delay), signal);
+    if (remaining <= delay) break;
   }
 }
 

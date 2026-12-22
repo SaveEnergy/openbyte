@@ -1,5 +1,6 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 import { runDownloadTest } from "../../../web/speedtest-http-download.js";
+import { runUploadTest } from "../../../web/speedtest-http-upload.js";
 import {
   resolveAdaptiveConfig,
   runAdaptiveHTTPTest,
@@ -79,6 +80,34 @@ test("the download deadline aborts a body stalled after headers", async () => {
     request.mockRestore();
   }
 });
+
+for (const [direction, run] of [["download", runDownloadTest], ["upload", runUploadTest]]) {
+  test(`${direction} retries only while the full backoff fits in the window`, async () => {
+    jest.useFakeTimers();
+    const start = performance.now();
+    const attempts = [];
+    const request = spyOn(globalThis, "fetch").mockImplementation(async () => {
+      attempts.push(performance.now() - start);
+      // Fail at 100 ms, then at 950 ms after one full 250 ms backoff.
+      await new Promise((resolve) => setTimeout(resolve, attempts.length === 1 ? 100 : 600));
+      throw new TypeError("network failure");
+    });
+    try {
+      const parent = new AbortController();
+      const result = run(() => {}, parent.signal, {
+        config: { ...resolveAdaptiveConfig(), nextHopProtocol: "h2", rampDuration: 1 },
+      }).catch((error) => ({ code: error.code, elapsed: performance.now() - start }));
+      await jest.advanceTimersByTimeAsync(1250);
+      expect(await result).toEqual({ code: `${direction}.network`, elapsed: 1000 });
+      expect(attempts).toEqual([0, 350]);
+      expect(parent.signal.aborted).toBe(false);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      request.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+}
 
 test("the download window excludes warm-up bytes while retaining live progress", () => {
   const state = { totalBytes: 0, allBytes: 0, measureStartTime: 0 };

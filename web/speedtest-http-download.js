@@ -38,7 +38,7 @@ async function runDownloadStream(downloadChunk, signal, streamState) {
         if (isNetworkError(error)) {
           streamState.sawNetworkError = true;
           if (retry < TEST_CONFIG.MAX_NETWORK_RETRIES) {
-            await sleep(TEST_CONFIG.NETWORK_RETRY_DELAY_MS);
+            await sleep(TEST_CONFIG.NETWORK_RETRY_DELAY_MS, signal);
             continue;
           }
           break;

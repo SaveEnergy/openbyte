@@ -16,7 +16,19 @@ export function computeBufferbloatGrade(idleLatency, loadedLatency) {
   return "F";
 }
 
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export function sleep(ms, signal) {
+  if (!signal) return new Promise((resolve) => setTimeout(resolve, ms));
+  if (ms <= 0 || signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const complete = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", complete);
+      resolve();
+    };
+    const timer = setTimeout(complete, ms);
+    signal.addEventListener("abort", complete, { once: true });
+  });
+}
 
 export function createCodedError(code) {
   const error = new Error(code);

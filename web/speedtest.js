@@ -8,7 +8,7 @@ import {
   updateTestType,
 } from "./ui.js";
 import { resolveAdaptiveConfig } from "./speedtest-adaptive.js";
-import { createCodedError, fetchWithTimeout } from "./utils.js";
+import { createCodedError, fetchWithTimeout, sleep } from "./utils.js";
 import { getNextHopProtocol, updateNetworkDisplay } from "./network.js";
 
 /** Portion of a direction phase's progress allotted to the ramp-up stage. */
@@ -292,22 +292,6 @@ function computeJitter(samples) {
   return sumDiff / (samples.length - 1);
 }
 
-function sleepWithSignal(ms, signal) {
-  if (ms <= 0 || !signal || signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    let settled = false;
-    const complete = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal.removeEventListener("abort", complete);
-      resolve();
-    };
-    const timer = setTimeout(complete, ms);
-    signal.addEventListener("abort", complete, { once: true });
-  });
-}
-
 function startLoadedLatencyProbe(signal) {
   const samples = [];
   let running = true;
@@ -341,10 +325,7 @@ function startLoadedLatencyProbe(signal) {
             break;
           }
         }
-        await sleepWithSignal(
-          TEST_CONFIG.LOADED_LATENCY_POLL_MS,
-          probeController.signal,
-        );
+        await sleep(TEST_CONFIG.LOADED_LATENCY_POLL_MS, probeController.signal);
       }
     } finally {
       signal.removeEventListener("abort", onAbort);
