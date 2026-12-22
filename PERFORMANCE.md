@@ -485,6 +485,12 @@ results by creation time, breaking ties by share ID. The same statement
 deletes them by internal rowid without looking up each share ID again.
 The retention index covers both ordering columns so SQLite can read the
 oldest rows without a temporary sort. Expiry uses the same index by date.
+If another writer blocks a delete, cleanup checks the committed rows once
+before waiting. A pass with nothing to remove can finish while that writer
+is active. A failed check or pending work keeps the original retry budget.
+Each retry evaluates the delete again, so a count from an earlier read
+never determines how many rows to remove. Later commits are eligible for
+the next retention pass.
 On the first start with an older database, SQLite builds the wider index
 before dropping the date-only index. Allow disk space for both during the
 upgrade. SQLite can reuse the released pages for future writes.

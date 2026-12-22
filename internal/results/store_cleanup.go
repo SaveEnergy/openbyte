@@ -3,6 +3,7 @@ package results
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"log/slog"
 	"time"
 )
@@ -15,7 +16,9 @@ const (
 func (s *Store) cleanup() {
 	ctx := context.Background()
 	cutoff := time.Now().UTC().Add(-retentionDays * 24 * time.Hour)
-	res, err := s.execWrite(ctx, time.Now().Add(busyRetryBudget), `DELETE FROM results WHERE created_at < ?`, cutoff)
+	res, err := s.execCleanup(ctx,
+		`SELECT EXISTS(SELECT 1 FROM results WHERE created_at < ?)`,
+		`DELETE FROM results WHERE created_at < ?`, cutoff)
 	if err != nil {
 		slog.Warn("results cleanup (age) failed", "error", err)
 	} else {
@@ -26,8 +29,8 @@ func (s *Store) cleanup() {
 	// tie-breaker, but delete by rowid to avoid a second lookup by text ID.
 	// A zero limit skips the ordering step when already within capacity.
 	if s.maxResults > 0 {
-		res, err = s.execWrite(
-			ctx, time.Now().Add(busyRetryBudget),
+		res, err = s.execCleanup(ctx,
+			`SELECT (SELECT count(*) FROM results) > ?`,
 			`DELETE FROM results
 			WHERE rowid IN (
 				SELECT rowid FROM results
@@ -45,6 +48,33 @@ func (s *Store) cleanup() {
 			}
 		}
 	}
+}
+
+// A DELETE needs the SQLite writer lock even if it would remove nothing.
+// On the first busy response, check the committed WAL snapshot without
+// holding the local write slot. Only skip a confirmed no-op. Retries run
+// the original DELETE, which re-evaluates the limit against current data.
+func (s *Store) execCleanup(ctx context.Context, pending, deletion string, arg any) (sql.Result, error) {
+	var result sql.Result
+	checked := false
+	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
+		err := s.withWriteSlot(ctx, func() error {
+			var err error
+			result, err = s.db.ExecContext(ctx, deletion, arg)
+			return err
+		})
+		if err == nil || checked || !isBusyError(err) {
+			return err
+		}
+		checked = true
+		var needed bool
+		if readErr := s.db.QueryRowContext(ctx, pending, arg).Scan(&needed); readErr == nil && !needed {
+			result = driver.RowsAffected(0)
+			return nil
+		}
+		return err
+	})
+	return result, err
 }
 
 func (s *Store) logCleanupCount(msg string, field string, res sql.Result) {

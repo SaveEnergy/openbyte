@@ -111,7 +111,44 @@ func TestStoreGetRetriesOnBusyError(t *testing.T) {
 	<-released
 }
 
+func TestStoreReopensAtCapacityWhileWriterActive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "at-capacity.db")
+	s, err := results.New(path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.Save(t.Context(), results.Result{DownloadMbps: 123.456})
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lock := beginExclusiveLock(t, path)
+	// Keep the lock until after the read. Release it on timeout too, so a
+	// regression doesn't have to exhaust the store's busy retry budget.
+	timeout := time.AfterFunc(2*time.Second, func() { _, _ = lock.Exec(storeRollbackSQL) })
+	reopened, err := results.New(path, 1)
+	held := timeout.Stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if !held {
+		t.Fatal("opening an up-to-date store waited for the writer")
+	}
+	got, err := reopened.Get(t.Context(), id)
+	if err != nil || got == nil || got.DownloadMbps != 123.456 {
+		t.Fatalf("retained result = %+v, error %v", got, err)
+	}
+}
+
 func TestStoreCleanupRetriesOnBusyError(t *testing.T) {
+	t.Run("age", func(t *testing.T) { checkBusyCleanup(t, 100, 10) })
+	t.Run("count", func(t *testing.T) { checkBusyCleanup(t, 1, 1) })
+}
+
+func checkBusyCleanup(t *testing.T, ageDays, limit int) {
+	t.Helper()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "busy-cleanup-retry.db")
 
@@ -124,13 +161,17 @@ func TestStoreCleanupRetriesOnBusyError(t *testing.T) {
 	if err != nil {
 		t.Fatalf(storeSaveSeedFmt, err)
 	}
+	keep, saveErr := store.Save(t.Context(), results.Result{DownloadMbps: 20})
 	store.Close()
+	if saveErr != nil {
+		t.Fatal(saveErr)
+	}
 
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatalf(storeOpenSQLiteFmt, err)
 	}
-	old := time.Now().Add(-100 * 24 * time.Hour).UTC()
+	old := time.Now().Add(-time.Duration(ageDays) * 24 * time.Hour).UTC()
 	if _, err := db.Exec(`UPDATE results SET created_at = ? WHERE id = ?`, old, id); err != nil {
 		t.Fatalf("backdate result: %v", err)
 	}
@@ -146,13 +187,14 @@ func TestStoreCleanupRetriesOnBusyError(t *testing.T) {
 	}()
 
 	reopenStart := time.Now()
-	store2, err := results.New(dbPath, 10)
+	store2, err := results.New(dbPath, limit)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
 	defer store2.Close()
+	elapsed := time.Since(reopenStart)
 	<-released
-	if time.Since(reopenStart) < storeMinLockWait {
+	if elapsed < storeMinLockWait {
 		t.Fatal("expected cleanup to block on lock and retry")
 	}
 
@@ -162,6 +204,9 @@ func TestStoreCleanupRetriesOnBusyError(t *testing.T) {
 	}
 	if trimmed != nil {
 		t.Fatal(storeExpectedCleanupDeleteMsg)
+	}
+	if kept, err := store2.Get(t.Context(), keep); err != nil || kept == nil || kept.DownloadMbps != 20 {
+		t.Fatalf("retained result = %+v, error %v", kept, err)
 	}
 }
 

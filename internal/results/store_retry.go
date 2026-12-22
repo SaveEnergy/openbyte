@@ -56,16 +56,6 @@ func (s *Store) withWriteSlot(ctx context.Context, operation func() error) error
 	return operation()
 }
 
-func (s *Store) execWrite(ctx context.Context, deadline time.Time, query string, args ...any) (sql.Result, error) {
-	var result sql.Result
-	err := s.retryWrite(ctx, deadline, func() error {
-		var err error
-		result, err = s.db.ExecContext(ctx, query, args...)
-		return err
-	})
-	return result, err
-}
-
 func prepareWithBusyRetry(db *sql.DB, query string) (*sql.Stmt, error) {
 	var stmt *sql.Stmt
 	err := retryBusy(context.Background(), time.Now().Add(busyRetryBudget), func() error {
