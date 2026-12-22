@@ -306,6 +306,62 @@ func BenchmarkAdminSettings(b *testing.B) {
 	})
 }
 
+// Measure reads and palette edits after authentication. Edits include SQLite.
+func BenchmarkAdminTheme(b *testing.B) {
+	store, err := results.New(filepath.Join(b.TempDir(), "theme.db"), 10)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(store.Close)
+	r := NewRouter(nil, store)
+	s := r.themes
+	b.Run("get", func(b *testing.B) {
+		req := httptest.NewRequest(http.MethodGet, themeAPI, nil)
+		var w adminBenchWriter
+		s.read(&w, req)
+		want := bytes.Clone(w.buf.Bytes())
+		b.ReportAllocs()
+		for b.Loop() {
+			clear(w.hdr)
+			w.buf.Reset()
+			s.read(&w, req)
+		}
+		if !bytes.Equal(w.buf.Bytes(), want) || !bytes.Contains(want, []byte(`"presets"`)) {
+			b.Fatal("incorrect theme response")
+		}
+	})
+	b.Run("put", func(b *testing.B) {
+		var bodies [2][]byte
+		for i, color := range []string{"#abcdef", "#ffcc00"} {
+			theme := s.defaults.theme
+			theme.PrimaryDark = color
+			data, err := json.Marshal(theme)
+			if err != nil {
+				b.Fatal(err)
+			}
+			bodies[i] = data
+		}
+		reader := bytes.NewReader(bodies[0])
+		req := httptest.NewRequestWithContext(b.Context(), http.MethodPut, themeAPI, reader)
+		req.Header.Set("Content-Type", contentTypeJSON)
+		body := req.Body
+		var w adminBenchWriter
+		i := 0
+		b.ReportAllocs()
+		for b.Loop() {
+			clear(w.hdr)
+			w.buf.Reset()
+			reader.Reset(bodies[i])
+			req.Body = body
+			r.updateTheme(&w, req)
+			if !bytes.Contains(w.buf.Bytes(), bodies[i]) {
+				b.Fatal("incorrect published theme")
+			}
+			i ^= 1
+		}
+	})
+}
+
 // Include request decoding and the CSS response, after authentication.
 func BenchmarkThemePreview(b *testing.B) {
 	r := NewRouter(nil, nil)

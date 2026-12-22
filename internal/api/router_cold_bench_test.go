@@ -107,9 +107,9 @@ func BenchmarkHomeGzipBurst(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		b.StopTimer()
-		snapshot := *theme
-		snapshot.css = newCachedContent(theme.css.identity.data, true)
-		r.themes.active.Store(&snapshot)
+		snapshot := newThemeSnapshot(theme.theme, theme.logos, theme.css.identity.data)
+		snapshot.preload = theme.preload
+		r.themes.active.Store(snapshot)
 		h := r.SetupRoutes()
 		b.StartTimer()
 		get(h, "/")

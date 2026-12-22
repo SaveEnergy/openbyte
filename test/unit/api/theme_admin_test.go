@@ -196,9 +196,19 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	if strings.Contains(original, "/themes/") || !strings.Contains(original, "--brand-primary: #ffcc00") {
 		t.Fatal("environment colors should retain the Classic presentation")
 	}
-	var data struct{ Presets []results.Theme }
-	if err := json.Unmarshal(themeRequest(h, "GET", adminPath, testToken, "").Body.Bytes(), &data); err != nil || len(data.Presets) != 3 {
+	var data struct {
+		Active     results.Theme   `json:"active"`
+		Presets    []results.Theme `json:"presets"`
+		Customized bool            `json:"customized"`
+		Logo       string          `json:"logo"`
+	}
+	read := func() string { return themeRequest(h, "GET", adminPath, testToken, "").Body.String() }
+	initial := read()
+	if err := json.Unmarshal([]byte(initial), &data); err != nil || len(data.Presets) != 3 {
 		t.Fatalf("get presets: %+v %v", data, err)
+	}
+	if data.Active != data.Presets[0] || data.Active.PrimaryDark != cfg.BrandPrimaryColorDark || data.Customized || data.Logo != "wordmark" {
+		t.Fatalf("unexpected deployment theme: %+v", data)
 	}
 	for _, preset := range data.Presets {
 		body, _ := json.Marshal(preset)
@@ -210,6 +220,11 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 		res := themeRequest(h, "PUT", adminPath, testToken, string(body))
 		if res.Code != 200 || css() != preview.Body.String() || !strings.Contains(css(), ".footer-impressum") {
 			t.Fatalf("publish %s failed", preset.Name)
+		}
+		data.Active, data.Customized = preset, preset.Name != "classic"
+		want, err := json.Marshal(data)
+		if err != nil || res.Body.String() != string(want) || read() != string(want) {
+			t.Fatalf("publication or subsequent read differs from expected %s JSON", preset.Name)
 		}
 		link := scenePreload(t, h)
 		if preset.Name == "classic" {
@@ -237,7 +252,8 @@ func TestThemePreviewPublishRestartAndReset(t *testing.T) {
 	if css() != saved {
 		t.Fatal("restart lost published CSS")
 	}
-	if rec := themeRequest(h, "DELETE", adminPath, testToken, ""); rec.Code != 200 || css() != original {
+	reset := themeRequest(h, "DELETE", adminPath, testToken, "")
+	if reset.Code != 200 || css() != original || reset.Body.String() != initial || read() != initial {
 		t.Fatal("reset failed to restore deployment defaults")
 	}
 	if theme, err := store.LoadTheme(t.Context()); err != nil || theme != nil {
@@ -323,8 +339,10 @@ func TestConcurrentThemePublication(t *testing.T) {
 		wg.Go(func() {
 			name := []string{"feldberg", "nebelwald"}[i%2]
 			body := `{"name":"` + name + `","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
-			if got := themeRequest(h, "PUT", adminPath, testToken, body).Code; got != 200 {
-				t.Errorf("publish: %d", got)
+			saved := themeRequest(h, "PUT", adminPath, testToken, body)
+			var reply struct{ Active results.Theme }
+			if saved.Code != 200 || json.Unmarshal(saved.Body.Bytes(), &reply) != nil || reply.Active.Name != name {
+				t.Errorf("wrong publication for %s: %d %q", name, saved.Code, saved.Body)
 			}
 			css := themeRequest(h, "GET", "/branding.css", "", "").Body.String()
 			if strings.Contains(css, "feldberg.webp") == strings.Contains(css, "nebelwald.webp") {

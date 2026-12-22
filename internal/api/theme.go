@@ -19,6 +19,8 @@ type themeSnapshot struct {
 	css           cachedContent
 	withImpressum func() cachedContent
 	preload       string
+	themeOnce     sync.Once
+	themeJSON     []byte
 }
 
 func newThemeSnapshot(theme results.Theme, logos *themeLogos, css []byte) *themeSnapshot {
@@ -42,6 +44,8 @@ type siteThemes struct {
 	embedded       bool
 	logoUploadMu   sync.Mutex
 	defaultPalette config.BrandPalette
+	presetsOnce    sync.Once
+	presetsJSON    []byte
 }
 
 const (

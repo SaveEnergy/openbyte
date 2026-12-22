@@ -4,16 +4,18 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/saveenergy/openbyte/internal/config"
 	"github.com/saveenergy/openbyte/internal/httpbody"
-	"github.com/saveenergy/openbyte/internal/results"
 	"github.com/saveenergy/openbyte/web"
 )
 
@@ -116,12 +118,29 @@ func (s *siteThemes) read(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *siteThemes) respond(w http.ResponseWriter, active *themeSnapshot) {
-	respondJSON(w, struct {
-		Active     results.Theme   `json:"active"`
-		Presets    []results.Theme `json:"presets"`
-		Customized bool            `json:"customized"`
-		Logo       string          `json:"logo"`
-	}{active.theme, s.presets, active != s.defaults, active.logos.mode()}, http.StatusOK)
+	// Classic depends on deployment colors. Share the presets only within
+	// this site, and keep each published palette with its own snapshot.
+	s.presetsOnce.Do(func() { s.presetsJSON, _ = json.Marshal(&s.presets) })
+	active.themeOnce.Do(func() { active.themeJSON, _ = json.Marshal(&active.theme) })
+	if s.presetsJSON == nil || active.themeJSON == nil {
+		adminError(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	buf := jsonResponseBuffers.Get().(*bytes.Buffer)
+	// Reserve space for the field names, boolean and quoted logo mode.
+	buf.Grow(len(active.themeJSON) + len(s.presetsJSON) + 64)
+	data := append(buf.AvailableBuffer(), `{"active":`...)
+	data = append(data, active.themeJSON...)
+	data = append(data, `,"presets":`...)
+	data = append(data, s.presetsJSON...)
+	data = append(data, `,"customized":`...)
+	data = strconv.AppendBool(data, active != s.defaults)
+	data = append(data, `,"logo":`...)
+	data, _ = jsontext.AppendQuote(data, active.logos.mode())
+	buf.Write(append(data, '}'))
+	respondEncodedJSON(w, buf.Bytes(), http.StatusOK)
+	releaseJSONBuffer(buf)
 }
 
 func (r *Router) updateTheme(w http.ResponseWriter, req *http.Request) {

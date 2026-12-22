@@ -156,6 +156,13 @@ authentication. Its in-memory writer accepts read deadlines to avoid timing
 unsupported-operation errors. `BenchmarkThemeRender` measures publication
 before compression or storage. Both alternate two colors per theme.
 
+`BenchmarkAdminTheme` measures repeated editor reads and color changes
+after authentication. Saves include the SQLite transaction. The first
+editor response encodes the presets for that site and the active palette
+for that theme snapshot. Later reads reuse both. A new publication can
+reuse the preset list even when the palette changes. The server assembles
+each response in a private buffer and clears it before reuse.
+
 `BenchmarkAdminSettings` measures repeated reads and conditional saves after
 authentication. Saves alternate two server names with the previous response's
 `ETag` and include the SQLite write. The server decodes each edit in one pass,
