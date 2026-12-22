@@ -28,16 +28,17 @@ type Result struct {
 }
 
 type Store struct {
-	db         *sql.DB
-	insert     *sql.Stmt
-	lookup     *sql.Stmt
-	putTheme   *sql.Stmt
-	putLogo    *sql.Stmt
-	writeSlot  chan struct{}
-	maxResults int
-	stopCh     chan struct{}
-	wg         sync.WaitGroup
-	closeOnce  sync.Once
+	db            *sql.DB
+	insert        *sql.Stmt
+	insertMetrics *sql.Stmt
+	lookup        *sql.Stmt
+	putTheme      *sql.Stmt
+	putLogo       *sql.Stmt
+	writeSlot     chan struct{}
+	maxResults    int
+	stopCh        chan struct{}
+	wg            sync.WaitGroup
+	closeOnce     sync.Once
 }
 
 func New(dbPath string, maxResults int) (*Store, error) {

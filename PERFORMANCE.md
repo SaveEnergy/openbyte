@@ -405,9 +405,12 @@ one-time cost when the server builds its router. Only embedded files also
 get a literal route for the current revision and a wildcard route for older
 revisions. Older URLs use `no-store` so tabs opened before a rollout can
 still load their worker without caching new bytes under an old URL.
-`BenchmarkStoreSaveBurst` times eight simultaneous saves to a file-backed
-database, including the wait for the last share ID. A standalone insert
-benchmark cannot show contention between writers.
+`BenchmarkStoreSaveBurst` times eight simultaneous measurement-only saves
+to a file-backed database, including the wait for the last share ID.
+When the grade, both addresses and server name are empty, SQLite uses
+an insert with four literal empty strings. The first such save prepares
+the statement for reuse. `BenchmarkStoreSave` exercises the full insert
+with a grade, IPv4 address and server name in an in-memory database.
 `BenchmarkStoreGetParallel` reads 256 different IDs from a file-backed
 database using the shared prepared statement. `BenchmarkStoreGetByID`
 isolates lookups of one ID in memory.

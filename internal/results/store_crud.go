@@ -12,9 +12,12 @@ import (
 	sqlite3 "modernc.org/sqlite/lib"
 )
 
-const insertResultSQL = `INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms,
-	loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+const (
+	insertResultColumns = `INSERT INTO results (id, download_mbps, upload_mbps, latency_ms, jitter_ms,
+	loaded_latency_ms, bufferbloat_grade, ipv4, ipv6, server_name, created_at)`
+	insertResultSQL  = insertResultColumns + ` VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	insertMetricsSQL = insertResultColumns + ` VALUES (?, ?, ?, ?, ?, ?, '', '', '', '', ?)`
+)
 
 // modernc builds column names and declared types on every query, even for
 // prepared statements. Scan is positional, so use one-byte aliases. SQLite's
@@ -65,6 +68,20 @@ func (s *Store) insertResultWithRetry(
 	busyDeadline time.Time,
 ) error {
 	err := s.retryWrite(ctx, busyDeadline, func() error {
+		if r.BufferbloatGrade == "" && r.IPv4 == "" && r.IPv6 == "" && r.ServerName == "" {
+			// The write slot serializes first use. As with theme writes,
+			// DB.Close releases the statement with its connections.
+			if s.insertMetrics == nil {
+				stmt, err := s.db.PrepareContext(ctx, insertMetricsSQL)
+				if err != nil {
+					return err
+				}
+				s.insertMetrics = stmt
+			}
+			_, err := s.insertMetrics.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
+				r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, now)
+			return err
+		}
 		_, err := s.insert.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
 			r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, r.BufferbloatGrade,
 			r.IPv4, r.IPv6, r.ServerName, now)

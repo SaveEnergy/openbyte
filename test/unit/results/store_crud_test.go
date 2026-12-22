@@ -12,18 +12,31 @@ import (
 func TestStoreSaveAndGet(t *testing.T) {
 	store := tempStore(t, 100)
 
-	r := results.Result{
-		DownloadMbps:     123.4,
-		UploadMbps:       56.7,
-		LatencyMs:        12.345678901234567,
-		JitterMs:         0.000000000123456789,
-		LoadedLatencyMs:  25.0,
-		BufferbloatGrade: "A",
-		IPv4:             "1.2.3.4",
-		IPv6:             "::1",
-		ServerName:       "Test Server",
+	metrics := results.Result{
+		DownloadMbps:    123.4,
+		UploadMbps:      56.7,
+		LatencyMs:       12.345678901234567,
+		JitterMs:        0.000000000123456789,
+		LoadedLatencyMs: 25.0,
 	}
+	full := metrics
+	full.BufferbloatGrade = "A"
+	full.IPv4 = "1.2.3.4"
+	full.IPv6 = "::1"
+	full.ServerName = "Test Server"
 
+	// Either statement must preserve all measurements. Any single text
+	// field must select the full insert, even between metrics-only saves.
+	for _, r := range []results.Result{
+		full, metrics, {BufferbloatGrade: "B"}, {IPv4: full.IPv4},
+		{IPv6: full.IPv6}, {ServerName: full.ServerName}, metrics,
+	} {
+		checkSavedResult(t, store, r)
+	}
+}
+
+func checkSavedResult(t *testing.T, store *results.Store, r results.Result) {
+	t.Helper()
 	id, err := store.Save(context.Background(), r)
 	if err != nil {
 		t.Fatalf(storeSaveFmt, err)
