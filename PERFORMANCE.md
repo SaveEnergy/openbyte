@@ -439,6 +439,13 @@ can reuse the connection goroutine, so it inserts directly when no other
 insert is active. Overlapping saves share the same writer. Each insert
 keeps its own request context and commits independently. The caller waits
 for the result and handles busy retries so backoff does not stall other writes.
+
+When a client cancels a share request before processing starts or while
+its store operation is waiting, the result handler aborts the response
+through `net/http`. These cancellations skip the access log and save warning.
+An insert that already succeeded keeps its share ID and follows the normal
+response path. Storage failures and retry timeouts retain their error responses.
+
 When the grade, both addresses and server name are empty, SQLite uses
 an insert with four literal empty strings. The first such save prepares
 the statement for reuse. `BenchmarkStoreSave` exercises the full insert

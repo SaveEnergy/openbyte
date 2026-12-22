@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -103,6 +104,11 @@ func decodeResult(w http.ResponseWriter, r *http.Request) (saveResultRequest, er
 }
 
 func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
+	if r.Context().Err() == context.Canceled {
+		httpbody.Abort(w, r)
+		panic(http.ErrAbortHandler)
+	}
+
 	if contentType := r.Header.Get(headerContentType); contentType != "" && !isJSONContentType(contentType) {
 		httpbody.DrainAndClose(w, r)
 		unsupportedResultType.write(w)
@@ -157,6 +163,7 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 		ServerName:       req.ServerName,
 	})
 	if err != nil {
+		abortCanceledResult(r, err)
 		slog.Warn("results: save failed", "error", err)
 		respondStoreError(w, err, saveResultFailed)
 		return
@@ -193,6 +200,11 @@ func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A canceled lookup need not join the HTTP/2 reader queue.
+	if r.Context().Err() == context.Canceled {
+		panic(http.ErrAbortHandler)
+	}
+
 	// Only HTTP/2 starts a fresh goroutine for each request.
 	get := h.store.Get
 	if r.ProtoMajor == 2 {
@@ -200,6 +212,7 @@ func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := get(r.Context(), id)
 	if err != nil {
+		abortCanceledResult(r, err)
 		respondStoreError(w, err, readResultFailed)
 		return
 	}
@@ -414,4 +427,12 @@ func respondStoreError(w http.ResponseWriter, err error, fallback resultErrorRes
 		return
 	}
 	fallback.write(w)
+}
+
+// Only abort when both the request and its store operation were canceled.
+// Returning without a response would let net/http send an implicit 200.
+func abortCanceledResult(r *http.Request, err error) {
+	if r.Context().Err() == context.Canceled && errors.Is(err, context.Canceled) {
+		panic(http.ErrAbortHandler)
+	}
 }

@@ -36,6 +36,13 @@ func lookupResultSQL(dbPath string) string {
 	return metrics + `+bufferbloat_grade AS g, +ipv4 AS "4", +ipv6 AS "6", +server_name AS s` + lookup
 }
 
+// A burst of canceled requests can leave many workers returning the
+// same error. Keep its operation and cause without formatting it per call.
+var (
+	errInsertCanceled = fmt.Errorf("insert result: %w", context.Canceled)
+	errQueryCanceled  = fmt.Errorf("query result: %w", context.Canceled)
+)
+
 func (s *Store) Save(ctx context.Context, r Result) (string, error) {
 	return s.save(ctx, r, false)
 }
@@ -63,7 +70,7 @@ func (s *Store) save(ctx context.Context, r Result, queued bool) (string, error)
 		if insertErr == nil {
 			return id, nil
 		}
-		if isUniqueViolation(insertErr) {
+		if insertErr != errInsertCanceled && isUniqueViolation(insertErr) {
 			continue
 		}
 		return "", insertErr
@@ -113,6 +120,9 @@ func (s *Store) insertResultWithRetry(
 		}
 	})
 	if err != nil {
+		if err == context.Canceled {
+			return errInsertCanceled
+		}
 		return fmt.Errorf("insert result: %w", err)
 	}
 	return nil
@@ -216,8 +226,8 @@ func isUniqueViolation(err error) bool {
 }
 
 func isBusyError(err error) bool {
-	// An empty query needs neither a driver error lookup nor a message scan.
-	if err == sql.ErrNoRows {
+	// Neither a miss nor a cancellation needs a driver lookup or message scan.
+	if err == sql.ErrNoRows || err == context.Canceled {
 		return false
 	}
 	var sqliteErr *sqlite.Error
@@ -288,6 +298,9 @@ func (s *Store) get(ctx context.Context, id string, done chan lookupReply) (*Res
 		}
 	})
 	if err != nil {
+		if err == context.Canceled {
+			return nil, errQueryCanceled
+		}
 		return nil, fmt.Errorf("query result: %w", err)
 	}
 	return result, nil

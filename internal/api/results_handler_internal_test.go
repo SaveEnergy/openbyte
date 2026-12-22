@@ -1,13 +1,16 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -166,6 +169,70 @@ func TestCreatedResultResponse(t *testing.T) {
 	if rec.Code != http.StatusInternalServerError || rec.Body.String() != `{"error":"failed to save result"}` {
 		t.Fatalf("unexpected invalid ID response %d %q", rec.Code, rec.Body.String())
 	}
+}
+
+type cancelOnResultRead struct {
+	io.Reader
+	cancel context.CancelFunc
+}
+
+func (r cancelOnResultRead) Read(p []byte) (int, error) {
+	r.cancel()
+	return r.Reader.Read(p)
+}
+
+func TestCanceledResultRequestsAbortWithoutLoggingFailure(t *testing.T) {
+	store, err := results.New(filepath.Join(t.TempDir(), "results.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	h := NewRouter(nil, store).SetupRoutes()
+	var logs bytes.Buffer
+	useAccessLogger(t, slog.NewTextHandler(&logs, nil))
+	for _, name := range []string{"get", "save", "cancel during decode"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/results", strings.NewReader("{}"))
+			if name == "get" {
+				req = httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/results/AbCd2345", nil)
+			}
+			if name == "cancel during decode" {
+				req.Body = io.NopCloser(cancelOnResultRead{req.Body, cancel})
+			} else {
+				cancel()
+			}
+			rec := httptest.NewRecorder()
+			rec.Code = 0
+			logs.Reset()
+			defer func() {
+				if got := recover(); got != http.ErrAbortHandler {
+					t.Errorf("panic = %v, want http.ErrAbortHandler", got)
+				}
+				if rec.Code != 0 || rec.Body.Len() != 0 || logs.Len() != 0 {
+					t.Errorf("unexpected response %d %q or logs %q", rec.Code, rec.Body, &logs)
+				}
+			}()
+			h.ServeHTTP(rec, req)
+		})
+	}
+}
+
+func TestAbortCanceledResultRequiresBothCancellations(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/results/AbCd2345", nil)
+	abortCanceledResult(req, context.Canceled)
+	ctx, cancel := context.WithCancel(req.Context())
+	cancel()
+	req = req.WithContext(ctx)
+	abortCanceledResult(req, results.ErrStoreRetryable)
+	abortCanceledResult(req, context.DeadlineExceeded)
+	defer func() {
+		if got := recover(); got != http.ErrAbortHandler {
+			t.Errorf("panic = %v, want http.ErrAbortHandler", got)
+		}
+	}()
+	abortCanceledResult(req, errors.Join(errors.New("query result"), context.Canceled))
 }
 
 func TestRetryableStoreErrorsMapToServiceUnavailable(t *testing.T) {

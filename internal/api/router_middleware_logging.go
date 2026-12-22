@@ -130,6 +130,11 @@ func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 
 		start := time.Now()
 		rw := accessLogWriters.Get().(*accessLogWriter)
+		// A handler may abort through http.ErrAbortHandler.
+		defer func() {
+			*rw = accessLogWriter{}
+			accessLogWriters.Put(rw)
+		}()
 		rw.ResponseWriter = w
 		rw.statusCode = http.StatusOK
 		upload := strings.HasSuffix(path, "/upload")
@@ -141,11 +146,7 @@ func (r *Router) LoggingMiddleware(next http.Handler) http.Handler {
 		}
 		duration := time.Since(start)
 
-		// Copy the log fields before releasing all request-specific references.
 		status, key, addr := rw.statusCode, rw.clientIP, rw.clientAddr
-		*rw = accessLogWriter{}
-		accessLogWriters.Put(rw)
-
 		if upload && status < http.StatusBadRequest && duration < uploadRequestLogMinDuration {
 			return
 		}
