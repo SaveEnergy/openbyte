@@ -25,6 +25,7 @@ services:
       - GLOBAL_RATE_LIMIT
       - MAX_TEST_DURATION
       - MAX_STORED_RESULTS
+      - RESULT_RETENTION_DAYS
     volumes:
       - openbyte-data:/app/data
       - ${BRAND_ASSETS_DIR:-../branding}:/app/branding:ro

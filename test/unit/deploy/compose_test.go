@@ -94,6 +94,7 @@ func TestComposeUsesCanonicalContainerContract(t *testing.T) {
 		"GLOBAL_RATE_LIMIT",
 		"MAX_TEST_DURATION",
 		"MAX_STORED_RESULTS",
+		"RESULT_RETENTION_DAYS",
 	}
 	if got := composeEnvironmentEntries(t, compose); !slices.Equal(got, wantEnvironment) {
 		t.Fatalf("Compose environment = %q, want explicit overrides %q", got, wantEnvironment)
@@ -121,6 +122,7 @@ func TestExampleEnvDefersRuntimeDefaultsToBinary(t *testing.T) {
 		"\nGLOBAL_RATE_LIMIT=",
 		"\nMAX_TEST_DURATION=",
 		"\nMAX_STORED_RESULTS=",
+		"\nRESULT_RETENTION_DAYS=",
 		"\nDATA_DIR=",
 		"\nTLS_CERT_FILE=",
 		"\nTLS_KEY_FILE=",

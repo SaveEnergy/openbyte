@@ -12,10 +12,12 @@ test.describe("Privacy page", () => {
         name: "Privacy and data handling",
       }),
     ).toBeVisible();
-    await expect(page.locator(".legal-section")).toHaveCount(10);
-    await expect(
-      page.getByText(/not a complete operator-specific notice/),
-    ).toBeVisible();
+    const article = page.getByRole("article");
+    await expect(article).toContainText("only when you choose Share");
+    await expect(article).toContainText("Anyone with the link");
+    await expect(article).toContainText("90 days by default");
+    await expect(article).toContainText("10 minutes of inactivity");
+    await expect(article).not.toContainText(/proxy|operator-specific|Article 13/i);
     await expect(page.locator('main a[href="/impressum"]')).toHaveCount(0);
   });
 
@@ -52,6 +54,10 @@ test.describe("Privacy page in German", () => {
     await expect(
       page.getByRole("heading", { name: "Ergebnis teilen" }),
     ).toBeVisible();
+    const article = page.getByRole("article");
+    await expect(article).toContainText("Alle mit diesem Link");
+    await expect(article).toContainText("standardmäßig 90 Tage");
+    await expect(article).not.toContainText(/Proxy|Artikel 13|Art\. 13/i);
     await expect(page.locator('.footer-links a[href="/privacy"]')).toHaveText(
       "Datenschutz",
     );

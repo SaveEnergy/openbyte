@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/saveenergy/openbyte/internal/config"
 )
 
 const (
-	retentionDays   = 90
 	cleanupInterval = 1 * time.Hour
 	// At this capacity a full count can outgrow SQLite's page cache.
 	// Avoid the extra query for small stores that need frequent trims.
@@ -22,10 +24,7 @@ const resultLimitSQL = `coalesce((SELECT max_results FROM site_settings WHERE id
 
 func (s *Store) cleanup() {
 	ctx := context.Background()
-	cutoff := time.Now().UTC().Add(-retentionDays * 24 * time.Hour)
-	res, err := s.execCleanup(ctx,
-		`SELECT EXISTS(SELECT 1 FROM results WHERE created_at < ?)`,
-		`DELETE FROM results WHERE created_at < ?`, cutoff)
+	res, err := s.expireResults(ctx)
 	if err != nil {
 		slog.Warn("results cleanup (age) failed", "error", err)
 	} else {
@@ -61,6 +60,29 @@ func (s *Store) cleanup() {
 	}
 }
 
+func (s *Store) expireResults(ctx context.Context) (sql.Result, error) {
+	const daysSQL = `coalesce((SELECT retention_days FROM site_settings WHERE id = 1), ?)`
+	var days int
+	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
+		return s.db.QueryRowContext(ctx, `SELECT `+daysSQL, s.retentionDays).Scan(&days)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if days < 1 || days > config.MaxResultRetentionDays {
+		return nil, errors.New("invalid result retention period")
+	}
+
+	// Bind a time.Time as before so SQLite uses the creation-time index and
+	// the driver's timestamp format. If the policy changes while we wait for
+	// a writer, skip this pass instead of deleting against a stale cutoff.
+	cutoff := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+	const expired = `created_at < ? AND ` + daysSQL + ` = ?`
+	return s.execCleanup(ctx,
+		`SELECT EXISTS(SELECT 1 FROM results WHERE `+expired+`)`,
+		`DELETE FROM results WHERE `+expired, cutoff, s.retentionDays, days)
+}
+
 // Distinct integer rowids give an upper bound on the number of rows.
 // Separate min and max queries let SQLite seek to the two endpoints.
 // Gaps can only widen the span. An inconclusive or failed check falls
@@ -77,13 +99,13 @@ func (s *Store) rowIDSpanFits(ctx context.Context) bool {
 // On the first busy response, check the committed WAL snapshot without
 // holding the local write slot. Only skip a confirmed no-op. Retries run
 // the original DELETE, which re-evaluates the limit against current data.
-func (s *Store) execCleanup(ctx context.Context, pending, deletion string, arg any) (sql.Result, error) {
+func (s *Store) execCleanup(ctx context.Context, pending, deletion string, args ...any) (sql.Result, error) {
 	var result sql.Result
 	checked := false
 	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
 		err := s.withWriteSlot(ctx, func() error {
 			var err error
-			result, err = s.db.ExecContext(ctx, deletion, arg)
+			result, err = s.db.ExecContext(ctx, deletion, args...)
 			return err
 		})
 		if err == nil || checked || !isBusyError(err) {
@@ -91,7 +113,7 @@ func (s *Store) execCleanup(ctx context.Context, pending, deletion string, arg a
 		}
 		checked = true
 		var needed bool
-		if readErr := s.db.QueryRowContext(ctx, pending, arg).Scan(&needed); readErr == nil && !needed {
+		if readErr := s.db.QueryRowContext(ctx, pending, args...).Scan(&needed); readErr == nil && !needed {
 			result = driver.RowsAffected(0)
 			return nil
 		}

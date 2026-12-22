@@ -63,6 +63,18 @@ func (r *Router) adminSettings(w http.ResponseWriter, req *http.Request) {
 		adminError(w, "settings have changed", http.StatusPreconditionFailed)
 		return
 	}
+	if req.Method == http.MethodPut {
+		// Clients predating this field must never shorten retention as a side
+		// effect of an unrelated edit. Resolve omission under the write lock.
+		if active.ResultRetentionDays == 0 {
+			active.ResultRetentionDays = prev.settings.Active.ResultRetentionDays
+		}
+		if active.Validate() != nil {
+			r.settingsMu.Unlock()
+			adminError(w, "invalid settings", http.StatusBadRequest)
+			return
+		}
+	}
 	defaults := prev.settings.Defaults
 	state := settingsState{Active: active, Defaults: defaults, Customized: active != defaults}
 	err := r.resultsHandler.store.SaveSettings(req.Context(), active, defaults)
@@ -99,8 +111,8 @@ func readSettings(w http.ResponseWriter, req *http.Request) (config.ServerSettin
 		return settings, false
 	}
 	_ = controller.SetReadDeadline(time.Time{})
-	// PUT is a full replacement. Missing or null URLs must not silently
-	// disable an operator's legal notices. All other fields require nonzero values.
+	// Missing or null URLs must not silently disable legal notices. Reserve
+	// zero for omitted retention in older requests. Explicit null and zero fail.
 	var fields map[string]jsontext.Value
 	if jsonv2.Unmarshal(body, &fields) != nil || fields["privacyUrl"].Kind() != '"' || fields["impressumUrl"].Kind() != '"' ||
 		jsonv2.Unmarshal(body, &settings, jsonv2.RejectUnknownMembers(true)) != nil {
@@ -110,7 +122,7 @@ func readSettings(w http.ResponseWriter, req *http.Request) (config.ServerSettin
 	settings.ServerName = strings.TrimSpace(settings.ServerName)
 	settings.PrivacyURL = strings.TrimSpace(settings.PrivacyURL)
 	settings.ImpressumURL = strings.TrimSpace(settings.ImpressumURL)
-	if settings.Validate() != nil {
+	if _, sent := fields["resultRetentionDays"]; sent && settings.ResultRetentionDays == 0 {
 		adminError(w, "invalid settings", http.StatusBadRequest)
 		return settings, false
 	}

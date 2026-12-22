@@ -2,7 +2,12 @@ package config
 
 import "time"
 
-const DefaultServerName = "openByte Server"
+const (
+	DefaultServerName          = "openByte Server"
+	DefaultResultRetentionDays = 90
+	// Cleanup subtracts whole 24-hour periods from the current UTC time.
+	MaxResultRetentionDays = int((1<<63 - 1) / (24 * time.Hour))
+)
 
 type Config struct {
 	Port        string
@@ -29,9 +34,10 @@ type Config struct {
 	TrustProxyHeaders bool
 	TrustedProxyCIDRs []string
 
-	WebRoot          string
-	DataDir          string
-	MaxStoredResults int
+	WebRoot             string
+	DataDir             string
+	MaxStoredResults    int
+	ResultRetentionDays int
 
 	BrandPrimaryColorDark    string
 	BrandPrimaryColorLight   string
@@ -64,6 +70,7 @@ func DefaultConfig() *Config {
 		MaxConcurrentPerIP:     64,
 		DataDir:                "./data",
 		MaxStoredResults:       10000,
+		ResultRetentionDays:    DefaultResultRetentionDays,
 		HTTP2Enabled:           true,
 	}
 }

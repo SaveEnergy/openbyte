@@ -21,6 +21,7 @@ type ServerSettings struct {
 	RateLimitPerIP         int    `json:"rateLimitPerIp"`
 	GlobalRateLimit        int    `json:"globalRateLimit"`
 	MaxStoredResults       int    `json:"maxStoredResults"`
+	ResultRetentionDays    int    `json:"resultRetentionDays"`
 }
 
 func (c *Config) ServerSettings() ServerSettings {
@@ -38,6 +39,7 @@ func (c *Config) ServerSettings() ServerSettings {
 		RateLimitPerIP:         c.RateLimitPerIP,
 		GlobalRateLimit:        c.GlobalRateLimit,
 		MaxStoredResults:       c.MaxStoredResults,
+		ResultRetentionDays:    c.ResultRetentionDays,
 	}
 }
 
@@ -46,6 +48,7 @@ func (s ServerSettings) Validate() error {
 	// rate-limiter arithmetic, including on 32-bit hosts.
 	if s.MaxTestDurationSeconds < 1 || s.MaxTestDurationSeconds > math.MaxInt32 ||
 		s.MaxConcurrentTransfers > math.MaxInt32 || s.MaxConcurrentPerIP > math.MaxInt32 ||
+		s.ResultRetentionDays < 1 || s.ResultRetentionDays > MaxResultRetentionDays ||
 		s.MaxStoredResults < 1 || s.MaxStoredResults > math.MaxInt32 ||
 		s.GlobalRateLimit > min(math.MaxInt32, math.MaxInt/20) {
 		return errors.New("invalid server limit")

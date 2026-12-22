@@ -17,6 +17,7 @@ async function startEditor(info, token) {
     ...process.env,
     BIND_ADDRESS: "127.0.0.1", PORT: port,
     DATA_DIR: path.join(info.outputDir, "data"),
+    RESULT_RETENTION_DAYS: "90",
     THEME_ADMIN_TOKEN_SHA256: createHash("sha256").update(token).digest("hex"),
   };
   const server = spawn(binary, [], { env: processEnv, stdio: "ignore" });
@@ -279,6 +280,13 @@ test("server settings apply independently of draft themes and warn before reduci
     await expect(page.locator("#saveSettings")).toBeDisabled();
     await page.fill("#privacyUrl", "https://example.org/privacy");
     await page.fill("#impressumUrl", "https://example.org/imprint");
+    const retention = page.getByLabel("Retention (days)");
+    await expect(retention).toHaveValue("90");
+    for (const invalid of ["0", "1.5", "106752"]) {
+      await retention.fill(invalid);
+      await expect(page.locator("#saveSettings")).toBeDisabled();
+    }
+    await retention.fill("30");
     await page.fill("#maxStoredResults", "42");
     await page.click("#appearanceTab");
     await expect(page.locator('[data-theme-id="feldberg"]')).toHaveAttribute("aria-pressed", "true");
@@ -289,6 +297,7 @@ test("server settings apply independently of draft themes and warn before reduci
     page.once("dialog", (dialog) => { message = dialog.message(); return dialog.dismiss(); });
     await page.click("#saveSettings");
     expect(message).toContain("42");
+    expect(message).toContain("30 days");
     expect(await ping()).toBe(original);
     page.once("dialog", (dialog) => dialog.accept());
     await page.click("#saveSettings");
@@ -303,6 +312,12 @@ test("server settings apply independently of draft themes and warn before reduci
     await expect(page.locator("#published")).toContainText("Classic");
     await page.click("#settingsTab");
     await expect(page.locator("#serverName")).toHaveValue("Berlin & West");
+    await expect(retention).toHaveValue("30");
+    await page.locator(".settings-grid > div:has(#resultRetentionDays) button").click();
+    await expect(retention).toHaveValue("90");
+    await retention.fill("120");
+    await page.click("#saveSettings");
+    await expect(page.locator("#settingsStatus")).toContainText("saved");
     await page.setViewportSize({ width: 320, height: 800 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     const endpoint = url + "/api/v1/admin/settings";
@@ -316,8 +331,10 @@ test("server settings apply independently of draft themes and warn before reduci
     expect(await ping()).toBe("Hamburg");
     await page.click("#reloadSettings");
     await expect(page.locator("#serverName")).toHaveValue("Hamburg");
-    page.once("dialog", (dialog) => dialog.accept());
+    page.once("dialog", (dialog) => { message = dialog.message(); return dialog.accept(); });
     await page.click("#resetSettings");
+    expect(message).toContain("90 days");
+    await expect(retention).toHaveValue("90");
     await expect(page.locator("#serverName")).toHaveValue(original);
     expect(await ping()).toBe(original);
     await page.evaluate(() => localStorage.setItem("openbyte-language", "de"));
@@ -326,6 +343,7 @@ test("server settings apply independently of draft themes and warn before reduci
     await page.click("#login button");
     await page.getByRole("button", { name: "Servereinstellungen" }).click();
     await expect(page.getByLabel("Servername")).toHaveValue(original);
+    await expect(page.getByLabel("Aufbewahrungsdauer (Tage)")).toHaveValue("90");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     expect(errors).toEqual([]);
   } finally {

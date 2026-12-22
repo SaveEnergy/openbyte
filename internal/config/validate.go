@@ -81,6 +81,9 @@ func (c *Config) validateProxyAndStorage() error {
 	if c.MaxStoredResults <= 0 {
 		return fmt.Errorf("max stored results must be > 0")
 	}
+	if c.ResultRetentionDays < 1 || c.ResultRetentionDays > MaxResultRetentionDays {
+		return fmt.Errorf("result retention days must be between 1 and %d", MaxResultRetentionDays)
+	}
 	if len(c.TrustedProxyCIDRs) > 0 {
 		for _, entry := range c.TrustedProxyCIDRs {
 			if _, _, err := net.ParseCIDR(entry); err != nil {

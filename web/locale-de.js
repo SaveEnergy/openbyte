@@ -124,38 +124,29 @@ const privacy = {
   "privacy.meta.title": "openByte — Datenschutz",
   "privacy.heading": "Datenschutz und Datenverarbeitung",
   "privacy.intro":
-    "Diese technische Zusammenfassung erklärt, welche Daten die openByte-Anwendung selbst verarbeitet und welche Daten auf Ihrem Gerät bleiben.",
-  "privacy.updated": "Stand: 17. Juli 2026",
-  "privacy.scope.heading": "Zu dieser technischen Zusammenfassung",
+    "Ihr Browser berechnet das Testergebnis. Erst wenn Sie „Teilen“ wählen, speichert der Server das Ergebnis zusammen mit den beim Test angezeigten IP-Adressen.",
+  "privacy.updated": "Stand 22. Dezember 2026",
+  "privacy.scope.heading": "Beim Öffnen der Testseite",
   "privacy.scope.body":
-    "openByte ist selbst gehostete Software. Diese integrierte Seite ist daher keine vollständige, betreiberspezifische Information nach Art. 13 DSGVO. Der Betreiber muss eigene Datenschutzhinweise veröffentlichen und kann /privacy dorthin weiterleiten.",
-  "privacy.operator.heading": "Betreiberspezifische Datenschutzhinweise",
-  "privacy.operator.body":
-    "Vollständige betreiberspezifische Datenschutzhinweise müssen den Verantwortlichen und seine Kontaktdaten, gegebenenfalls den Datenschutzbeauftragten, Zwecke und Rechtsgrundlagen, gegebenenfalls berechtigte Interessen sowie das Beschwerderecht bei einer Aufsichtsbehörde nennen.",
-  "privacy.test.heading": "Anfragen, Speedtests und IP-Adressen",
+    "Der Server sieht die IP-Adresse jeder Verbindung. Schon vor dem Test sendet Ihr Browser kurze Anfragen, um die Erreichbarkeit zu prüfen und Ihre öffentlichen IPv4- und IPv6-Adressen anzuzeigen, soweit verfügbar. Anhand der IP-Adresse begrenzt der Server auch gleichzeitige Übertragungen und Anfragen zum Speichern oder Abrufen von Ergebnissen.",
+  "privacy.test.heading": "Während des Speedtests",
   "privacy.test.body":
-    "Bei jeder Anfrage wird die Quell-IP-Adresse zwangsläufig von diesem Server und einem etwaigen Reverse-Proxy verarbeitet. openByte verwendet sie, um zu antworten, die öffentliche IPv4- und IPv6-Adresse anzuzeigen, Übertragungs- und Anfragelimits durchzusetzen und die Dienstkapazität zu schützen. Die Download- und Uploadtests tauschen bedeutungslose Zufallsdaten aus, die verworfen werden. Ein abgeschlossenes Messergebnis wird nur dann in die Ergebnisdatenbank geschrieben, wenn Sie Teilen wählen.",
+    "Ihr Browser und der Server tauschen zufällig erzeugte Daten aus, um die Download- und Uploadgeschwindigkeit zu messen. Für den Upload erzeugt Ihr Browser die Testdaten selbst. Der Server zählt die empfangenen Bytes und verwirft die Daten. Anhand kurzer Anfragen misst Ihr Browser die Antwortzeit (Latenz), ihre Schwankungen (Jitter) und die Latenz unter Last.",
   "privacy.share.heading": "Ergebnis teilen",
   "privacy.share.body":
-    "Erst das Aktivieren von Teilen sendet ein Ergebnis an die Serverdatenbank. Der Eintrag enthält Download, Upload, Latenz, Jitter, Latenz unter Last, Bufferbloat-Bewertung, die angezeigten öffentlichen IPv4- und IPv6-Adressen, den Servernamen und den Zeitpunkt des Teilens. Der zufällige Ergebnislink hat keine Zugriffskontrolle: Wer ihn kennt, kann den Eintrag ansehen.",
-  "privacy.local.heading": "Speicherung auf Ihrem Gerät",
+    "Wenn Sie „Teilen“ wählen, speichert der Server eine Kopie und erstellt einen Link. Alle mit diesem Link sehen die Download- und Uploadgeschwindigkeit, Latenz, Jitter, Latenz unter Last, die Bufferbloat-Note, die angezeigten IP-Adressen, den Servernamen und den Zeitpunkt des Teilens. Die Kopie bleibt auch dann gespeichert, wenn Sie den Dialog schließen oder den Link für sich behalten.",
+  "privacy.retention.heading": "Wie lange Links gültig bleiben",
+  "privacy.retention.body":
+    "Der Server prüft die gespeicherten Ergebnisse beim Start und danach stündlich. Er löscht Ergebnisse, die älter als die eingestellte Aufbewahrungsdauer sind (standardmäßig 90 Tage). Bleiben zu viele Ergebnisse übrig, löscht er die ältesten zuerst. Sobald ein Ergebnis gelöscht ist, funktioniert der Link nicht mehr.",
+  "privacy.local.heading": "Was im Browser bleibt",
   "privacy.local.body":
-    "Sprache und Farbschema werden erst nach Ihrer Auswahl im lokalen Speicher abgelegt. Der Verlauf letzter Tests ist standardmäßig ausgeschaltet; beim Einschalten speichert der Browser die Einstellung und bis zu 10 Ergebnisse (Messwerte, Zeitpunkt und Bewertung), bis Sie die Funktion ausschalten oder Websitedaten löschen. Die lokale Kopie wird nicht automatisch übertragen. Fehlgeschlagene optionale Adressabfragen bleiben nur im Arbeitsspeicher der Seite und werden nicht auf dem Gerät gespeichert.",
+    "Ihr Browser speichert Ihre Auswahl für Sprache und Darstellung. Der lokale Verlauf ist standardmäßig ausgeschaltet. Wenn Sie ihn einschalten, speichert dieser Browser bis zu 10 Tests mit Zeitpunkt, Geschwindigkeiten, Latenz und Bufferbloat-Note. Sie löschen den Verlauf, indem Sie ihn ausschalten oder die Websitedaten löschen. Geteilte Ergebnisse auf dem Server bleiben davon unberührt.",
+  "privacy.logs.heading": "Anfrageprotokolle und Limits",
+  "privacy.logs.body":
+    "Um Fehler und langsame Anfragen zu untersuchen, kann openByte bei API-Anfragen die IP-Adresse, die Anfragemethode, den Pfad, den Antwortstatus und die Dauer protokollieren. Der Pfad kann die Kennung eines geteilten Ergebnisses enthalten. Ping-Anfragen erscheinen nicht im Zugriffsprotokoll. Die Anfragezähler pro IP-Adresse liegen im Arbeitsspeicher. Nach 10 Minuten ohne Aktivität können sie gelöscht werden. Ein Neustart löscht alle Zähler.",
   "privacy.tracking.heading": "Cookies und Tracking",
   "privacy.tracking.body":
-    "openByte setzt keine Cookies, führt kein Analyse- oder Werbetracking durch und bindet keine Ressourcen Dritter ein. Schriften und andere Anwendungsdateien kommen von diesem Server. Erst wenn Sie einem externen Link oder einer vom Betreiber konfigurierten Weiterleitung folgen, wird eine Anfrage an dieses Ziel gesendet.",
-  "privacy.recipients.heading": "Protokolle, Empfänger und Übermittlungen",
-  "privacy.recipients.body":
-    "API-Protokolle können Methode, Pfad, Status, Dauer und IP-Adresse enthalten. Der Betreiber und seine eingesetzten Reverse-Proxy-, Hosting-, Protokollierungs-, Speicher- oder Supportanbieter können Anfragedaten erhalten; wer einen geteilten Ergebnislink kennt, erhält diesen Eintrag. openByte selbst sendet keine Daten an Analyse- oder Werbenetzwerke. Nur der Betreiber kann in seinen vollständigen Hinweisen die tatsächlichen Auftragsverarbeiter, Drittlandübermittlungen und Garantien nennen.",
-  "privacy.retention.heading": "Speicherdauer",
-  "privacy.retention.body":
-    "Übertragene Testdaten werden mit der Anfrage verworfen. IP-Einträge für Anfragelimits bleiben im flüchtigen Arbeitsspeicher; inaktive Einträge können nach 10 Minuten bereinigt werden und verschwinden bei einer späteren Bereinigung oder einem Neustart. Ein stündlicher Vorgang entfernt geteilte Ergebnisse, sobald sie älter als 90 Tage sind; die konfigurierte Höchstzahl kann sie früher entfernen. Betriebsstörungen können die Bereinigung verzögern. Der Betreiber bestimmt die Aufbewahrung von Protokollen und etwaigen Sicherungen und muss diese Fristen in seinen Hinweisen nennen.",
-  "privacy.rights.heading": "Ihre Wahlmöglichkeiten und Rechte",
-  "privacy.rights.body":
-    "Soweit die DSGVO gilt, können Ihnen Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit und Widerspruch sowie ein Beschwerderecht bei einer Datenschutzaufsichtsbehörde zustehen. Richten Sie diese Rechte an den Betreiber aus seinen Hinweisen; weil openByte keine Konten führt, können ein Ergebnislink oder Anfragedetails zur Zuordnung nötig sein. Schalten Sie den Verlauf aus oder löschen Sie Websitedaten, um im Browser gespeicherte Ergebnisse zu entfernen.",
-  "privacy.required.heading": "Erforderliche Daten und automatisierte Entscheidungen",
-  "privacy.required.body":
-    "Eine IP-Adresse ist technisch erforderlich, damit der Server antworten kann; ohne Netzwerkanfrage können Seite und Speedtest nicht bereitgestellt werden. Eine Messung durchzuführen und sie zu teilen ist freiwillig, und openByte begründet keine gesetzliche oder vertragliche Pflicht zur Datenbereitstellung. Es erstellt keine Profile und trifft keine Entscheidung im Sinne des Art. 22 DSGVO.",
+    "openByte stellt Schriften und andere Seiteninhalte selbst bereit. Es verwendet weder Cookies noch Werbetracker oder externe Analysedienste.",
 };
 
 export const de = Object.freeze({

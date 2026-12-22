@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 const (
@@ -18,7 +19,31 @@ type execContexter interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
 
-func migrate(execer execContexter) error {
+func migrate(db *sql.DB) error {
+	if err := createTables(db); err != nil {
+		return err
+	}
+	// Existing installations predate the optional retention column. Never
+	// replace their settings row or delete results during schema migration.
+	ctx := context.Background()
+	return retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
+		var exists bool
+		const probe = `SELECT EXISTS(SELECT 1 FROM pragma_table_info('site_settings') WHERE name = 'retention_days')`
+		if err := db.QueryRowContext(ctx, probe).Scan(&exists); err != nil || exists {
+			return err
+		}
+		_, err := db.ExecContext(ctx, `ALTER TABLE site_settings ADD COLUMN `+retentionColumn)
+		// Another process may have added the same column after the probe.
+		if err != nil && db.QueryRowContext(ctx, probe).Scan(&exists) == nil && exists {
+			return nil
+		}
+		return err
+	})
+}
+
+const retentionColumn = `retention_days INTEGER CHECK(retention_days > 0)`
+
+func createTables(execer execContexter) error {
 	ctx := context.Background()
 	_, err := execWithBusyRetry(ctx, execer, `CREATE TABLE IF NOT EXISTS results (
 		id TEXT PRIMARY KEY,
@@ -81,7 +106,8 @@ func migrate(execer execContexter) error {
 		id INTEGER PRIMARY KEY CHECK(id = 1),
 		server_name TEXT, privacy_url TEXT, impressum_url TEXT,
 		duration_seconds INTEGER, transfers INTEGER, transfers_per_ip INTEGER,
-		rate_per_ip INTEGER, global_rate INTEGER, max_results INTEGER CHECK(max_results > 0)
+		rate_per_ip INTEGER, global_rate INTEGER, max_results INTEGER CHECK(max_results > 0),
+		`+retentionColumn+`
 	)`)
 	return err
 }

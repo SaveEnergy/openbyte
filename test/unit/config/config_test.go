@@ -9,6 +9,27 @@ import (
 	"github.com/saveenergy/openbyte/internal/config"
 )
 
+func TestResultRetentionDays(t *testing.T) {
+	for _, tc := range []struct {
+		env  string
+		want int
+	}{{"", 90}, {"1", 1}, {"365", 365}, {"106751", 106751}, {"106752", 0}, {"-1", 0}, {"0", 0}, {"1.5", 0}} {
+		t.Setenv("RESULT_RETENTION_DAYS", tc.env)
+		cfg := config.DefaultConfig()
+		err := cfg.LoadFromEnv()
+		if err == nil {
+			err = cfg.Validate()
+		}
+		if tc.want == 0 {
+			if err == nil {
+				t.Errorf("accepted RESULT_RETENTION_DAYS=%q", tc.env)
+			}
+		} else if err != nil || cfg.ServerSettings().ResultRetentionDays != tc.want {
+			t.Errorf("RESULT_RETENTION_DAYS=%q: got %d, want %d: %v", tc.env, cfg.ResultRetentionDays, tc.want, err)
+		}
+	}
+}
+
 func TestConfigValidateGlobalRateLimit(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.GlobalRateLimit = 0

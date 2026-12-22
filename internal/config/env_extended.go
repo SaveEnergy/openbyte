@@ -21,7 +21,10 @@ func (c *Config) loadLimitsAndNetworkEnv() error {
 	}
 	setStringEnv("WEB_ROOT", &c.WebRoot)
 	setStringEnv("DATA_DIR", &c.DataDir)
-	return setPositiveIntEnv("MAX_STORED_RESULTS", &c.MaxStoredResults)
+	if err := setPositiveIntEnv("MAX_STORED_RESULTS", &c.MaxStoredResults); err != nil {
+		return err
+	}
+	return setPositiveIntEnv("RESULT_RETENTION_DAYS", &c.ResultRetentionDays)
 }
 
 func (c *Config) loadTLSEnv() {

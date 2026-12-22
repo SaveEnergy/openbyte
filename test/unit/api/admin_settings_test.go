@@ -64,6 +64,11 @@ func TestAdminSettingsGuardAndValidation(t *testing.T) {
 		replace(`"maxConcurrentPerIp":64`, `"maxConcurrentPerIp":0`),
 		replace(`"globalRateLimit":1000`, `"globalRateLimit":99`),
 		replace(`"maxStoredResults":10000`, `"maxStoredResults":-1`),
+		replace(`"resultRetentionDays":90`, `"resultRetentionDays":null`),
+		replace(`"resultRetentionDays":90`, `"resultRetentionDays":0`),
+		replace(`"resultRetentionDays":90`, `"resultRetentionDays":-1`),
+		replace(`"resultRetentionDays":90`, `"resultRetentionDays":1.5`),
+		replace(`"resultRetentionDays":90`, `"resultRetentionDays":106752`),
 	} {
 		got := themeRequest(h, "PUT", settingsPath, testToken, body)
 		if got.Code != 400 || strings.Contains(got.Body.String(), "secret") {
@@ -101,6 +106,7 @@ func TestAdminSettingsLivePersistenceAndReset(t *testing.T) {
 	values.RateLimitPerIP = 1
 	values.GlobalRateLimit = 2
 	values.MaxStoredResults = 200
+	values.ResultRetentionDays = 180
 	put := func() *httptest.ResponseRecorder {
 		return themeRequest(h, "PUT", settingsPath, testToken, settingsJSON(t, values))
 	}
@@ -141,7 +147,9 @@ func TestAdminSettingsLivePersistenceAndReset(t *testing.T) {
 		t.Fatal("new result quota is not active")
 	}
 	values.ServerName = "Brooklyn"
-	if put().Code != 200 || get(result).Code != 429 {
+	// An older client can rename the server without overwriting the new setting.
+	legacy := strings.Replace(settingsJSON(t, values), `,"resultRetentionDays":180`, "", 1)
+	if themeRequest(h, "PUT", settingsPath, testToken, legacy).Code != 200 || get(result).Code != 429 {
 		t.Fatal("editing the name must not replenish the results quota")
 	}
 	// Unchanged fields follow a new environment on restart. A deliberately
@@ -163,6 +171,9 @@ func TestAdminSettingsLivePersistenceAndReset(t *testing.T) {
 	}
 	if got := themeRequest(h, "DELETE", settingsPath, testToken, ""); got.Code != 200 || get("/branding.css").Body.String() != original || get("/impressum").Code != 404 {
 		t.Fatal("reset affected appearance or retained legal link")
+	}
+	if err := json.Unmarshal(themeRequest(h, "GET", settingsPath, testToken, "").Body.Bytes(), &state); err != nil || state.Active != cfg.ServerSettings() || state.Customized {
+		t.Fatalf("reset state: %+v %v", state, err)
 	}
 	for _, path := range []string{"/privacy", "/privacy.html", "/privacy/"} {
 		if get(path).Header().Get("Location") != cfg.PrivacyURL {

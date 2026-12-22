@@ -41,7 +41,7 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 	var handlers api.StoreHandlers
 	var err error
 	startup.Go(func() {
-		resultsStore, err = results.New(cfg.DataDir+"/results.db", cfg.MaxStoredResults)
+		resultsStore, err = results.NewWithRetention(cfg.DataDir+"/results.db", cfg.MaxStoredResults, cfg.ResultRetentionDays)
 		if err == nil {
 			handlers = api.PrepareStoreHandlers(cfg, resultsStore)
 		}
@@ -54,7 +54,8 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 	}
 	slog.Info("Results store opened",
 		"path", cfg.DataDir+"/results.db",
-		"default_max_results", cfg.MaxStoredResults)
+		"default_max_results", cfg.MaxStoredResults,
+		"default_result_retention_days", cfg.ResultRetentionDays)
 
 	router := newRouter(handlers)
 	return router.SetupRoutes(), resultsStore, nil

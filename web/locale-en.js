@@ -120,38 +120,29 @@ const privacy = {
   "privacy.meta.title": "openByte — Privacy",
   "privacy.heading": "Privacy and data handling",
   "privacy.intro":
-    "This technical summary explains what the openByte application itself processes and what stays on your device.",
-  "privacy.updated": "Last updated: 17 July 2026",
-  "privacy.scope.heading": "About this technical summary",
+    "Your browser calculates your speed test result. The server saves the result only when you choose Share. A shared result includes the IP addresses shown with your test.",
+  "privacy.updated": "Updated 22 December 2026",
+  "privacy.scope.heading": "When you open the test page",
   "privacy.scope.body":
-    "openByte is self-hosted software, so this built-in page is not a complete operator-specific notice under Article 13 GDPR. The operator must publish its own notice and can configure /privacy to redirect to it.",
-  "privacy.operator.heading": "Operator-specific privacy notice",
-  "privacy.operator.body":
-    "A complete operator-specific privacy notice must identify the controller and contact details, any data protection officer, the purposes and legal bases, applicable legitimate interests, and the right to complain to a supervisory authority.",
-  "privacy.test.heading": "Requests, speed tests, and IP addresses",
+    "The server sees the IP address used for each connection. Before you start a test, your browser sends short requests to check availability and display your public IPv4 and IPv6 addresses where available. The server also uses IP addresses to limit simultaneous transfers and requests to save or view results.",
+  "privacy.test.heading": "During a speed test",
   "privacy.test.body":
-    "Every request necessarily exposes its source IP address to this server and any reverse proxy. openByte uses it to answer the request, display the public IPv4 and IPv6 addresses, enforce transfer and request limits, and protect service capacity. The download and upload tests exchange meaningless random bytes that are discarded. A completed measurement is not written to the results database unless you choose Share.",
+    "Your browser and the server exchange randomly generated data to measure download and upload speeds. The upload uses test data generated in your browser. The server counts the bytes received and discards the upload. Your browser times small requests to measure latency, how much it varies (jitter) and how it changes under load.",
   "privacy.share.heading": "Sharing a result",
   "privacy.share.body":
-    "Only activating Share sends a result to the server database. The record contains download, upload, latency, jitter, latency under load, bufferbloat grade, the displayed public IPv4 and IPv6 addresses, server name, and the time it was shared. The random result link has no access control: anyone who knows it can view the record.",
-  "privacy.local.heading": "Storage on your device",
+    "Choosing Share saves a copy on the server and creates a link. Anyone with the link can see your download and upload speeds, latency, jitter, latency under load, bufferbloat grade, displayed IP addresses, server name and sharing time. Closing the sharing dialog or deciding against sending the link leaves the saved copy in place.",
+  "privacy.retention.heading": "How long shared links work",
+  "privacy.retention.body":
+    "The server checks saved results when it starts and every hour after that. It deletes results older than the configured retention period (90 days by default). If too many results remain, it deletes the oldest first. A link stops working when its result is deleted.",
+  "privacy.local.heading": "What stays in your browser",
   "privacy.local.body":
-    "Language and theme are stored in local storage only after you select them. Recent-test history is off by default; enabling it stores the setting and up to 10 results (measurements, time, and grade) in this browser until you turn it off or clear site data. The local copy is not transmitted automatically. Failed optional address probes are remembered only in page memory and are not written to device storage.",
+    "Your browser remembers your language and appearance choices. Saving recent results is off by default. If you turn it on, this browser keeps up to 10 tests with the time, speeds, latency and bufferbloat grade. Turning it off or clearing site data deletes this local history. Copies you shared on the server are separate.",
+  "privacy.logs.heading": "Request logs and limits",
+  "privacy.logs.body":
+    "To help diagnose errors and slow requests, openByte can log the IP address, request method, path, response status and duration of API requests. The path can include a shared result ID. The access log skips ping requests. The server keeps request counters per IP address in memory and can remove them after 10 minutes of inactivity. Restarting clears the counters.",
   "privacy.tracking.heading": "Cookies and tracking",
   "privacy.tracking.body":
-    "openByte sets no cookies, performs no analytics or advertising tracking, and embeds no third-party resources. Fonts and other application assets come from this server. Following an external link or an operator-configured redirect sends a request to that destination only after you navigate there.",
-  "privacy.recipients.heading": "Logs, recipients, and transfers",
-  "privacy.recipients.body":
-    "API logs may contain method, path, status, duration, and IP address. The operator and its configured reverse-proxy, hosting, logging, storage, or support providers may receive request data; anyone with a shared-result link receives that record. openByte itself sends no data to analytics or ad networks. Only the operator can name its actual processors, international transfers, and safeguards in its complete notice.",
-  "privacy.retention.heading": "Retention",
-  "privacy.retention.body":
-    "Transfer bytes are discarded with the request. IP rate-limit entries stay in volatile memory; inactive entries become eligible for cleanup after 10 minutes and disappear on later cleanup or a restart. An hourly job removes shared results once they are older than 90 days, and the configured count limit may remove them earlier. Operational failures can delay cleanup. The operator controls log and any backup retention and must disclose those periods in its notice.",
-  "privacy.rights.heading": "Your choices and rights",
-  "privacy.rights.body":
-    "Where GDPR applies, you may have rights to access, rectification, erasure, restriction, data portability, and objection, and to complain to a supervisory authority. Exercise those rights against the operator named in its notice; because openByte has no accounts, a result link or request details may be needed to find data. Turn off recent-test history or clear site data to remove browser-stored results.",
-  "privacy.required.heading": "Required data and automated decisions",
-  "privacy.required.body":
-    "An IP address is technically required for the server to answer; without a network request the page and speed test cannot be provided. Running a measurement and sharing it are optional, and openByte creates no statutory or contractual duty to provide data. It performs no profiling and makes no decision covered by Article 22 GDPR.",
+    "openByte serves its own fonts and page assets. It uses no cookies, advertising trackers or third-party analytics.",
 };
 
 export const en = Object.freeze({

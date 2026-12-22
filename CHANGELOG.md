@@ -9,7 +9,9 @@ in Git history and pull requests, not release notes.
 
 - The existing `/admin` token now also grants access to server settings.
   Administrators can change the name, legal links, transfer limits, shared
-  result request rates and result count limit without a restart. Saved
+  result request rates, count limit and retention period without a restart.
+  The default retention period remains 90 days. Set `RESULT_RETENTION_DAYS`
+  to change the deployment default. Saved
   overrides persist in SQLite and can be reset independently of appearance.
 - An optional, token-protected theme studio at `/admin` previews and publishes
   Classic, Nebelwald and Feldberg, with separate light and dark brand colors
@@ -17,6 +19,8 @@ in Git history and pull requests, not release notes.
 
 ### Changed
 
+- The English and German privacy pages describe how openByte handles data
+  from the first address check through sharing and cleanup.
 - Classic keeps the live speed inside the progress ring and shows the
   public IP disclosure alongside the Share button.
 - Building openByte from source now requires Go 1.27.5 or later.

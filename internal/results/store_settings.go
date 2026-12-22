@@ -17,14 +17,15 @@ func (s *Store) LoadSettings(ctx context.Context, defaults config.ServerSettings
 		return s.db.QueryRowContext(ctx, `SELECT
 			coalesce(server_name, ?), coalesce(privacy_url, ?), coalesce(impressum_url, ?),
 			coalesce(duration_seconds, ?), coalesce(transfers, ?), coalesce(transfers_per_ip, ?),
-			coalesce(rate_per_ip, ?), coalesce(global_rate, ?), coalesce(max_results, ?)
+			coalesce(rate_per_ip, ?), coalesce(global_rate, ?), coalesce(max_results, ?),
+			coalesce(retention_days, ?)
 			FROM site_settings WHERE id = 1`,
 			defaults.ServerName, defaults.PrivacyURL, defaults.ImpressumURL,
 			defaults.MaxTestDurationSeconds, defaults.MaxConcurrentTransfers, defaults.MaxConcurrentPerIP,
-			defaults.RateLimitPerIP, defaults.GlobalRateLimit, defaults.MaxStoredResults).Scan(
+			defaults.RateLimitPerIP, defaults.GlobalRateLimit, defaults.MaxStoredResults, defaults.ResultRetentionDays).Scan(
 			&saved.ServerName, &saved.PrivacyURL, &saved.ImpressumURL,
 			&saved.MaxTestDurationSeconds, &saved.MaxConcurrentTransfers, &saved.MaxConcurrentPerIP,
-			&saved.RateLimitPerIP, &saved.GlobalRateLimit, &saved.MaxStoredResults)
+			&saved.RateLimitPerIP, &saved.GlobalRateLimit, &saved.MaxStoredResults, &saved.ResultRetentionDays)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -57,8 +58,8 @@ func (s *Store) SaveSettings(ctx context.Context, active, defaults config.Server
 		}
 		_, err := s.db.ExecContext(ctx, `INSERT OR REPLACE INTO site_settings
 			(id, server_name, privacy_url, impressum_url, duration_seconds, transfers,
-			transfers_per_ip, rate_per_ip, global_rate, max_results)
-			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			transfers_per_ip, rate_per_ip, global_rate, max_results, retention_days)
+			VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			override(active.ServerName, defaults.ServerName),
 			override(active.PrivacyURL, defaults.PrivacyURL),
 			override(active.ImpressumURL, defaults.ImpressumURL),
@@ -67,7 +68,8 @@ func (s *Store) SaveSettings(ctx context.Context, active, defaults config.Server
 			override(active.MaxConcurrentPerIP, defaults.MaxConcurrentPerIP),
 			override(active.RateLimitPerIP, defaults.RateLimitPerIP),
 			override(active.GlobalRateLimit, defaults.GlobalRateLimit),
-			override(active.MaxStoredResults, defaults.MaxStoredResults))
+			override(active.MaxStoredResults, defaults.MaxStoredResults),
+			override(active.ResultRetentionDays, defaults.ResultRetentionDays))
 		return err
 	})
 }

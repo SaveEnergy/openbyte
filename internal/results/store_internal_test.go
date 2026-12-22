@@ -581,7 +581,7 @@ func TestBusyRetryDelayIsCapped(t *testing.T) {
 func TestMigrateRetriesBusyError(t *testing.T) {
 	execer := &busyOnceExecer{busyQuery: "CREATE TABLE"}
 
-	if err := migrate(execer); err != nil {
+	if err := createTables(execer); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	want := []string{"CREATE TABLE", "CREATE TABLE", "CREATE INDEX", "DROP INDEX", "site_theme", "site_logo", "site_settings"}
@@ -739,6 +739,61 @@ func TestCleanupUsesSavedLimitOnRestartAndReset(t *testing.T) {
 	check(1)
 }
 
+func TestCleanupUsesSavedAgeOnRestartAndReset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "expiry.db")
+	defaults := config.DefaultConfig().ServerSettings()
+	defaults.ResultRetentionDays = 7
+	open := func() *Store {
+		t.Helper()
+		s, err := NewWithRetention(path, defaults.MaxStoredResults, defaults.ResultRetentionDays)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	s := open()
+	ctx := t.Context()
+	for _, age := range []int{1, 10, 60, 120, 200} {
+		id, err := s.Save(ctx, Result{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		created := time.Now().UTC().Add(-time.Duration(age) * 24 * time.Hour)
+		if _, err := s.db.Exec("UPDATE results SET created_at=? WHERE id=?", created, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want int) {
+		t.Helper()
+		var got int
+		if err := s.db.QueryRow("SELECT count(*) FROM results").Scan(&got); err != nil || got != want {
+			t.Fatalf("got %d results, want %d: %v", got, want, err)
+		}
+	}
+	saved := defaults
+	saved.ResultRetentionDays = 180
+	if err := s.SaveSettings(ctx, saved, defaults); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = open()
+	check(4)
+	saved.ResultRetentionDays = 30
+	if err := s.SaveSettings(ctx, saved, defaults); err != nil {
+		t.Fatal(err)
+	}
+	check(4)
+	s.cleanup()
+	check(2)
+	if err := s.SaveSettings(ctx, defaults, defaults); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+	s.cleanup()
+	check(1)
+}
+
 func TestSettingsInheritChangedDefaultsAcrossRestarts(t *testing.T) {
 	store, err := New(filepath.Join(t.TempDir(), "settings.db"), 1000)
 	if err != nil {
@@ -754,6 +809,14 @@ func TestSettingsInheritChangedDefaultsAcrossRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Simulate an existing database from before age was configurable.
+	if _, err := store.db.Exec("ALTER TABLE site_settings DROP COLUMN retention_days"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(store.db); err != nil {
+		t.Fatal(err)
+	}
+	defaults.ResultRetentionDays = 365
 	// The new deployment has a lower global rate than the saved per-IP
 	// override. Only that pair falls back. The server name stays customized.
 	defaults.GlobalRateLimit = 200

@@ -57,9 +57,9 @@ samples latency during transfers to measure bufferbloat.
 ### Server Environment Variables
 
 Environment variables set deployment defaults. The optional [admin panel](DEPLOYMENT.md#administration)
-at `/admin` lets you change [nine server settings](DEPLOYMENT.md#server-settings)
+at `/admin` lets you change [ten server settings](DEPLOYMENT.md#server-settings)
 without restarting. The panel controls the server name, privacy and Impressum
-links, transfer limits, shared-result request rates and stored result count.
+links, transfer limits, shared-result request rates, stored result count and retention period.
 SQLite keeps overrides across deployments. You can restore one field or all
 server defaults independently of appearance. The same admin token grants
 access to both sections. For CI deployments, configure the
@@ -91,7 +91,8 @@ for listener, TLS and profiling overrides.
 | `WEB_ROOT`            | _(embedded)_      | Override path to static web assets (for development)               |
 | `MAX_TEST_DURATION`   | `300s`            | Maximum test duration (whole seconds in Go duration format, at least `1s`) |
 | `DATA_DIR`            | `./data`          | Path to SQLite database directory (official image: `/app/data`)    |
-| `MAX_STORED_RESULTS`  | 10000             | Maximum stored results; results older than 90 days are also purged  |
+| `MAX_STORED_RESULTS`  | 10000             | Maximum shared results kept after cleanup |
+| `RESULT_RETENTION_DAYS` | 90              | Age limit for shared results in whole days (1–106751). Cleanup runs at startup and hourly. |
 | `BIND_ADDRESS`        | `0.0.0.0`         | Address to bind listeners                                          |
 | `PPROF_ENABLED`       | false             | Enable pprof profiling server                                      |
 | `PPROF_ADDR`          | `127.0.0.1:6060`  | pprof server listen address                                        |
@@ -99,7 +100,7 @@ for listener, TLS and profiling overrides.
 | `TLS_AUTO_GEN`        | false             | Generate an ephemeral self-signed localhost certificate for development |
 | `HTTP2_ENABLED`       | true              | Enable HTTP/2 when the server is serving TLS                        |
 
-- The bundled `/privacy` page documents openByte's technical defaults, but
+- The bundled `/privacy` page explains how openByte uses data in a direct deployment, but
   generic self-hosted software cannot identify the controller or choose an
   operator's legal bases, processors, transfers, log/backup retention, DPO, or
   supervisory authority. Public deployments subject to GDPR should set

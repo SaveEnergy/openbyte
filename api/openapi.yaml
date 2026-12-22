@@ -202,9 +202,10 @@ paths:
       requestBody:
         required: true
         description: |
-          Full replacement up to 16384 bytes. Values matching the current
-          deployment defaults inherit future environment changes. Lowering
-          the stored result count can permanently delete results at cleanup.
+          Send the active settings with your edits, up to 16384 bytes.
+          Values matching deployment defaults inherit future environment changes.
+          Lowering the result count or retention period can permanently delete
+          shared results at the next cleanup.
         content:
           application/json:
             schema:
@@ -555,8 +556,16 @@ components:
           description: Shared result requests per minute, at least rateLimitPerIp.
           $ref: "#/components/schemas/ServerLimit"
         maxStoredResults:
-          description: Stored result cap enforced at startup and hourly, in addition to the 90-day age limit.
+          description: Stored result cap applied after age cleanup at startup and hourly.
           $ref: "#/components/schemas/ServerLimit"
+        resultRetentionDays:
+          type: integer
+          minimum: 1
+          maximum: 106751
+          description: |
+            Shared result age limit in whole days. The deployment default is 90
+            unless RESULT_RETENTION_DAYS is set. Older PUT clients can omit this
+            property to preserve the active period.
     LegalUrl:
       type: string
       maxLength: 2048

@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/saveenergy/openbyte/internal/config"
+
 	_ "modernc.org/sqlite" // Registers sqlite driver used by sql.Open("sqlite", ...).
 )
 
@@ -43,12 +45,22 @@ type Store struct {
 	activeInserts atomic.Int64
 	insertBusy    atomic.Pointer[insertConflict]
 	maxResults    int
+	retentionDays int
 	stopCh        chan struct{}
 	wg            sync.WaitGroup
 	closeOnce     sync.Once
 }
 
 func New(dbPath string, maxResults int) (*Store, error) {
+	return NewWithRetention(dbPath, maxResults, config.DefaultResultRetentionDays)
+}
+
+// NewWithRetention opens a store with deployment defaults. Startup cleanup
+// applies any saved overrides before the first request can arrive.
+func NewWithRetention(dbPath string, maxResults, retentionDays int) (*Store, error) {
+	if retentionDays < 1 || retentionDays > config.MaxResultRetentionDays {
+		return nil, errors.New("invalid result retention period")
+	}
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
@@ -97,15 +109,16 @@ func New(dbPath string, maxResults int) (*Store, error) {
 	}
 
 	s := &Store{
-		db:           db,
-		insert:       insert,
-		lookup:       lookup,
-		separateText: separateText,
-		writeSlot:    make(chan struct{}, 1),
-		inserts:      make(chan resultInsert),
-		lookups:      make(chan resultLookup),
-		maxResults:   maxResults,
-		stopCh:       make(chan struct{}),
+		db:            db,
+		insert:        insert,
+		lookup:        lookup,
+		separateText:  separateText,
+		writeSlot:     make(chan struct{}, 1),
+		inserts:       make(chan resultInsert),
+		lookups:       make(chan resultLookup),
+		maxResults:    maxResults,
+		retentionDays: retentionDays,
+		stopCh:        make(chan struct{}),
 	}
 
 	s.cleanup()

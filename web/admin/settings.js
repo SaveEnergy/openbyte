@@ -38,7 +38,7 @@ export function createSettingsEditor(request, de) {
     input.required = type !== "url";
     if (type === "number") {
       input.min = 1;
-      input.max = 2147483647;
+      input.max = id === "resultRetentionDays" ? 106751 : 2147483647;
     } else {
       input.spellcheck = false;
       input.maxLength = type === "url" ? 2048 : 200;
@@ -72,11 +72,12 @@ export function createSettingsEditor(request, de) {
   field(transfers, "maxConcurrentPerIp", de ? "Streams pro IP" : "Streams per IP", "MAX_CONCURRENT_PER_IP");
 
   const results = group(de ? "Geteilte Ergebnisse" : "Shared results", de
-    ? "Anfragen zum Speichern und Abrufen pro Minute. Beim Start und stündlich werden Ergebnisse nach 90 Tagen oder über dem Speicherlimit gelöscht, die ältesten zuerst."
-    : "Requests per minute to save or view results. At startup and hourly, the server removes results older than 90 days and trims the oldest entries above the limit.");
+    ? "Anfragelimits gelten pro Minute. Beim Start und danach stündlich löscht der Server abgelaufene Ergebnisse. Ist das Speicherlimit noch überschritten, löscht er die ältesten zuerst."
+    : "Request limits apply per minute. At startup and then hourly, the server deletes expired results. If the count still exceeds the limit, it deletes the oldest results first.");
   field(results, "rateLimitPerIp", de ? "Anfragen pro IP" : "Requests per IP", "RATE_LIMIT_PER_IP");
   field(results, "globalRateLimit", de ? "Anfragen insgesamt" : "Requests server-wide", "GLOBAL_RATE_LIMIT");
   field(results, "maxStoredResults", de ? "Gespeicherte Ergebnisse" : "Stored results", "MAX_STORED_RESULTS");
+  field(results, "resultRetentionDays", de ? "Aufbewahrungsdauer (Tage)" : "Retention (days)", "RESULT_RETENTION_DAYS");
 
   function status(message, error = false) {
     $("settingsStatus").textContent = message;
@@ -100,7 +101,9 @@ export function createSettingsEditor(request, de) {
       dirty ||= value !== state.active[id];
       restore.hidden = value === state.defaults[id];
       let issue = "";
-      if (id === "globalRateLimit" && value < values.rateLimitPerIp) {
+      if (input.validity.rangeOverflow) {
+        issue = de ? `Höchstens ${input.max} eingeben.` : `Enter a value no greater than ${input.max}.`;
+      } else if (id === "globalRateLimit" && value < values.rateLimitPerIp) {
         issue = de ? "Das Gesamtlimit muss mindestens dem IP-Limit entsprechen." : "The server request limit must cover the per-IP limit.";
       } else if (input.type === "text" && (!value || new TextEncoder().encode(value).length > 200)) {
         issue = de ? "Der Servername muss 1 bis 200 Byte lang sein." : "Enter a server name of 1 to 200 bytes.";
@@ -159,6 +162,12 @@ export function createSettingsEditor(request, de) {
     const values = restore ? state.defaults : draft();
     const warning = [];
     if (restore) warning.push(de ? "Alle Servereinstellungen zurücksetzen? Das Design bleibt erhalten." : "Restore all server settings to deployment defaults? Appearance will stay unchanged.");
+    const days = values.resultRetentionDays;
+    if (days < state.active.resultRetentionDays) {
+      warning.push(de
+        ? `Bei der nächsten Bereinigung werden Ergebnisse, die älter als ${days} ${days === 1 ? "Tag" : "Tage"} sind, unwiderruflich gelöscht. Ihre Links werden ungültig.`
+        : `The next cleanup will permanently delete results older than ${days} ${days === 1 ? "day" : "days"}. Their links will stop working.`);
+    }
     if (values.maxStoredResults < state.active.maxStoredResults) {
       warning.push(de
         ? `Bei der nächsten Bereinigung werden nur die neuesten ${values.maxStoredResults} Ergebnisse behalten. Ältere werden unwiderruflich gelöscht.`

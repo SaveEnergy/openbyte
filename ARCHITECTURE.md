@@ -72,7 +72,7 @@ Measurement pings return only the client IP.
   retaining the existing flow-control windows of 4 MiB minus one byte
   per stream and per connection. Proxy-facing HTTP/1.1 is unaffected.
 - Download/upload handlers enforce bounded concurrency, per-IP limits, configured maximum duration, body deadlines, and body draining on error paths; download chunk requests are also range-checked. Upload bodies are read until EOF or the configured deadline and do not have a byte limit.
-- Results use pure-Go SQLite (`modernc.org/sqlite`) with WAL mode, 90-day retention, max-count cleanup, and cancellation-aware lock retries.
+- Results use pure-Go SQLite (`modernc.org/sqlite`) with WAL mode, configurable retention (90 days by default), max-count cleanup, and cancellation-aware lock retries.
 - The store prepares one insert and one lookup after migration and closes
   both on shutdown. The database pool manages their per-connection handles.
   Each lookup reads the current row, so pruning takes effect immediately.
@@ -87,9 +87,10 @@ Measurement pings return only the client IP.
   handler's pool. Its size stays fixed regardless of body length and rate.
 - Uploads use one deadline timer to unblock stalled bodies, stopped when the request finishes. The earlier of the request deadline and configured duration wins; successful uploads need no waiting goroutine or child context.
 - The environment supplies deployment defaults. The admin settings API can
-  override the nine values in `config.ServerSettings`. A null column in
-  `site_settings` inherits its deployment value. Result cleanup resolves the
-  cap in the deletion statement, including before the router starts.
+  override the ten values in `config.ServerSettings`. A null column in
+  `site_settings` inherits its deployment value. Result cleanup reads
+  the saved retention period even before the router starts. Each deletion
+  verifies the age policy or resolves the count cap in the same statement.
   After a successful write the router atomically publishes the settings,
   ping metadata, redirects, result limiter and transfer limits. Ongoing
   transfers share slot counters and buffers across updates. The editor

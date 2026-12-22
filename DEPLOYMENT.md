@@ -190,7 +190,14 @@ deployment value. Use its default to inherit the deployment link again.
 | `MAX_TEST_DURATION` | Enter whole seconds. The standard browser test requests up to five seconds per transfer. A shorter cap can reject these requests. |
 | `MAX_CONCURRENT_TRANSFERS`, `MAX_CONCURRENT_PER_IP` | The same server-wide and per-IP limits apply independently to downloads and uploads. Existing transfers keep their deadlines and count toward the new limits. |
 | `RATE_LIMIT_PER_IP`, `GLOBAL_RATE_LIMIT` | Requests per minute to save or read shared results. Changing either rate refills the public request budgets. The global limit must cover the per-IP limit. If a changed environment creates a conflict on restart, both rates fall back to deployment values. |
-| `MAX_STORED_RESULTS` | At startup and hourly, cleanup permanently removes results older than 90 days and trims the oldest remaining results over this count. Lowering the cap can invalidate share links. |
+| `RESULT_RETENTION_DAYS` | **Retention (days)** sets the maximum age of shared results in whole 24-hour periods, from 1 to 106751. The default is 90. |
+| `MAX_STORED_RESULTS` | **Stored results** limits how many shared results the server keeps after deleting expired entries. The default is 10000. |
+
+At startup and hourly, cleanup applies the current retention period to all
+shared results, then removes the oldest entries above the count limit.
+The panel asks for confirmation if saving or restoring defaults would lower
+either limit. Cleanup permanently deletes those results and breaks their
+links. Raising the limits later cannot recover them.
 
 New requests use saved settings immediately. Reload open pages to see a new
 name or footer. If another tab saves first, load the latest settings before
@@ -202,10 +209,11 @@ still uses the startup configuration.
 For automation, see the [OpenAPI contract](api/openapi.yaml). Send the admin
 token as a bearer token. `GET /api/v1/admin/settings` returns the active
 values, deployment defaults, override status and an `ETag`. Send the full
-nine-field object from `active` with your edits as a JSON `PUT` to the same
+ten-field object from `active` with your edits as a JSON `PUT` to the same
 path, or send `DELETE` to restore all server defaults. Include the latest
 `ETag` as `If-Match` on either write. A `412` means the state changed. Read it
-again and review the new values before retrying.
+again and review the new values before retrying. For compatibility, a
+`PUT` that omits `resultRetentionDays` preserves its current value.
 
 ### Theme studio
 
@@ -267,8 +275,9 @@ EOF
 ```
 
 For a public deployment subject to the GDPR, point `PRIVACY_URL` at the
-operator's reviewed Article 13 notice. The bundled `/privacy` page is only a
-technical data-handling summary and cannot supply operator-specific details.
+operator's reviewed Article 13 notice. The bundled `/privacy` page describes how
+openByte processes data when serving users directly. It covers the default
+retention period and omits operator-specific infrastructure.
 
 Both CI and release call `scripts/deploy/deploy.sh`. Every scanned ED25519
 key must match the configured fingerprint. The deployment sends the registry

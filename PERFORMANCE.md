@@ -571,7 +571,11 @@ results by creation time, breaking ties by share ID. The same statement
 deletes them by internal rowid without looking up each share ID again.
 The retention index covers both ordering columns so SQLite can read the
 oldest rows without a temporary sort. Expiry uses the same index by date.
-At startup and hourly, cleanup reads any saved admin cap from `site_settings`
+At startup and hourly, cleanup reads the retention period from `site_settings`
+or uses `RESULT_RETENTION_DAYS`. The expiry statement checks that the period
+still matches the cutoff. If it changed while waiting for a writer, expiry
+resumes at the next cleanup with a fresh cutoff.
+Cleanup reads any saved count cap from `site_settings`
 in the same SQLite statement that trims results. It falls back to the
 deployment value of `MAX_STORED_RESULTS`. When that deployment value is
 100,000 or more, cleanup checks the smallest and largest rowids after expiry.
