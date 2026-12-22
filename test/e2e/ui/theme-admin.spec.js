@@ -265,6 +265,12 @@ test("published Nebelwald supports pausing, reduced motion and cached artwork", 
     expect(await layers()).toEqual(["paused", "paused"]);
     await motion.click();
     expect(await layers()).toEqual(["running", "running"]);
+    await page.locator("#startBtn").click();
+    await expect(page.locator("#testingState")).toBeVisible();
+    expect(await layers()).toEqual(["paused", "paused"]);
+    await page.locator("#cancelBtn").click();
+    await expect(page.locator("#idleState")).toBeVisible();
+    expect(await layers()).toEqual(["running", "running"]);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(motion).toBeHidden();
     expect(await layers()).toEqual(["none", "none"]);

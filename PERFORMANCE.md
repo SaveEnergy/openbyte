@@ -12,10 +12,11 @@ on a separate machine against two deployments.
 
 Use `MODE=ui-cpu` in the [browser harness](test/perf/README.md#single-endpoint-and-experimental-modes)
 to check whether rendering competes with the transfer worker. Nebelwald
-moves both mist layers on the same 50 ms tick. This keeps the original
-88 and 48 second drift periods while limiting how often the browser
-blends the scene. The savings depend on display refresh rate and whether
-the browser uses hardware acceleration.
+moves both mist layers on the same 50 ms tick on idle and results views
+and pauses the full-scene mist reblend while `#testingState` is active so
+compositing does not compete with the transfer worker. This keeps the
+original 88 and 48 second drift periods whenever the scene is idle or
+showing results while freeing GPU/CPU headroom during measurement.
 
 During active measurement, the instrument ring pulse animates `transform`
 and `opacity` instead of SVG `stroke-width`, the determinate arc skips

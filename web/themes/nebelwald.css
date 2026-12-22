@@ -50,10 +50,13 @@ body::before {
 }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes valley-drift { to { transform: translateX(0); } }
-  /* Move both layers on the same 50 ms tick. Reblending the full scene
-     for every display refresh competes with the transfer worker. */
+  /* Move both layers on the same 50 ms tick on idle and results screens,
+     and pause reblending while an active measurement runs so compositing
+     does not compete with the transfer worker. */
   .valley-mist::before { animation: valley-drift 88s steps(1760) infinite; }
   .valley-mist::after { animation: valley-drift 48s steps(960) infinite; }
+  .app:has(#testingState:not(.hidden)) .valley-mist::before,
+  .app:has(#testingState:not(.hidden)) .valley-mist::after,
   .app:has(.mist-toggle[aria-pressed="false"]) .valley-mist::before,
   .app:has(.mist-toggle[aria-pressed="false"]) .valley-mist::after {
     animation-play-state: paused;
