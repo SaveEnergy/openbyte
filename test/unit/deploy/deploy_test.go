@@ -14,6 +14,11 @@ func TestDeployUsesOneVerifiedSSHConnection(t *testing.T) {
 		t.Skip("deployment scripts target POSIX servers")
 	}
 
+	t.Run("host defaults", func(t *testing.T) { checkVerifiedDeploy(t, "") })
+	t.Run("Actions admin digest", func(t *testing.T) { checkVerifiedDeploy(t, strings.Repeat("abc01234", 8)) })
+}
+
+func checkVerifiedDeploy(t *testing.T, digest string) {
 	stateDir := t.TempDir()
 	binDir := filepath.Join(stateDir, "bin")
 	remoteDir := filepath.Join(stateDir, "remote")
@@ -50,6 +55,7 @@ func TestDeployUsesOneVerifiedSSHConnection(t *testing.T) {
 		"SSH_KEY=test-key",
 		"GHCR_USERNAME=test-user",
 		"GHCR_TOKEN=test-token",
+		"THEME_ADMIN_TOKEN_SHA256="+digest,
 		"DEPLOY_TAG=new",
 		"GITHUB_REPOSITORY_OWNER=SaveEnergy",
 	)
@@ -57,8 +63,29 @@ func TestDeployUsesOneVerifiedSSHConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, output)
 	}
-	if strings.Contains(string(output), "test-token") {
-		t.Fatal("deployment logged the registry token")
+	if strings.Contains(string(output), "test-token") || (digest != "" && strings.Contains(string(output), digest)) {
+		t.Fatal("deployment logged credentials")
+	}
+	// Compose must see the digest only if one was supplied. An empty
+	// environment variable would mask a value in the host's .env file.
+	got, err := os.ReadFile(filepath.Join(stateDir, "compose-digest"))
+	want := digest
+	if want == "" {
+		want = "unset"
+	}
+	if err != nil || string(got) != want {
+		t.Fatalf("unexpected Compose admin digest, read error %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(remoteDir, ".env")); err != nil || len(data) != 0 {
+		t.Fatal("deployment changed the host environment file")
+	}
+	for _, invalid := range []string{"short", strings.Repeat("z", 64), strings.Repeat("a", 64) + "\nextra"} {
+		bad := exec.Command(cmd.Path, cmd.Args[1:]...)
+		bad.Dir = cmd.Dir
+		bad.Env = append(cmd.Env, "THEME_ADMIN_TOKEN_SHA256="+invalid)
+		if output, err := bad.CombinedOutput(); err == nil || !strings.Contains(string(output), "64-character hexadecimal digest") || strings.Contains(string(output), invalid) {
+			t.Fatal("expected invalid admin digest to be rejected privately before SSH")
+		}
 	}
 
 	// All keys supplied to SSH must be pinned, including additional scan results.
@@ -326,6 +353,7 @@ case "$command" in
       fi
       exit 0
     fi
+    printf '%s' "${THEME_ADMIN_TOKEN_SHA256-unset}" > "$FAKE_STATE_DIR/compose-digest"
     action=
     for argument in "$@"; do
       case "$argument" in
@@ -407,7 +435,8 @@ esac
 const fakeSSH = `#!/bin/sh
 set -eu
 test -z "${GHCR_TOKEN:-}" && test -z "${SSH_KEY:-}" || exit 1
-case "$*" in *test-token*) echo 'registry token in SSH arguments' >&2; exit 1 ;; esac
+test -z "${THEME_ADMIN_TOKEN_SHA256:-}" || exit 1
+case "$*" in *test-token*|*abc01234abc01234*) echo 'credentials in SSH arguments' >&2; exit 1 ;; esac
 case "$*" in *StrictHostKeyChecking=yes*) ;; *) exit 1 ;; esac
 case "$*" in *GlobalKnownHostsFile=/dev/null*) ;; *) exit 1 ;; esac
 count_file="$FAKE_STATE_DIR/ssh-count"

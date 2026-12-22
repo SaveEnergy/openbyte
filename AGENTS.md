@@ -90,7 +90,7 @@
 - **`build-push` + `deploy`** on every `main` push or `main` workflow dispatch after `checks` (no path filtering—doc-only pushes still roll images). Dispatches from other refs run checks only. PR Playwright runs are gated by a plain `git diff` check inside `checks` (no third-party filter action).
 - CI builds/pushes `edge` + `sha`; release publishes semver + `latest` images and Linux/macOS amd64/arm64 tarballs.
 - **`release.yml` `deploy`**: same `vars`/secrets as CI; gate on **`needs.release.result == 'success'`** (not derived job booleans).
-- Deploy: **checkout first**, then `scripts/deploy/deploy.sh` validates all host keys against the pin and streams the token line and checksummed bundle over one SSH connection. `deploy_host.sh` reads the token from stdin and pins the previous image locally for Compose-based rollback.
+- Deploy: **checkout first**, then `scripts/deploy/deploy.sh` validates all host keys against the pin and streams the registry token line, optional admin digest line and checksummed bundle over one SSH connection. Only the digest goes to GitHub Actions. Keep the admin bearer token out of deployment inputs. `deploy_host.sh` reads the token from stdin and pins the previous image locally for Compose-based rollback.
 - `deploy_host.sh` requires Compose `up --wait-timeout`; deploy and rollback use
   60-second Compose-native health gates followed by image identity checks.
 - Compose uses a published-image base; local source builds add `docker-compose.local.yaml`. The app healthcheck lives in the Dockerfile.

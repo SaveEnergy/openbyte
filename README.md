@@ -62,7 +62,8 @@ without restarting. The panel controls the server name, privacy and Impressum
 links, transfer limits, shared-result request rates and stored result count.
 SQLite keeps overrides across deployments. You can restore one field or all
 server defaults independently of appearance. The same admin token grants
-access to both sections.
+access to both sections. For CI deployments, configure the
+[GitHub Actions admin secret](DEPLOYMENT.md#github-actions-admin-access).
 
 The official container uses plain HTTP on port `8080` and stores data in
 `/app/data`.

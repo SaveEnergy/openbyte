@@ -161,5 +161,6 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          THEME_ADMIN_TOKEN_SHA256: ${{ secrets.THEME_ADMIN_TOKEN_SHA256 }}
           DEPLOY_TAG: ${{ github.ref_name }}
         run: bash scripts/deploy/deploy.sh

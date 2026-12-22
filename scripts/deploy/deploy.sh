@@ -9,8 +9,13 @@ required=(
 for name in "${required[@]}"; do
   [[ -n "${!name:-}" ]] || { echo "$name not set"; exit 1; }
 done
-export -n GHCR_TOKEN SSH_KEY
-# A single credential line precedes the tar stream on SSH stdin.
+export -n GHCR_TOKEN SSH_KEY THEME_ADMIN_TOKEN_SHA256
+# Two lines precede the tar stream on SSH stdin. Check the optional
+# digest before connecting so malformed input cannot shift the framing.
+if [[ -n "${THEME_ADMIN_TOKEN_SHA256:-}" && ! "$THEME_ADMIN_TOKEN_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  echo "THEME_ADMIN_TOKEN_SHA256 must be a 64-character hexadecimal digest" >&2
+  exit 1
+fi
 GHCR_TOKEN="${GHCR_TOKEN%$'\n'}"
 GHCR_TOKEN="${GHCR_TOKEN%$'\r'}"
 if [[ -z "$GHCR_TOKEN" || "$GHCR_TOKEN" == *$'\n'* || "$GHCR_TOKEN" == *$'\r'* ]]; then
@@ -75,6 +80,7 @@ server_name_q="$(printf '%q' "${SERVER_NAME:-}")"
 
 remote_command="set -eu
 IFS= read -r registry_token
+IFS= read -r admin_digest
 mkdir -p $remote_dir_q
 if test -d $remote_dir_q/docker/traefik-openbyte.yaml; then rmdir $remote_dir_q/docker/traefik-openbyte.yaml; fi
 cd $remote_dir_q
@@ -85,10 +91,14 @@ else
   shasum -a 256 -c .openbyte-deploy-checksums
 fi
 rm -f .openbyte-deploy-checksums
+# An absent Actions secret leaves Compose free to read the host's .env.
+if [ -n \"\$admin_digest\" ]; then
+  export THEME_ADMIN_TOKEN_SHA256=\"\$admin_digest\"
+fi
 printf '%s\n' \"\$registry_token\" | REMOTE_DIR=$remote_dir_q GHCR_USERNAME=$ghcr_username_q OWNER_LC=$owner_lc_q DEPLOY_TAG=$deploy_tag_q SERVER_NAME=$server_name_q TRAEFIK_NETWORK_EXTERNAL=true TRAEFIK_NETWORK_DRIVER= sh scripts/deploy/deploy_host.sh"
 
 {
-  printf '%s\n' "$GHCR_TOKEN"
+  printf '%s\n' "$GHCR_TOKEN" "${THEME_ADMIN_TOKEN_SHA256:-}"
   tar -C "$payload" -cf - .
 } | ssh \
   -i "$key_file" \

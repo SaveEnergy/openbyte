@@ -145,9 +145,10 @@ printf 'THEME_ADMIN_TOKEN_SHA256=%s\n' "$(printf %s "$token" | openssl dgst -sha
 unset token
 ```
 
-Set the printed `THEME_ADMIN_TOKEN_SHA256` line in the service environment,
-`docker/.env` for local Compose, or `$REMOTE_DIR/.env` for automated deployment.
+For a binary installation, set the printed `THEME_ADMIN_TOKEN_SHA256` line
+in the service environment. For local Compose, put it in `docker/.env`.
 Restart the binary or recreate the app container after changing the digest.
+For automated deployments, follow [GitHub Actions admin access](#github-actions-admin-access).
 For local development, export the variable before `make dev` and visit
 `http://127.0.0.1:8081/admin`.
 
@@ -244,6 +245,7 @@ Configure these secrets:
 
 - `SSH_KEY` — unencrypted deployment key with Docker access
 - `GHCR_TOKEN` — token with `read:packages`
+- optional `THEME_ADMIN_TOKEN_SHA256` — [admin token digest](#github-actions-admin-access)
 
 Read the fingerprint from a trusted console on the deployment host before
 enabling deployment.
@@ -269,10 +271,11 @@ operator's reviewed Article 13 notice. The bundled `/privacy` page is only a
 technical data-handling summary and cannot supply operator-specific details.
 
 Both CI and release call `scripts/deploy/deploy.sh`. Every scanned ED25519
-key must match the configured fingerprint. The deployment sends the single-line
-registry token over SSH standard input ahead of the Compose archive. It verifies
-the archive checksums and passes the token to `docker login --password-stdin`.
-The token stays out of SSH command arguments and the archive.
+key must match the configured fingerprint. The deployment sends the registry
+token and optional admin digest as two lines over SSH standard input ahead
+of the Compose archive. Neither value appears in SSH arguments or the archive.
+The host verifies the archive checksums and passes the registry token to
+`docker login --password-stdin`.
 
 Automated deployment requires Docker Compose with `up --wait-timeout` and
 `!reset` support. The host script checks the rendered upstream port mapping
@@ -288,6 +291,32 @@ image is pinned under a temporary rollback tag. Compose failure, image mismatch,
 or failed health checks restore that image through the same bounded gate and
 verify its identity. A failed first deployment remains available for inspection
 because no previous image exists.
+
+### GitHub Actions admin access
+
+1. [Generate an admin token](#administration) locally and save it in your
+   password manager. Copy only the 64 hexadecimal characters after
+   `THEME_ADMIN_TOKEN_SHA256=` from the digest line.
+2. In your GitHub repository, open **Settings → Secrets and variables →
+   Actions → Secrets → New repository secret**. Set the name to
+   `THEME_ADMIN_TOKEN_SHA256` and paste the digest as the value. Keep the
+   original login token out of GitHub.
+3. Deploy a push to `main` or run **Actions → ci → Run workflow** on
+   `main`. After the deploy job succeeds, open `https://your-host/admin`
+   and unlock the panel using the original token.
+
+Both the main and release workflows use this secret for their shared
+deployment target. A nonempty secret takes precedence over the digest in
+`$REMOTE_DIR/.env` for that deployment. The workflow leaves the host file
+unchanged. Without the secret, Compose uses the host configuration. A
+manual Compose recreation also needs the digest supplied locally.
+
+To rotate access, replace the secret with a fresh digest and redeploy.
+To disable access, remove the secret and any host digest, then redeploy.
+Changing a GitHub secret alone leaves the running container unchanged.
+A disabled panel or an insecure request returns `404`. An enabled panel
+returns `200` for `/admin` and `401` for an unauthenticated
+`GET /api/v1/admin/settings`.
 
 ## Reverse proxies
 
