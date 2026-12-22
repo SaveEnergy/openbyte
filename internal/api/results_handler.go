@@ -138,7 +138,13 @@ func (h *resultHandler) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := h.store.Save(r.Context(), results.Result{
+	// net/http starts a goroutine per HTTP/2 stream. Reuse the store
+	// worker's stack for SQLite even when only one stream is saving.
+	save := h.store.Save
+	if r.ProtoMajor == 2 {
+		save = h.store.SaveQueued
+	}
+	id, err := save(r.Context(), results.Result{
 		DownloadMbps:     req.DownloadMbps,
 		UploadMbps:       req.UploadMbps,
 		LatencyMs:        req.LatencyMs,

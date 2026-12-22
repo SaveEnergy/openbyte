@@ -407,11 +407,12 @@ revisions. Older URLs use `no-store` so tabs opened before a rollout can
 still load their worker without caching new bytes under an old URL.
 `BenchmarkStoreSaveBurst` times eight simultaneous measurement-only saves
 to a file-backed database, including the wait for the last share ID.
-When no other insert is active, the caller inserts directly. During a burst,
-one worker per store handles queued inserts so each request goroutine
-can avoid growing its stack for SQLite. Each insert keeps its own request
-context and commits independently. The caller handles busy retries outside
-the worker so backoff does not stall other writes.
+HTTP/2 starts a fresh goroutine for each stream. Even a single HTTP/2 save
+uses the store's writer goroutine to reuse its stack for SQLite. HTTP/1.1
+can reuse the connection goroutine, so it inserts directly when no other
+insert is active. Overlapping saves share the same writer. Each insert
+keeps its own request context and commits independently. The caller waits
+for the result and handles busy retries so backoff does not stall other writes.
 When the grade, both addresses and server name are empty, SQLite uses
 an insert with four literal empty strings. The first such save prepares
 the statement for reuse. `BenchmarkStoreSave` exercises the full insert

@@ -37,6 +37,16 @@ func lookupResultSQL(dbPath string) string {
 }
 
 func (s *Store) Save(ctx context.Context, r Result) (string, error) {
+	return s.save(ctx, r, false)
+}
+
+// SaveQueued runs every insert on the store worker so short-lived callers
+// can avoid growing their stack for SQLite. Like Save, it waits for the result.
+func (s *Store) SaveQueued(ctx context.Context, r Result) (string, error) {
+	return s.save(ctx, r, true)
+}
+
+func (s *Store) save(ctx context.Context, r Result, queued bool) (string, error) {
 	now := time.Now().UTC()
 	busyDeadline := time.Now().Add(busyRetryBudget)
 	for range maxIDRetries {
@@ -49,7 +59,7 @@ func (s *Store) Save(ctx context.Context, r Result) (string, error) {
 			return "", fmt.Errorf("generate id: %w", err)
 		}
 
-		insertErr := s.insertResultWithRetry(ctx, id, r, now, busyDeadline)
+		insertErr := s.insertResultWithRetry(ctx, id, r, now, busyDeadline, queued)
 		if insertErr == nil {
 			return id, nil
 		}
@@ -67,13 +77,14 @@ func (s *Store) insertResultWithRetry(
 	r Result,
 	now time.Time,
 	busyDeadline time.Time,
+	queued bool,
 ) error {
 	err := retryBusy(ctx, busyDeadline, func() error {
-		// Only the first caller runs inline. While inserts are queued,
-		// new arrivals join them instead of racing for the write slot.
+		// Count both paths so new arrivals join queued inserts
+		// instead of racing them for the write slot.
 		active := s.activeInserts.Add(1)
 		defer s.activeInserts.Add(-1)
-		if active == 1 {
+		if active == 1 && !queued {
 			return s.withWriteSlot(ctx, func() error {
 				return s.insertResult(ctx, id, r, now)
 			})

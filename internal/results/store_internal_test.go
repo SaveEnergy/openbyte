@@ -103,6 +103,13 @@ func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 			},
 		},
 		{
+			name: "queued save",
+			run: func(ctx context.Context) error {
+				_, saveErr := store.SaveQueued(ctx, Result{DownloadMbps: 1})
+				return saveErr
+			},
+		},
+		{
 			name: "save theme",
 			run: func(ctx context.Context) error {
 				return store.SaveTheme(ctx, &SavedTheme{Theme: Theme{Name: "classic"}}, false)
@@ -277,9 +284,11 @@ func TestInsertResultReportsRetryableWhenBusyBudgetExpires(t *testing.T) {
 	// A real SQLite write lock must retain its cause and retryable classification
 	// when the save's existing budget is exhausted, rather than starting a new one.
 	now := time.Now()
-	err = store.insertResultWithRetry(ctx, "abcd1234", Result{}, now, now.Add(-time.Second))
-	if !errors.Is(err, ErrStoreRetryable) || !isBusyError(err) {
-		t.Fatalf("insert error = %v, want retryable SQLite busy error", err)
+	for _, queued := range []bool{false, true} {
+		err = store.insertResultWithRetry(ctx, "abcd1234", Result{}, now, now.Add(-time.Second), queued)
+		if !errors.Is(err, ErrStoreRetryable) || !isBusyError(err) {
+			t.Fatalf("queued=%v: insert error = %v, want retryable SQLite busy error", queued, err)
+		}
 	}
 }
 
