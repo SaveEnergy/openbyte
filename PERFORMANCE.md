@@ -536,15 +536,18 @@ four-connection pool for other work. HTTP/1.1 uses its connection
 goroutine directly. Both paths pass the request context to SQLite and
 wait between busy retries outside the readers.
 Each lookup reads SQLite and allocates a result only when a row exists.
-The query omits unused column type metadata but keeps the creation timestamp
-typed. On plain UTF-8 databases, SQLite returns the grade, addresses and
+On plain UTF-8 databases the query omits column type metadata so the driver
+returns the stored timestamp as text. Go's RFC3339 parser reads the UTC
+timestamp with nanosecond precision after the reader normalizes its
+separator and time zone. SQLite returns the grade, addresses and
 server name as one string to reduce column metadata and allocations. When
 only the server name is present, SQLite returns it directly unless it starts
 with NUL. Otherwise a leading NUL and three byte lengths separate the fields
 without losing embedded NULs. This leaves the database format and numeric
-measurements intact. A legacy grade or address of 128 bytes or more needs a
-second read. Other database encodings and paths with query parameters keep
-separate typed columns so driver options preserve date-like text.
+measurements intact. Unrecognized timestamps and grades or addresses of 128
+bytes or more need a second read using the driver's typed columns.
+Other database encodings and paths with query parameters keep separate
+typed columns so driver options preserve date-like text.
 `BenchmarkGetResult` measures a hit and a miss against a file-backed
 database, plus an invalid ID rejected before lookup. It uses a cancellable
 request and excludes the router and access log. Fixed result errors and

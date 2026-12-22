@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saveenergy/openbyte/internal/results"
 )
@@ -69,7 +71,6 @@ func TestStoreGetPreservesTextBoundaries(t *testing.T) {
 		{BufferbloatGrade: "\x00", IPv4: "a\x00b", IPv6: "\t\n", ServerName: "\x00North\x00"},
 		{BufferbloatGrade: `","`, IPv4: `\u0000`, IPv6: `\`, ServerName: `["a","b","c","d"]`},
 		{ServerName: "invalid \xff with a quote \""},
-		// A name alone can look exactly like a packed grade and addresses.
 		{ServerName: "\x00\x01\x02\x03ABCDEFNorth"},
 		{ServerName: "North\x00West"},
 		{BufferbloatGrade: "å", IPv4: "München", IPv6: "東京", ServerName: "🛰"},
@@ -81,6 +82,49 @@ func TestStoreGetPreservesTextBoundaries(t *testing.T) {
 	} {
 		r.DownloadMbps = 12.345678901234567
 		checkSavedResult(t, store, r)
+	}
+}
+
+func TestStoreGetPreservesCreationTime(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "timestamps.db")
+	store, err := results.New(path, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	row := results.Result{DownloadMbps: 12.345678901234567, BufferbloatGrade: "A+", ServerName: "München"}
+	row.ID, err = store.Save(t.Context(), row)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Compare against the driver's typed column, including legacy values.
+	for _, raw := range []any{
+		time.Date(2024, 2, 29, 23, 59, 59, 123456789, time.UTC),
+		"2024-02-29 23:59:59 +0000 UTC", "2024-02-29 23:59:59.01 +0000 UTC",
+		"2024-02-29 23:59:59", "2024-02-29T23:59:59.001-03:30",
+		"2024-02-29 23:59:59.01+05:30", "2024-02-29 23:59:59 +0100 CET",
+		"2024-02-30 23:59:59 +0000 UTC", []byte("2024-02-29 23:59:59"),
+	} {
+		if _, err := db.Exec("UPDATE results SET created_at = ? WHERE id = ?", raw, row.ID); err != nil {
+			t.Fatal(err)
+		}
+		scanErr := db.QueryRow("SELECT created_at FROM results WHERE id = ?", row.ID).Scan(&row.CreatedAt)
+		got, err := store.Get(t.Context(), row.ID)
+		if scanErr != nil {
+			if err == nil || got != nil {
+				t.Fatalf("accepted invalid timestamp %q", raw)
+			}
+			continue
+		}
+		if err != nil || !reflect.DeepEqual(got, &row) {
+			t.Fatalf("timestamp %q: got %+v, error %v, want %+v", raw, got, err, row)
+		}
 	}
 }
 

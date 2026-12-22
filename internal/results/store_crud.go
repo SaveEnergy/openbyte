@@ -21,22 +21,23 @@ const (
 )
 
 // modernc builds metadata and copies text per column on every lookup.
-// Keep measurements and created_at typed. Return a lone server name
-// directly unless it starts with NUL. Packed text starts with NUL, then
-// three byte lengths (grade, IPv4, IPv6), those fields and the name.
+// Keep measurements numeric. Select +created_at without the declared
+// TIMESTAMP type so the driver leaves parsing to lookupTimestamp. Return
+// a lone server name directly unless it starts with NUL. Packed text has
+// a leading NUL and three byte lengths (grade, IPv4, IPv6), then the text.
 // The API limits (5, 45, 45) fit in single-byte UTF-8 characters.
 const (
 	lookupMetrics = `SELECT +download_mbps AS d, +upload_mbps AS u, +latency_ms AS l,
 		+jitter_ms AS j, +loaded_latency_ms AS b, `
-	lookupByID      = `, created_at AS t FROM results WHERE id = ?`
+	lookupByID      = ` FROM results WHERE id = ?`
 	lookupResultSQL = lookupMetrics + `
 		CASE WHEN bufferbloat_grade = '' AND ipv4 = '' AND ipv6 = ''
 			AND (server_name = '' OR unicode(server_name) > 0)
 			THEN server_name ELSE concat(
 				char(0, octet_length(bufferbloat_grade), octet_length(ipv4), octet_length(ipv6)),
 				bufferbloat_grade, ipv4, ipv6, server_name)
-		END AS s` + lookupByID
-	lookupSeparateSQL = lookupMetrics + `bufferbloat_grade AS g, ipv4 AS "4", ipv6 AS "6", server_name AS s` + lookupByID
+		END AS s, +created_at AS t` + lookupByID
+	lookupSeparateSQL = lookupMetrics + `bufferbloat_grade AS g, ipv4 AS "4", ipv6 AS "6", server_name AS s, created_at AS t` + lookupByID
 )
 
 // A burst of canceled requests can leave many workers returning the
@@ -315,27 +316,15 @@ func (s *Store) lookupResult(ctx context.Context, id string) (*Result, error) {
 		return nil, err
 	}
 	r, err := scanResult(rows, id, s.separateText)
-	if err != nil || r == nil || s.separateText {
-		return r, err
-	}
-	text := r.ServerName
-	if text == "" || text[0] != 0 {
-		return r, nil
-	}
-	if len(text) >= 4 && text[1] < 128 && text[2] < 128 && text[3] < 128 {
-		endGrade := 4 + int(text[1])
-		endIPv4 := endGrade + int(text[2])
-		endIPv6 := endIPv4 + int(text[3])
-		if endIPv6 <= len(text) {
-			r.BufferbloatGrade = text[4:endGrade]
-			r.IPv4 = text[endGrade:endIPv4]
-			r.IPv6 = text[endIPv4:endIPv6]
-			r.ServerName = text[endIPv6:]
+	if err == nil {
+		if r == nil || s.separateText || unpackResultText(r) {
 			return r, nil
 		}
+	} else if !errors.Is(err, errTypedTimestamp) {
+		return nil, err
 	}
 
-	// Older or directly inserted rows may exceed the single-byte limits.
+	// Let the driver handle other timestamp formats and oversized fields.
 	// Read a fresh complete row so a concurrent prune cannot mix snapshots.
 	rows, err = s.db.QueryContext(ctx, lookupSeparateSQL, id)
 	if err != nil {
@@ -359,7 +348,7 @@ func scanResult(rows *sql.Rows, id string, separateText bool) (*Result, error) {
 			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName, &r.CreatedAt)
 	} else {
 		err = rows.Scan(&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
-			&r.LoadedLatencyMs, &r.ServerName, &r.CreatedAt)
+			&r.LoadedLatencyMs, &r.ServerName, (*lookupTimestamp)(&r.CreatedAt))
 	}
 	if err != nil {
 		return nil, err
@@ -368,4 +357,53 @@ func scanResult(rows *sql.Rows, id string, separateText bool) (*Result, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+func unpackResultText(r *Result) bool {
+	text := r.ServerName
+	if text == "" || text[0] != 0 {
+		return true
+	}
+	if len(text) >= 4 && text[1] < 128 && text[2] < 128 && text[3] < 128 {
+		endGrade := 4 + int(text[1])
+		endIPv4 := endGrade + int(text[2])
+		endIPv6 := endIPv4 + int(text[3])
+		if endIPv6 <= len(text) {
+			r.BufferbloatGrade = text[4:endGrade]
+			r.IPv4 = text[endGrade:endIPv4]
+			r.IPv6 = text[endIPv4:endIPv6]
+			r.ServerName = text[endIPv6:]
+			return true
+		}
+	}
+
+	return false
+}
+
+var errTypedTimestamp = errors.New("timestamp needs typed lookup")
+
+type lookupTimestamp time.Time
+
+func (t *lookupTimestamp) Scan(src any) error {
+	stamp, ok := src.(string)
+	if !ok {
+		return errTypedTimestamp
+	}
+	// Normalize the driver's UTC time.String output and SQLite's
+	// CURRENT_TIMESTAMP without rounding fractional seconds. An existing
+	// RFC3339 timestamp goes straight to the parser with its offset intact.
+	date, utc := strings.CutSuffix(stamp, " +0000 UTC")
+	if len(date) >= len(time.DateTime) && date[10] == ' ' {
+		zone := "Z"
+		if !utc && strings.ContainsAny(date[len(time.DateTime):], "+-Z") {
+			zone = ""
+		}
+		stamp = date[:10] + "T" + date[11:] + zone
+	}
+	created, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return errTypedTimestamp
+	}
+	*t = lookupTimestamp(created)
+	return nil
 }
