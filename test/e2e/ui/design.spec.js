@@ -229,6 +229,42 @@ test.describe("brand and localized layout", () => {
     }
   });
 
+  test("keeps the slider knobs and action arrows distinct on mobile", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 694 });
+    await page.goto("/");
+    await showSyntheticResult(page);
+
+    // Sample the 24-unit SVGs directly so antialiasing and device scale don't
+    // change the checks for connected strokes and clear space.
+    const icons = await page.evaluate(() => {
+      const ink = (selector, x, y) =>
+        [...document.querySelectorAll(selector + " > *")].some((shape) =>
+          shape.isPointInStroke(new DOMPoint(x, y)),
+        );
+      const track = document.querySelector(".preferences-icon path");
+      const knobs = document.querySelectorAll(".preferences-icon circle");
+      return {
+        knobs: Array.from(knobs, (knob) => {
+          const { x, y, width, height } = knob.getBBox();
+          return [x, x + width].every((edge) =>
+            track.isPointInStroke(new DOMPoint(edge, y + height / 2)),
+          );
+        }),
+        retryDiagonal: ink("#restartBtn svg", 5, 7),
+        retryGap: !ink("#restartBtn svg", 5, 11),
+        shareGap: [8, 16].every((x) => !ink("#shareBtn svg", x, 8.5)),
+        shareStem: ink("#shareBtn svg", 12, 8.5),
+      };
+    });
+    expect(icons).toEqual({
+      knobs: [true, true],
+      retryDiagonal: true,
+      retryGap: true,
+      shareGap: true,
+      shareStem: true,
+    });
+  });
+
   test("anchors the dial and keeps actions in view in portrait and landscape", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
