@@ -78,7 +78,21 @@
   }
 }
 
+/* Keep touch feedback even where motion is disabled. */
+.app :is(.preferences-trigger, .start-btn:enabled, .cancel-btn, .restart-btn, .share-btn:enabled):active {
+  opacity: 0.76;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app :is(.preferences-trigger, .start-btn:enabled, .cancel-btn, .restart-btn, .share-btn:enabled):active {
+    scale: 0.97;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .app .start-btn:enabled:is(:active, :hover) {
+    transform: none;
+  }
   *,
   *::before,
   *::after {

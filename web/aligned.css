@@ -10,7 +10,26 @@
   }
 }
 
+@keyframes dialHandoff {
+  from {
+    stroke: var(--download-color);
+    scale: 0.975;
+  }
+}
+
 @container aligned (min-width: 0px) {
+  @media (prefers-reduced-motion: no-preference) {
+    .app #testingState {
+      animation: none;
+    }
+    .app .instrument-ring-bg {
+      transform-origin: center;
+      animation: dialHandoff 280ms var(--ease-out);
+    }
+    .app #testingState :is(.speed-display, .test-type, .phase-steps, .cancel-btn) {
+      animation: alignedFade 180ms ease-out;
+    }
+  }
   .app {
     --text-primary: #f6f9fc;
     --text-secondary: #abb6c6;
@@ -305,13 +324,14 @@
   .results-extra {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px calc(var(--column-gap) / 2);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px 12px;
     padding-block: calc(var(--space) * 0.81);
     border-block: 1px solid var(--rule);
     margin: 0;
   }
   .results-extra .extra-stat {
+    grid-column: auto;
     align-items: flex-start;
     gap: 3px;
     min-width: 0;
@@ -337,22 +357,33 @@
 
   @container aligned (max-width: 34em) {
     .results-extra {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px var(--column-gap);
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px 8px;
+    }
+    .results-extra .extra-stat {
+      grid-column: span 2;
+    }
+    .results-extra .extra-stat:nth-last-child(-n+2) {
+      grid-column: span 3;
+      flex-direction: row;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 3px 8px;
     }
     .extra-stat .extra-value {
-      font-size: 1.125rem;
+      font-size: clamp(1rem, 4.65cqw, 1.125rem);
     }
     .extra-label {
       font-size: 0.8125rem;
     }
   }
-  @container aligned (max-width: 15.5em) {
+  @container aligned (max-width: 19em) {
     .results-extra {
       grid-template-columns: minmax(0, 1fr);
       gap: 8px;
     }
-    .results-extra .extra-stat {
+    .app .results-extra .extra-stat {
+      grid-column: 1 / -1;
       flex-direction: row;
       align-items: baseline;
       justify-content: space-between;
@@ -367,16 +398,11 @@
     font-size: 0.875rem;
     color: var(--text-primary);
   }
-  .app #resultsState #shareNotice {
-    align-items: flex-start;
-    gap: 8px;
-    max-width: 54ch;
-    font-size: 0.8125rem;
-    line-height: 1.45;
-    margin: var(--space) 0 12px;
+  .app #resultsState .share-options {
+    margin: 6px 0;
   }
-  .share-notice svg {
-    margin-top: 0.1em;
+  .app #resultsState .share-options.hidden + .results-actions {
+    margin-top: var(--space);
   }
   .app .result-meta {
     margin-top: var(--space);
@@ -524,6 +550,10 @@
     text-align: start;
     text-wrap: balance;
   }
+  .app #idleState #historySection {
+    max-width: 31rem;
+    margin-top: var(--space);
+  }
   .app .history-item {
     flex-wrap: wrap;
     gap: 8px 20px;
@@ -573,6 +603,9 @@
   .app .start-btn:enabled:hover {
     transform: scale(1.025);
   }
+  .app .start-btn:enabled:active {
+    transform: none;
+  }
   .app .start-btn:before,
   .app .instrument-ring-grid,
   .app .instrument-ring-pulse,
@@ -589,7 +622,10 @@
     font-weight: 600;
     text-shadow: none;
   }
-  .app .start-btn-hint,
+  .app .start-btn-hint {
+    margin-top: 10px;
+    font-family: var(--font-body);
+  }
   .app .speed-unit {
     color: var(--text-secondary);
     font-size: min(1rem, calc(var(--dial) * 0.075));
@@ -623,6 +659,7 @@
   }
   .app .instrument-ring-bg {
     stroke: var(--soft);
+    stroke-width: 5;
   }
   .app .instrument-ring-arc {
     stroke-width: 5;
@@ -699,6 +736,13 @@
   .app [data-phase="uploading"] .phase-step[data-status="active"] {
     color: var(--upload-color);
   }
+  .app .phase-step[data-status="done"] .phase-step-name::before {
+    color: var(--download-color);
+    font-weight: 700;
+  }
+  .app .phase-step[data-status="active"] .phase-step-name {
+    font-weight: 700;
+  }
   .app .phase-step-name {
     font-size: 0.875rem;
     font-weight: 550;
@@ -756,7 +800,7 @@
       margin-top: 12px;
     }
     .app .results-extra {
-      gap: 8px 16px;
+      gap: 8px;
     }
     .app .phase-steps {
       padding-block: 10px;
@@ -802,7 +846,7 @@
     }
   }
 
-  /* Short windows. Put the share warning beside both actions. */
+  /* Short windows. Place the address option beside both actions. */
   @media (min-width: 540px) and (max-height: 560px) {
     .app #idleState,
     .app #testingState {
@@ -824,10 +868,22 @@
       grid-column: 2;
       justify-self: center;
     }
+    .app #idleState #historySection {
+      grid-column: 2;
+      margin-top: 0;
+      justify-self: center;
+    }
+    .app #idleState :is(.inline-error, .start-btn-hint) {
+      grid-column: 2;
+      margin: 0;
+    }
     .app .public-ip {
       grid-row: 1/4;
       border: none;
       padding: 0;
+    }
+    .app #idleState :is(.inline-error:not(.hidden), .start-btn-hint:not(:empty)) ~ .public-ip {
+      grid-row: auto;
     }
     .app {
       --gutter: clamp(16px, 3cqw, 26px);
@@ -875,7 +931,7 @@
     .app #resultsState .results-main {
       padding-bottom: 10px;
     }
-    .app #resultsState #shareNotice {
+    .app #resultsState .share-options {
       grid-column: 1;
       margin: 10px 0;
       align-self: center;
@@ -917,6 +973,10 @@
     .app .results-extra {
       padding-block: 8px;
     }
+    .app .latency-title {
+      position: absolute;
+      clip-path: inset(50%);
+    }
     .app .header .server-info {
       padding: 0;
       border: none;
@@ -934,7 +994,7 @@
       .app #testType {
         font-size: 0.875rem;
       }
-      .app #resultsState #shareNotice,
+      .app #resultsState .share-options,
       .app #resultsState .results-actions {
         grid-column: 1/-1;
       }
@@ -963,7 +1023,7 @@
       font-size: 0.8125rem;
       line-height: 1.35;
     }
-    .app #resultsState #shareNotice {
+    .app #resultsState .share-options {
       font-size: 0.78rem;
     }
     .app #resultsState .results-actions button {

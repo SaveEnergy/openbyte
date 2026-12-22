@@ -110,6 +110,21 @@ test.describe("brand and localized layout", () => {
     expect(styles.fontSynthesis).toBe("none");
   });
 
+  test("press feedback respects reduced motion", async ({ page }) => {
+    await page.goto("/");
+    const trigger = page.locator(".preferences-trigger");
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      await page.emulateMedia({ reducedMotion });
+      await trigger.hover();
+      await page.mouse.down();
+      await expect(trigger).toHaveCSS("opacity", "0.76");
+      await expect(trigger).toHaveCSS("scale", reducedMotion === "reduce" ? "none" : "0.97");
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      await expect(trigger).toHaveCSS("opacity", "1");
+    }
+  });
+
   test("keeps the preferences trigger and panel inside narrow headers", async ({
     page,
   }) => {
@@ -247,7 +262,7 @@ test.describe("brand and localized layout", () => {
     expect(layout.advisoryTop).toBeGreaterThanOrEqual(layout.metricsBottom);
     expect(layout.extraLabelTransform).toBe("none");
     await expect(page.locator("#resultsAdvisory")).toHaveText(
-      "Die Latenz steigt unter Last. Anrufe und Spiele können dann stocken.",
+      "Unter Last steigt die Latenz um 72 ms.",
     );
   });
 
@@ -256,14 +271,16 @@ test.describe("brand and localized layout", () => {
     await page.goto("/");
     await showSyntheticResult(page);
     await expect(page.locator("#restartBtn")).toBeFocused();
-    await expect(page.locator("#shareBtn")).toHaveAccessibleDescription(/öffentlichen IP-Adressen/);
-    await expect(page.locator("#shareNotice")).toBeInViewport({ ratio: 1 });
+    await expect(page.locator("#latencyChangeResult")).toHaveText("+72 ms");
+    await expect(page.locator("#shareNotice")).toBeHidden();
+    await expect(page.locator("#includeIPs")).not.toBeChecked();
     for (const id of ["#downloadResult", "#uploadResult", "#restartBtn", "#shareBtn"]) {
       await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
     }
   });
 
   test("keeps the slider knobs and action arrows distinct on mobile", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "share", { value: async () => {} }));
     await page.setViewportSize({ width: 393, height: 694 });
     await page.goto("/");
     await showSyntheticResult(page);
@@ -286,8 +303,8 @@ test.describe("brand and localized layout", () => {
         }),
         retryDiagonal: ink("#restartBtn svg", 5, 7),
         retryGap: !ink("#restartBtn svg", 5, 11),
-        shareGap: [8, 16].every((x) => !ink("#shareBtn svg", x, 8.5)),
-        shareStem: ink("#shareBtn svg", 12, 8.5),
+        shareGap: [8, 16].every((x) => !ink("#shareBtn svg:first-child", x, 8.5)),
+        shareStem: ink("#shareBtn svg:first-child", 12, 8.5),
       };
     });
     expect(icons).toEqual({
@@ -338,7 +355,7 @@ test.describe("brand and localized layout", () => {
 
       await showSyntheticResult(page);
       await expect(page.locator("#restartBtn")).toBeFocused();
-      for (const id of ["#shareNotice", "#restartBtn", "#shareBtn"]) {
+      for (const id of ["#includeIPs", "#restartBtn", "#shareBtn"]) {
         await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
       }
       expect(await page.evaluate(() => scrollY)).toBe(0);
@@ -424,6 +441,7 @@ test.describe("brand and localized layout", () => {
       ui.showState("testing");
       ui.setActivePhaseStep("download");
       ui.updateTestType("test.phase.download", "downloading", "↓");
+      const pendingText = document.getElementById("speedNumber").textContent;
       ui.updateProgress(3);
       const meterAt3 = progressMeter.value;
       ui.updateProgress(62.5);
@@ -437,6 +455,7 @@ test.describe("brand and localized layout", () => {
         ringAnimation: getComputedStyle(progressRing).animationName,
         landscapePhase: landscape.style.getPropertyValue("--phase-progress"),
         dlStepPhase: dlStep.style.getPropertyValue("--phase-progress"),
+        pendingText,
         meterAt3,
         meterAt62: progressMeter.value,
       };
@@ -472,14 +491,15 @@ test.describe("brand and localized layout", () => {
       ringAnimation: "none",
       landscapePhase: "0.625",
       dlStepPhase: "0.625",
-      meterAt3: 0,
-      meterAt62: 60,
+      pendingText: "—",
+      meterAt3: 10,
+      meterAt62: 35,
     });
     expect(result.duringUpload).toEqual({
       dlStepCleared: "",
       ulStepPhase: "0.250",
       landscapePhase: "0.250",
-      meterAt25: 25,
+      meterAt25: 65,
     });
     expect(result.afterReset).toEqual({
       ringGlow: "",

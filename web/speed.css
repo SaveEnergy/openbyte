@@ -57,7 +57,7 @@
   z-index: -1;
 }
 
-.start-btn:hover {
+.start-btn:hover:where(:not(:active)) {
   transform: scale(1.05);
   box-shadow:
     inset 0 0 0 3px var(--brand-primary),
@@ -67,10 +67,6 @@
 
 .start-btn:hover::before {
   opacity: 0.15;
-}
-
-.start-btn:active {
-  transform: scale(0.98);
 }
 
 .start-btn:disabled {
@@ -98,9 +94,10 @@
 }
 
 .start-btn-hint {
-  font-size: 0.75rem;
+  font-size: 0.94rem;
   color: var(--text-secondary);
-  max-width: 120px;
+  max-width: 42ch;
+  text-wrap: balance;
 }
 
 .start-btn-hint:empty {
@@ -379,6 +376,11 @@
   content: "●";
   color: var(--accent-primary);
   animation: instrumentStatusPulse 1.4s ease-in-out infinite;
+}
+
+.phase-step[data-status="done"] .phase-step-name::before {
+  content: "✓";
+  margin-inline-end: 0.3em;
 }
 
 .phase-step[data-status="done"] {

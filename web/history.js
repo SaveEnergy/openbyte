@@ -56,6 +56,7 @@ export function renderHistory(listEl, sectionEl) {
   const entries = loadHistory();
   listEl.replaceChildren();
   if (sectionEl) {
+    sectionEl.open = false;
     sectionEl.classList.toggle("hidden", entries.length === 0);
   }
 

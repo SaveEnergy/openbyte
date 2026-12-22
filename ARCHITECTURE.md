@@ -55,6 +55,12 @@ Measurement pings return only the client IP.
   HTTP Link headers. HTML stays independent of the result. The browser
   still uses the rate-limited, uncached API and renders the measurements
   only after they arrive.
+- The browser creates a shared result only on an explicit share or copy.
+  It omits both address fields unless the user opts in for that test.
+  Each version has its own cached link for the duration of the result view.
+- The progress ring and accessible meter cover the whole run. Ping takes
+  the first 10%, download the next 45% and upload the final 45%. Each
+  transfer uses its own adaptive ramp and measurement progress estimate.
 - The unlinked admin panel uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
   copy of the page. Visitors never load the editor. Published designs take
@@ -63,7 +69,7 @@ Measurement pings return only the client IP.
   In the optional Nebelwald theme, the photograph masks two drifting copies
   of a small mist texture. CSS handles motion independently of the measurement loop.
   Feldberg uses a pre-rendered landscape and a gondola positioned by the
-  same determinate progress value as the instrument. Both respect reduced motion.
+  current transfer phase's progress. Both respect reduced motion.
 
 ## Backend
 

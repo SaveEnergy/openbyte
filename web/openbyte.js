@@ -10,12 +10,13 @@ import {
   TEST_CONFIG,
 } from "./state.js";
 import { t } from "./i18n.js";
-import { computeBufferbloatGrade } from "./utils.js";
+import { computeBufferbloatGrade, fetchWithTimeout } from "./utils.js";
 import { formatLatency, formatSpeedText } from "./presentation.js";
 import {
   showState,
   showResults,
   showError,
+  showSuccess,
   hideError,
   resetProgress,
   updateTestType,
@@ -23,7 +24,7 @@ import {
   setActivePhaseStep,
   setPhaseStepValue,
 } from "./ui.js";
-import { setSharePreparing } from "./ui-results.js";
+import { resetSharing, setSharePreparing, updateShareNotice } from "./ui-results.js";
 import { measureLatency, runDirectionPhase } from "./speedtest.js";
 import {
   detectNetworkInfo,
@@ -39,10 +40,8 @@ function testErrorKey(error) {
 }
 
 function clearRunResults() {
-  state.resultId = null;
-  state.shareSavePromise = null;
+  resetSharing();
   elements.shareBtn?.classList.add("hidden");
-  setSharePreparing(false);
   const sections = elements.resultsState?.querySelectorAll("details[open]");
   for (const section of sections ?? []) {
     section.open = false;
@@ -79,7 +78,8 @@ async function startTest() {
     return;
   }
   if (!state.serverOnline) {
-    showError("error.serverNotReady");
+    // The idle screen already has a live status tied to the readiness probe.
+    if (state.phase === "results") showError("error.serverNotReady");
     return;
   }
 
@@ -161,16 +161,24 @@ function resetToIdle() {
   hideError();
 }
 
-export async function saveAndEnableShare() {
-  if (state.resultId) return state.resultId;
-  if (state.shareSavePromise) return state.shareSavePromise;
+// Never reuse a link with addresses for an address-free share.
+function linkKey(includeIPs) {
+  return includeIPs ? "resultIdWithIPs" : "resultId";
+}
 
+export async function saveAndEnableShare(includeIPs = false) {
+  const key = linkKey(includeIPs);
   const generation = state.runGeneration;
+  if (state[key]) return state[key];
+  if (state.shareSavePromise) {
+    await state.shareSavePromise;
+    return state.runGeneration === generation ? state[key] : null;
+  }
   const loadedLat = Math.max(state.downloadLatency, state.uploadLatency);
   const bbGrade = computeBufferbloatGrade(state.latencyResult, loadedLat) || "";
 
   const savePromise = (async () => {
-    const res = await fetch(`${API_BASE}/results`, {
+    const res = await fetchWithTimeout(`${API_BASE}/results`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -180,11 +188,11 @@ export async function saveAndEnableShare() {
         jitter_ms: state.jitterResult || 0,
         loaded_latency_ms: loadedLat,
         bufferbloat_grade: bbGrade,
-        ipv4: state.networkInfo.ipv4 || "",
-        ipv6: state.networkInfo.ipv6 || "",
+        ipv4: includeIPs ? state.networkInfo.ipv4 || undefined : undefined,
+        ipv6: includeIPs ? state.networkInfo.ipv6 || undefined : undefined,
         server_name: resolveServerName(),
       }),
-    });
+    }, 20000);
     if (!res.ok) {
       await res.text().catch(() => {});
       throw new Error(`share save failed: HTTP ${res.status}`);
@@ -196,8 +204,8 @@ export async function saveAndEnableShare() {
     if (typeof data?.id !== "string" || data.id.length === 0) {
       throw new Error("share save failed: invalid response");
     }
-    state.resultId = data.id;
-    return state.resultId;
+    state[key] = data.id;
+    return data.id;
   })();
   state.shareSavePromise = savePromise;
 
@@ -210,66 +218,48 @@ export async function saveAndEnableShare() {
   }
 }
 
-function copyShareUrl(resultId = state.resultId) {
-  if (!resultId) return;
-  const url = globalThis.location.origin + "/results/" + resultId;
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard
-      .writeText(url)
-      .then(() => {
-        showError("share.copied", false);
-      })
-      .catch(() => {
-        promptShareUrl(url);
-      });
-  } else {
-    promptShareUrl(url);
+async function shareLink(url, current) {
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: t("share.nativeTitle"), url });
+      return;
+    } catch (error) {
+      // Cancelling the system sheet must leave the clipboard alone.
+      if (error.name === "AbortError" || !current()) return;
+    }
   }
+
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(url);
+      if (current()) showSuccess("share.copied");
+      return;
+    } catch {
+      // The first save can outlast the browser's user activation window.
+    }
+  }
+  if (current()) globalThis.prompt(t("share.copyPrompt"), url);
 }
 
-/** One tap: save the result (first time) and hand over the link. */
 async function handleShare() {
-  if (state.phase !== "results") return;
+  if (state.phase !== "results" || elements.shareBtn?.disabled) return;
 
   const generation = state.runGeneration;
-  if (state.resultId) {
-    copyShareUrl();
-    return;
-  }
-
+  const includeIPs = elements.includeIPs?.checked === true;
+  const current = () => state.phase === "results" && state.runGeneration === generation;
+  hideError();
   setSharePreparing(true);
   try {
-    const resultId = await saveAndEnableShare();
-    if (
-      resultId &&
-      state.phase === "results" &&
-      state.runGeneration === generation
-    ) {
-      copyShareUrl(resultId);
+    // Use a cached link synchronously while the tap is still active.
+    const id = state[linkKey(includeIPs)] || (await saveAndEnableShare(includeIPs));
+    if (id && current()) {
+      await shareLink(globalThis.location.origin + "/results/" + id, current);
     }
   } catch (err) {
     console.debug("Share save unavailable:", err);
-    if (state.phase === "results" && state.runGeneration === generation) {
-      showError("share.unavailable");
-    }
+    if (current()) showError("share.unavailable");
   } finally {
-    if (state.phase === "results" && state.runGeneration === generation) {
-      setSharePreparing(false);
-    }
-  }
-}
-
-function promptShareUrl(url) {
-  if (navigator.share) {
-    navigator
-      .share({ title: t("share.nativeTitle"), url })
-      .catch((err) => {
-        if (err?.name !== "AbortError") {
-          globalThis.prompt(t("share.copyPrompt"), url);
-        }
-      });
-  } else {
-    globalThis.prompt(t("share.copyPrompt"), url);
+    if (current()) setSharePreparing(false);
   }
 }
 
@@ -287,13 +277,14 @@ function bindEvents() {
   });
   elements.cancelBtn?.addEventListener("click", resetToIdle);
   elements.shareBtn?.addEventListener("click", handleShare);
+  elements.includeIPs?.addEventListener("change", updateShareNotice);
 }
 
 function init() {
   initElements();
-  document.addEventListener(HISTORY_PREFERENCE_EVENT, () => {
-    renderHistory(elements.historyList, elements.historySection);
-  });
+  const refreshHistory = () => renderHistory(elements.historyList, elements.historySection);
+  document.addEventListener(HISTORY_PREFERENCE_EVENT, refreshHistory);
+  refreshHistory();
   renderNetworkState("connecting");
   bindEvents();
   detectNetworkInfo();

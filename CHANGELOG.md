@@ -21,8 +21,14 @@ in Git history and pull requests, not release notes.
 
 - The English and German privacy pages describe how openByte handles data
   from the first address check through sharing and cleanup.
-- Classic keeps the live speed inside the progress ring and shows the
-  public IP disclosure alongside the Share button.
+- Classic shows overall progress from ping through upload, marks completed
+  phases and adds touch feedback that respects reduced motion.
+- Live and shared results show the change in latency under load.
+- Shared results omit public IP addresses by default. You can include
+  them for an individual test. Share opens the system share sheet where
+  supported, with Copy link as a fallback. Existing links are unchanged.
+- Test and sharing errors stay beside the relevant controls until retry.
+  When local history is enabled, recent tests are also available below GO.
 - Building openByte from source now requires Go 1.27.5 or later.
 - Test again and Share now sit beside the results so keyboard focus keeps
   the speed readings in view on short screens.

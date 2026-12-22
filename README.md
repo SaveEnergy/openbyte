@@ -49,13 +49,23 @@ to keep the live download and upload graphs on the results screen. Both use
 the same speed scale. The graphs stay in the current page and are omitted
 from recent tests and shared links.
 
+Choose **Share** or **Copy link** to save a result on the server. Links
+exclude IP addresses by default. Check **Include IP addresses in link**
+before sharing to include them for that test. The two versions have separate
+links. Closing the system share sheet leaves the saved result in place.
+
+Turn on **Save recent results on this device** in Preferences to see recent
+tests on the start and results screens. This history stays in the browser.
+Turning it off clears the local history.
+
 ## Measurement Methodology
 
 The browser measures baseline latency and jitter, filtering outliers with
 the interquartile range and reporting the median latency. A Web Worker
 ramps up parallel HTTP streams to find the fastest stream count for each
 direction. It excludes warm-up traffic from the result. The browser also
-samples latency during transfers to measure bufferbloat.
+samples latency during transfers to measure bufferbloat. The latency change
+is the higher of the two loaded medians minus the idle median.
 
 ## Configuration
 

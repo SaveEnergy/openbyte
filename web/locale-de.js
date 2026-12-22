@@ -22,8 +22,11 @@ const common = {
 const measurements = {
   "result.download": "Download",
   "result.upload": "Upload",
-  "result.loadedLatencyAdvisory":
-    "Die Latenz steigt unter Last. Anrufe und Spiele können dann stocken.",
+  "result.loadedLatencyAdvisory": "Unter Last steigt die Latenz um {increase} ms.",
+  "metric.latency": "Latenz",
+  "metric.latencyChange": "Änderung",
+  "metric.latencyChangeDescription":
+    "Latenz unter Last abzüglich der Latenz im Leerlauf. Ein positiver Wert bedeutet, dass die Verbindung unter Last langsamer reagiert.",
   "metric.idleLatency": "Leerlauf",
   "metric.jitter": "Jitter",
   "metric.loadedLatency": "Unter Last",
@@ -52,7 +55,7 @@ const speedTest = {
   "test.startAria": "GO — Speedtest starten",
   "test.startShort": "GO",
   "test.connecting": "Wird verbunden…",
-  "test.offlineHint": "Offline – neuer Versuch…",
+  "test.offlineHint": "Server nicht erreichbar. Neuer Versuch folgt automatisch…",
   "network.publicIp": "Öffentliche IP-Adressen",
   "network.detecting": "Wird ermittelt…",
   "network.notDetected": "Nicht verfügbar",
@@ -62,7 +65,7 @@ const speedTest = {
   "test.phase.ping": "Ping",
   "test.phase.download": "Download",
   "test.phase.upload": "Upload",
-  "test.phaseInProgress": "{phase} läuft",
+  "test.phaseInProgress": "Gesamtfortschritt des Tests · {phase}",
   "test.cancel": "Abbrechen",
 
   "result.heading": "Test abgeschlossen",
@@ -71,11 +74,12 @@ const speedTest = {
 
   "action.testAgain": "Nochmal testen",
   "action.share": "Teilen",
-  "share.notice": "Alle mit dem Link sehen Ihre Ergebnisse und öffentlichen IP-Adressen.",
+  "action.copyLink": "Link kopieren",
+  "share.includeIPs": "IP-Adressen im Link teilen",
+  "share.notice": "Alle mit dem Link sehen Ihre öffentlichen IP-Adressen.",
   "share.preparing": "Link wird erstellt…",
   "share.copied": "Link kopiert",
-  "share.unavailable":
-    "Der Link zum Teilen kann gerade nicht erstellt werden",
+  "share.unavailable": "Link konnte nicht erstellt werden. Bitte erneut versuchen.",
   "share.nativeTitle": "openByte-Speedtest-Ergebnis",
   "share.copyPrompt": "Diesen Link kopieren:",
 
@@ -84,7 +88,8 @@ const speedTest = {
   "announcement.completeWithGrade":
     "Speedtest abgeschlossen. Download {download}. Upload {upload}. Latenz {latency}. Bufferbloat-Bewertung {grade}.",
   "error.testInProgress": "Ein Test läuft bereits.",
-  "error.serverNotReady": "Der Server ist noch nicht bereit.",
+  "error.serverNotReady":
+    "Server nicht erreichbar. Bitte bei bestehender Verbindung erneut versuchen.",
   "error.testFailed": "Speedtest fehlgeschlagen. Bitte erneut versuchen.",
   "worker.unsupported": "Dieser Browser kann den Speedtest nicht ausführen.",
   "worker.failed": "Der Speedtest wurde gestoppt. Bitte erneut versuchen.",
@@ -123,7 +128,7 @@ const privacy = {
   "privacy.meta.title": "openByte — Datenschutz",
   "privacy.heading": "Datenschutz und Datenverarbeitung",
   "privacy.intro":
-    "Ihr Browser berechnet das Testergebnis. Erst wenn Sie „Teilen“ wählen, speichert der Server das Ergebnis zusammen mit den beim Test angezeigten IP-Adressen.",
+    "Ihr Browser berechnet das Testergebnis. Erst wenn Sie „Teilen“ oder „Link kopieren“ wählen, speichert der Server das Ergebnis. Standardmäßig enthält der Link keine IP-Adressen.",
   "privacy.updated": "Stand 22. Dezember 2026",
   "privacy.scope.heading": "Beim Öffnen der Testseite",
   "privacy.scope.body":
@@ -133,7 +138,7 @@ const privacy = {
     "Ihr Browser und der Server tauschen zufällig erzeugte Daten aus, um die Download- und Uploadgeschwindigkeit zu messen. Für den Upload erzeugt Ihr Browser die Testdaten selbst. Der Server zählt die empfangenen Bytes und verwirft die Daten. Anhand kurzer Anfragen misst Ihr Browser die Antwortzeit (Latenz), ihre Schwankungen (Jitter) und die Latenz unter Last.",
   "privacy.share.heading": "Ergebnis teilen",
   "privacy.share.body":
-    "Wenn Sie „Teilen“ wählen, speichert der Server eine Kopie und erstellt einen Link. Alle mit diesem Link sehen die Download- und Uploadgeschwindigkeit, Latenz, Jitter, Latenz unter Last, die Bufferbloat-Note, die angezeigten IP-Adressen, den Servernamen und den Zeitpunkt des Teilens. Die Kopie bleibt auch dann gespeichert, wenn Sie den Dialog schließen oder den Link für sich behalten.",
+    "Wenn Sie „Teilen“ oder „Link kopieren“ wählen, speichert der Server eine Kopie und erstellt einen Link. Alle mit diesem Link sehen die Download- und Uploadgeschwindigkeit, Latenz, Jitter, Latenz unter Last, die Bufferbloat-Note, den Servernamen und den Zeitpunkt des Teilens. Nur wenn Sie „IP-Adressen im Link teilen“ auswählen, sehen sie auch Ihre öffentlichen IP-Adressen. Für die beiden Varianten gibt es getrennte Links. Bestehende Links bleiben unverändert. Die Kopie bleibt auch dann gespeichert, wenn Sie den Dialog schließen.",
   "privacy.retention.heading": "Wie lange Links gültig bleiben",
   "privacy.retention.body":
     "Der Server prüft die gespeicherten Ergebnisse beim Start und danach stündlich. Er löscht Ergebnisse, die älter als die eingestellte Aufbewahrungsdauer sind (standardmäßig 90 Tage). Bleiben zu viele Ergebnisse übrig, löscht er die ältesten zuerst. Sobald ein Ergebnis gelöscht ist, funktioniert der Link nicht mehr.",

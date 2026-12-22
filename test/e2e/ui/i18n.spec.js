@@ -234,13 +234,19 @@ test.describe("German UI", () => {
     );
 
     const formatted = await page.evaluate(async () => {
-      const { formatLatency, formatLoadedLatencyAdvisory, formatSpeed } =
-        await import(new URL("presentation.js", document.scripts[0].src));
+      const {
+        formatLatency,
+        formatLatencyChange,
+        formatLoadedLatencyAdvisory,
+        formatSpeed,
+      } = await import(new URL("presentation.js", document.scripts[0].src));
       return {
         kbps: formatSpeed(0.03056),
         mbps: formatSpeed(123.45),
         gbps: formatSpeed(1234.56),
         latency: formatLatency(12.34),
+        changes: [8.6, 10.1, 0, null].map((loaded) => formatLatencyChange(10.1, loaded)),
+        decrease: formatLoadedLatencyAdvisory({ idleLatency: 10.1, loadedLatency: 8.6 }),
         advisory: formatLoadedLatencyAdvisory({
           idleLatency: 10,
           loadedLatency: 82,
@@ -251,8 +257,10 @@ test.describe("German UI", () => {
     expect(formatted.mbps).toEqual({ value: "123,5", unit: "Mbps" });
     expect(formatted.gbps).toEqual({ value: "1,23", unit: "Gbps" });
     expect(formatted.latency).toBe("12,3 ms");
+    expect(formatted.changes).toEqual(["-1,5 ms", "0 ms", "—", "—"]);
+    expect(formatted.decrease).toBe("");
     expect(formatted.advisory).toBe(
-      "Die Latenz steigt unter Last. Anrufe und Spiele können dann stocken.",
+      "Unter Last steigt die Latenz um 72 ms.",
     );
   });
 
@@ -268,6 +276,7 @@ test.describe("German UI", () => {
     await expect(page.locator("#downloadResult")).toHaveText("123,5");
     await expect(page.locator("#uploadResult")).toHaveText("67,9");
     await expect(page.locator("#latencyResult")).toHaveText("12,3 ms");
+    await expect(page.locator("#latencyChangeResult")).toHaveText("+6,1 ms");
     await expect(
       page.getByText("Öffentliche IP-Adressen beim Test"),
     ).toBeVisible();

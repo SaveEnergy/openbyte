@@ -24,6 +24,7 @@ export const state = {
   },
   serverName: "openByte Server",
   resultId: null,
+  resultIdWithIPs: null,
   shareSavePromise: null,
   serverOnline: false,
 };
@@ -48,6 +49,7 @@ export function initElements() {
   elements.latencyResult = document.getElementById("latencyResult");
   elements.jitterResult = document.getElementById("jitterResult");
   elements.loadedLatencyResult = document.getElementById("loadedLatencyResult");
+  elements.latencyChangeResult = document.getElementById("latencyChangeResult");
   elements.bufferbloatResult = document.getElementById("bufferbloatResult");
   elements.serverName = document.getElementById("serverName");
   elements.idleNetworkInfo = document.getElementById("idleNetworkInfo");
@@ -65,6 +67,9 @@ export function initElements() {
   elements.successMessage = document.getElementById("successMessage");
   elements.shareBtn = document.getElementById("shareBtn");
   elements.shareLabel = document.getElementById("shareLabel");
+  elements.includeIPs = document.getElementById("includeIPs");
+  elements.shareOptions = document.getElementById("shareOptions");
+  elements.shareNotice = document.getElementById("shareNotice");
   elements.speedSparkline = document.getElementById("speedSparkline");
   elements.phaseSteps = {
     ping: document.getElementById("phaseStepPing"),
@@ -118,7 +123,6 @@ export const TEST_CONFIG = {
   WARMUP_REQUIRED_WINDOWS: 3,
   WARMUP_MAX_GRACE_RATIO: 0.3,
   WARMUP_MAX_GRACE_MS: 5000,
-  TOAST_ERROR_MS: 5000,
   TOAST_SUCCESS_MS: 2000,
   SERVER_RECHECK_MS: 30000,
   SPARKLINE_MAX_POINTS: 120,

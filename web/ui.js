@@ -1,14 +1,18 @@
-/** DOM updates: progress, speed display, state views, toast. */
+/** DOM updates: progress, speed display, state views and feedback. */
 
 import { elements, TEST_CONFIG } from "./state.js";
 import { formatNumber, t } from "./i18n.js";
 import { formatSpeed } from "./presentation.js";
 import { enterResults } from "./ui-results.js";
+import { renderHistory } from "./history.js";
 
 /** Circumference of the progress ring arc (r=90 in the 200x200 viewBox). */
 const RING_CIRCUMFERENCE = 2 * Math.PI * 90;
 
 const PHASE_ORDER = ["ping", "download", "upload"];
+// The meter and ring span the run. Scenic animations track each phase.
+const PHASE_BOUNDS = [0, 10, 55, 100];
+let phaseIndex = 0;
 
 function focusStateAction(stateName) {
   const targets = {
@@ -26,22 +30,7 @@ function focusStateAction(stateName) {
   });
 }
 
-let toastTimer;
-
-function getToastElements(isError) {
-  if (isError) {
-    return {
-      toastEl: elements.errorToast,
-      messageEl: elements.errorMessage,
-      duration: TEST_CONFIG.TOAST_ERROR_MS,
-    };
-  }
-  return {
-    toastEl: elements.successToast,
-    messageEl: elements.successMessage,
-    duration: TEST_CONFIG.TOAST_SUCCESS_MS,
-  };
-}
+let successTimer;
 
 const RING_CIRCUMFERENCE_STR = RING_CIRCUMFERENCE.toFixed(1);
 let lastGlowSize = "";
@@ -240,7 +229,10 @@ export function resetPhaseSteps() {
   for (const phase of PHASE_ORDER) {
     const step = elements.phaseSteps?.[phase];
     const value = elements.phaseValues?.[phase];
-    if (step) step.dataset.status = "pending";
+    if (step) {
+      step.dataset.status = "pending";
+      step.removeAttribute("aria-current");
+    }
     if (value) value.textContent = "";
   }
 }
@@ -248,27 +240,34 @@ export function resetPhaseSteps() {
 export function setActivePhaseStep(activePhase) {
   const activeIndex = PHASE_ORDER.indexOf(activePhase);
   if (activeIndex === -1) return;
+  phaseIndex = activeIndex;
   activePhaseStep?.style.removeProperty("--phase-progress");
   activePhaseStep = null;
   lastPhaseProgress = "";
   PHASE_ORDER.forEach((phase, index) => {
     const step = elements.phaseSteps?.[phase];
     if (!step) return;
+    step.removeAttribute("aria-current");
     if (index < activeIndex) {
       step.dataset.status = "done";
     } else if (index === activeIndex) {
       step.dataset.status = "active";
+      step.setAttribute("aria-current", "step");
       activePhaseStep = step;
     } else {
       step.dataset.status = "pending";
     }
   });
+  updateProgress(0);
 }
 
 export function setPhaseStepValue(phase, text) {
   const step = elements.phaseSteps?.[phase];
   const value = elements.phaseValues?.[phase];
-  if (step) step.dataset.status = "done";
+  if (step) {
+    step.dataset.status = "done";
+    step.removeAttribute("aria-current");
+  }
   if (value) value.textContent = text;
 }
 
@@ -311,6 +310,8 @@ export function updateSpeed(speed, direction) {
 
 export function updateProgress(progress) {
   const clamped = Math.min(100, Math.max(0, progress));
+  const start = PHASE_BOUNDS[phaseIndex];
+  const overall = start + (PHASE_BOUNDS[phaseIndex + 1] - start) * clamped / 100;
   const phaseProgress = (clamped / 100).toFixed(3);
   if (phaseProgress !== lastPhaseProgress) {
     lastPhaseProgress = phaseProgress;
@@ -324,14 +325,14 @@ export function updateProgress(progress) {
   if (elements.progressMeter) {
     // Step the visually-hidden <progress> in 5% increments so Blink's
     // internal progress-bar layout doesn't fire on every 1% tick.
-    const stepped = clamped >= 100 ? 100 : Math.floor(clamped / 5) * 5;
+    const stepped = Math.floor(overall / 5) * 5;
     if (stepped !== lastMeterValue) {
       lastMeterValue = stepped;
       elements.progressMeter.value = stepped;
     }
   }
   if (elements.progressRing) {
-    const arcLength = ((clamped / 100) * RING_CIRCUMFERENCE).toFixed(1);
+    const arcLength = ((overall / 100) * RING_CIRCUMFERENCE).toFixed(1);
     if (arcLength !== lastArcLength) {
       lastArcLength = arcLength;
       elements.progressRing.style.strokeDasharray = `${arcLength} ${RING_CIRCUMFERENCE_STR}`;
@@ -341,11 +342,12 @@ export function updateProgress(progress) {
 
 export function resetProgress() {
   if (!elements.speedNumber) return;
+  phaseIndex = 0;
   lastGlowSize = "";
   lastPhaseProgress = "";
   lastMeterValue = 0;
   lastArcLength = "0";
-  lastSpeedText = "0";
+  lastSpeedText = "—";
   if (elements.progressMeter) {
     elements.progressMeter.value = 0;
     elements.progressMeter.textContent = t("test.progressText");
@@ -357,7 +359,7 @@ export function resetProgress() {
   }
   elements.testingLandscape?.style.removeProperty("--phase-progress");
   activePhaseStep?.style.removeProperty("--phase-progress");
-  elements.speedNumber.textContent = "0";
+  elements.speedNumber.textContent = lastSpeedText;
 }
 
 export function updateTestType(key, className, icon) {
@@ -377,8 +379,8 @@ export function updateTestType(key, className, icon) {
   if (phaseChanged) {
     // Only reset the live displays on a real phase transition; ramp windows
     // within a phase re-label without wiping the current reading.
-    lastSpeedText = "0";
-    elements.speedNumber.textContent = "0";
+    lastSpeedText = "—";
+    elements.speedNumber.textContent = lastSpeedText;
     if (elements.speedUnit) {
       const unit = className === "measuring" ? "ms" : "Mbps";
       lastSpeedUnit = unit;
@@ -428,12 +430,17 @@ export function showState(stateName) {
 
   switch (stateName) {
     case "idle":
+      if (elements.historySection) {
+        elements.idleState.append(elements.historySection);
+        renderHistory(elements.historyList, elements.historySection);
+      }
       elements.idleState.classList.remove("hidden");
       break;
     case "testing":
       elements.testingState.classList.remove("hidden");
       break;
     case "results":
+      if (elements.historySection) elements.resultsState.append(elements.historySection);
       elements.resultsState.classList.remove("hidden");
       break;
   }
@@ -481,17 +488,28 @@ function appendTrace(value, samples, peak) {
   card.append(svg);
 }
 
-export function showError(key, isError = true) {
-  const { toastEl, messageEl, duration } = getToastElements(isError);
-  if (!toastEl || !messageEl) return;
+export function showError(key) {
+  const { errorToast, errorMessage, resultsState, startBtn } = elements;
+  if (!errorToast || !errorMessage) return;
   hideError();
-  messageEl.textContent = t(key);
-  toastEl.classList.remove("hidden");
-  toastTimer = setTimeout(hideError, duration);
+  const inResults = resultsState && !resultsState.classList.contains("hidden");
+  const anchor = inResults ? resultsState.querySelector(".results-actions") : startBtn;
+  anchor?.after(errorToast);
+  errorMessage.textContent = t(key);
+  errorToast.classList.remove("hidden");
+  errorToast.scrollIntoView({ block: "nearest" });
+}
+
+export function showSuccess(key) {
+  if (!elements.successToast || !elements.successMessage) return;
+  hideError();
+  elements.successMessage.textContent = t(key);
+  elements.successToast.classList.remove("hidden");
+  successTimer = setTimeout(hideError, TEST_CONFIG.TOAST_SUCCESS_MS);
 }
 
 export function hideError() {
-  clearTimeout(toastTimer);
+  clearTimeout(successTimer);
   elements.errorToast?.classList.add("hidden");
   elements.successToast?.classList.add("hidden");
 }

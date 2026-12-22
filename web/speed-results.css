@@ -1,17 +1,51 @@
 /* Result advisory, metric help, and local history. */
 
-.share-notice {
-  display: none;
-  max-width: 32rem;
-  margin-bottom: var(--space-sm);
+.share-options {
+  font-size: 0.875rem;
   color: var(--text-secondary);
+}
+
+.share-choice {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  gap: 9px;
+}
+
+.share-choice input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  color-scheme: light dark;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+:root[data-theme="dark"] .share-choice input {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] .share-choice input {
+  color-scheme: light;
+}
+
+.share-notice {
+  max-width: 48ch;
+  margin-bottom: 10px;
+  color: var(--text-primary);
   font-size: 0.8125rem;
   line-height: 1.4;
 }
 
-#resultsState:has(.share-btn:not(.hidden)) .share-notice {
-  display: flex;
-  gap: var(--space-sm);
+.share-btn:not(.copy-link) .copy-icon,
+.share-btn.copy-link svg:first-child {
+  display: none;
+}
+
+.share-btn:disabled {
+  opacity: 0.72;
+  cursor: progress;
 }
 
 .results-advisory {

@@ -4,7 +4,6 @@ import { API_BASE, state, TEST_CONFIG } from "./state.js";
 import {
   updateProgress,
   updateSpeed,
-  resetProgress,
   updateTestType,
 } from "./ui.js";
 import { resolveAdaptiveConfig } from "./speedtest-adaptive.js";
@@ -78,7 +77,6 @@ function nextFrame() {
 
 export async function runDirectionPhase(signal, direction) {
   state.phase = direction;
-  resetProgress();
   updateTestType(
     `test.phase.${direction}`,
     direction === "download" ? "downloading" : "uploading",
@@ -194,7 +192,8 @@ async function runTest(direction, signal) {
       updateSpeed(pendingSpeed, direction);
       pendingSpeed = null;
     }
-    updateProgress(directionProgressPercent(progressModel));
+    // Reserve completion for the worker's final measurement.
+    updateProgress(Math.min(99, directionProgressPercent(progressModel)));
   }, TEST_CONFIG.PROGRESS_TICK_MS);
 
   const onProgress = (bytes) => {

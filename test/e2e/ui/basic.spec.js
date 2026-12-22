@@ -44,6 +44,11 @@ test.describe("openByte UI", () => {
     await expect(page.locator("#duration")).toHaveCount(0);
     await expect(page.locator("#streams")).toHaveCount(0);
 
+    await page.locator("#progressMeter").evaluate((meter) => {
+      globalThis.progress = [];
+      new MutationObserver(() => globalThis.progress.push(meter.value))
+        .observe(meter, { attributes: true, attributeFilter: ["value"] });
+    });
     const scripts = new Set();
     page.on("request", (request) => {
       const path = new URL(request.url()).pathname;
@@ -53,6 +58,11 @@ test.describe("openByte UI", () => {
     await expect(page.locator("#resultsState")).toBeVisible({
       timeout: 60_000,
     });
+    const progress = await page.evaluate(() => globalThis.progress);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+    expect(progress).toContain(10);
+    expect(progress).toContain(55);
+    expect(progress.at(-1)).toBe(100);
     const downloadMbps = await page.evaluate(async () => {
       const { state } = await import(new URL("state.js", document.scripts[0].src));
       return state.downloadResult;
@@ -96,6 +106,15 @@ test.describe("openByte UI", () => {
     await page.locator("#historySection summary").click();
     await expect(page.locator("#historyList")).toBeVisible();
     await expect(page.locator("#historyList .history-item")).toHaveCount(1);
+    await page.reload();
+    await expect(page.locator("#idleState #historySection")).toBeVisible();
+    await expect(page.locator("#historyList")).toBeHidden();
+    await page.locator("#historySection summary").click();
+    await expect(page.locator("#historyList .history-item")).toHaveCount(1);
+    await page.locator("#startBtn").click();
+    await page.locator("#cancelBtn").click();
+    await expect(page.locator("#idleState #historySection")).toBeVisible();
+    await expect(page.locator("#historyList")).toBeHidden();
   });
 
   test("turning off recent-test history clears its local data", async ({
@@ -114,6 +133,8 @@ test.describe("openByte UI", () => {
     const preference = page.locator("#historyPreference");
     await expect(preference).toBeChecked();
     await preference.uncheck();
+    await expect(page.locator("#historySection")).toBeHidden();
+    await expect(page.locator("#historyList .history-item")).toHaveCount(0);
     expect(
       await page.evaluate(() => ({
         enabled: localStorage.getItem("openbyte-history-enabled"),
@@ -282,10 +303,12 @@ test.describe("openByte UI", () => {
 
     await page.locator("#shareBtn").click();
     await expect.poll(() => saveRequests).toBe(1);
+    expect(savePayload).not.toHaveProperty("ipv4");
+    expect(savePayload).not.toHaveProperty("ipv6");
     expect(savePayload).not.toHaveProperty("diagnostics");
     expect(savePayload).not.toHaveProperty("traces");
     await expect(page.locator("#shareBtn")).toBeEnabled();
-    await expect(page.locator("#shareBtn svg")).toBeVisible();
+    await expect(page.locator("#shareBtn svg:visible")).toBeVisible();
 
     await page.locator(".addresses summary").click();
     await expect(page.locator("#networkIPv4")).toBeVisible();
@@ -405,8 +428,9 @@ test.describe("openByte UI", () => {
     await expect(page.locator("#uploadResult")).toContainText("67.9");
     await expect(page.locator("#loadedLatencyResult")).toHaveText("80.4 ms");
     await expect(page.locator("#bufferbloatResult")).toHaveText("D");
-    await expect(page.locator("#resultsAdvisory")).toContainText(
-      "Latency rises under load",
+    await expect(page.locator("#latencyChangeResult")).toHaveText("+68.1 ms");
+    await expect(page.locator("#resultsAdvisory")).toHaveText(
+      "Latency increases by 68.1 ms when the connection is busy.",
     );
     await expect(
       page.getByText("Public IP addresses for this test"),

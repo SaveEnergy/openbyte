@@ -13,7 +13,8 @@ test.describe("Privacy page", () => {
       }),
     ).toBeVisible();
     const article = page.getByRole("article");
-    await expect(article).toContainText("only when you choose Share");
+    await expect(article).toContainText("only when you choose Share or Copy link");
+    await expect(article).toContainText("Shared results exclude IP addresses by default");
     await expect(article).toContainText("Anyone with the link");
     await expect(article).toContainText("90 days by default");
     await expect(article).toContainText("10 minutes of inactivity");

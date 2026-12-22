@@ -215,6 +215,7 @@
             id="startBtn"
             data-i18n-aria-label="test.startAria"
             aria-label="GO — Start speed test"
+            aria-describedby="startHint"
             disabled
           >
             <svg class="start-dial" viewBox="0 0 200 200" aria-hidden="true">
@@ -228,8 +229,11 @@
               <circle cx="100" cy="100" r="90" stroke="url(#dialGradient)" stroke-width="5" />
             </svg>
             <span class="start-btn-text" data-i18n="test.startShort">GO</span>
-            <span class="start-btn-hint">Connecting…</span>
           </button>
+          <span class="start-btn-hint" id="startHint" role="status">Connecting…</span>
+          <div class="inline-error hidden" id="errorToast" role="alert" aria-live="assertive">
+            <span id="errorMessage"></span>
+          </div>
           <section class="public-ip" aria-labelledby="publicIpTitle">
             <h2
               class="public-ip-title"
@@ -258,6 +262,10 @@
               </div>
             </dl>
           </section>
+          <details class="hidden" id="historySection">
+            <summary data-i18n="history.heading">Recent tests</summary>
+            <ol class="history-list" id="historyList"></ol>
+          </details>
         </section>
 
         <!-- Testing State: Speed Counter -->
@@ -269,7 +277,7 @@
           <div class="landscape" aria-hidden="true"></div>
           <div class="instrument-cluster">
             <div class="speed-display">
-              <div class="speed-number" id="speedNumber">0</div>
+              <div class="speed-number" id="speedNumber">—</div>
               <div class="speed-unit" id="speedUnit">Mbps</div>
             </div>
             <div class="test-type" id="testType" aria-live="polite">
@@ -377,6 +385,7 @@
             </div>
           </div>
           <div class="results-extra">
+            <h3 class="latency-title" data-i18n="metric.latency">Latency</h3>
             <div class="extra-stat">
               <span class="extra-label" data-i18n="metric.idleLatency"
                 >Idle</span
@@ -390,6 +399,10 @@
               <span class="extra-value" id="loadedLatencyResult">0 ms</span>
             </div>
             <div class="extra-stat">
+              <span class="extra-label" data-i18n="metric.latencyChange">Change</span>
+              <span class="extra-value" id="latencyChangeResult">—</span>
+            </div>
+            <div class="extra-stat">
               <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
               <span class="extra-value" id="jitterResult">0 ms</span>
             </div>
@@ -401,12 +414,15 @@
             </div>
           </div>
           <p class="results-advisory hidden" id="resultsAdvisory"></p>
-          <p id="shareNotice" class="share-notice">
-            <svg aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M12 11v5m0-9v.25M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0" />
-            </svg>
-            <span data-i18n="share.notice">Anyone with the link can see your results and public IP addresses.</span>
-          </p>
+          <div class="share-options" id="shareOptions">
+            <label class="share-choice">
+              <input type="checkbox" id="includeIPs" autocomplete="off" />
+              <span data-i18n="share.includeIPs">Include IP addresses in link</span>
+            </label>
+            <p id="shareNotice" class="share-notice hidden" role="status" data-i18n="share.notice">
+              Anyone with the link can see your public IP addresses.
+            </p>
+          </div>
           <div class="results-actions">
             <button type="button" class="restart-btn" id="restartBtn">
               <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -414,10 +430,14 @@
               </svg>
               <span data-i18n="action.testAgain">Test again</span>
             </button>
-            <button type="button" class="share-btn hidden" id="shareBtn" aria-describedby="shareNotice">
+            <button type="button" class="share-btn hidden" id="shareBtn">
               <svg aria-hidden="true" viewBox="0 0 24 24">
                 <path d="M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2" />
                 <path d="M12 15V2 M8 6L12 2L16 6" />
+              </svg>
+              <svg class="copy-icon" aria-hidden="true" viewBox="0 0 24 24">
+                <rect x="8" y="8" width="13" height="13" rx="2" />
+                <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1" />
               </svg>
               <span id="shareLabel" data-i18n="action.share">Share</span>
             </button>
@@ -442,10 +462,6 @@
                 <span class="detail-value" id="networkIPv6">-</span>
               </div>
             </div>
-          </details>
-          <details class="hidden" id="historySection">
-            <summary data-i18n="history.heading">Recent tests</summary>
-            <ol class="history-list" id="historyList"></ol>
           </details>
         </section>
       </main>
@@ -479,18 +495,6 @@
         </div>
       </footer>
 
-      <!-- Error Toast -->
-      <div
-        class="toast hidden"
-        id="errorToast"
-        role="alert"
-        aria-live="assertive"
-      >
-        <span class="toast-icon">⚠</span>
-        <span class="toast-message" id="errorMessage" data-i18n="common.error"
-          >Error</span
-        >
-      </div>
       <output
         class="toast toast-success hidden"
         id="successToast"

@@ -21,6 +21,9 @@ test.describe("openByte UI regressions", () => {
     probe.resolve();
     await expect(hint).toContainText("retrying");
     await expect(hint).toBeVisible();
+    await expect(page.locator("#startBtn")).toHaveAccessibleDescription(
+      "Server unavailable. Automatically retrying…",
+    );
 
     await page.evaluate(() => {
       const button = document.getElementById("startBtn");
@@ -36,6 +39,7 @@ test.describe("openByte UI regressions", () => {
       await checkServer();
     });
     await expect(hint).toBeHidden();
+    await expect(page.locator("#errorToast")).toBeHidden();
     await expect(page.locator("#startBtn")).toHaveAccessibleName("GO — Start speed test");
   });
 
@@ -267,6 +271,91 @@ test.describe("openByte UI regressions", () => {
       { streams: 4, maxWindows: 4 },
       { streams: 6, maxWindows: 4 },
     ]);
+  });
+
+  test("native sharing keeps separate links for the two address choices", async ({
+    page, request,
+  }) => {
+    await page.addInitScript(() => {
+      globalThis.linkURLs = [];
+      globalThis.clipboardWrites = [];
+      Object.defineProperty(navigator, "share", {
+        value: async ({ url }) => {
+          globalThis.linkURLs.push(url);
+          if (globalThis.linkURLs.length === 2) throw new DOMException("Dismissed", "AbortError");
+        },
+      });
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async (url) => globalThis.clipboardWrites.push(url) },
+      });
+    });
+    await page.goto("/");
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    await page.evaluate(async () => {
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
+      const { showResults } = await import(new URL("ui.js", document.scripts[0].src));
+      state.phase = "results";
+      state.networkInfo = { ipv4: "192.0.2.6", ipv6: "2001:db8::6", complete: true };
+      state.latencyResult = 19;
+      state.downloadLatency = 65;
+      showResults();
+    });
+    const share = page.locator("#shareBtn");
+    const include = page.locator("#includeIPs");
+    await expect(share).toHaveAccessibleName("Share");
+    await expect(include).not.toBeChecked();
+    await expect(page.locator("#latencyChangeResult")).toHaveText("+46 ms");
+    await expect(page.locator("#shareNotice")).toBeHidden();
+    await share.click();
+    await expect(share).toBeEnabled();
+    await include.check();
+    await expect(share).toHaveAccessibleDescription(/public IP addresses/);
+    await expect(page.locator("#shareNotice")).toBeVisible();
+    await share.click();
+    await expect(share).toBeEnabled();
+    await include.uncheck();
+    await share.click();
+    await expect(share).toBeEnabled();
+    const links = await page.evaluate(() => globalThis.linkURLs);
+    expect(links).toHaveLength(3);
+    expect(links[0]).toBe(links[2]);
+    expect(links[0]).not.toBe(links[1]);
+    expect(await page.evaluate(() => globalThis.clipboardWrites)).toEqual([]);
+    const read = async (url) => (await request.get("/api/v1" + new URL(url).pathname)).json();
+    expect(await read(links[0])).toMatchObject({ ipv4: "", ipv6: "" });
+    expect(await read(links[1])).toMatchObject({ ipv4: "192.0.2.6", ipv6: "2001:db8::6" });
+
+    await include.check();
+    await page.locator("#restartBtn").click();
+    await expect(include).not.toBeChecked();
+    await page.locator("#cancelBtn").click();
+    await page.goto(links[0]);
+    await expect(page.locator("#latencyChangeResult")).toHaveText("+46 ms");
+    await expect(page.locator(".addresses")).toBeHidden();
+  });
+
+  test("copy fallback keeps a failed save inline until retry", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "share", { value: undefined });
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: async (url) => { globalThis.copiedURL = url; } },
+      });
+    });
+    await page.route("**/api/v1/results", (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.goto("/");
+    await page.evaluate(async () => {
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
+      const { showResults } = await import(new URL("ui.js", document.scripts[0].src));
+      state.phase = "results";
+      showResults();
+    });
+    const copy = page.getByRole("button", { name: "Copy link" });
+    await copy.click();
+    await expect(page.locator(".results-actions + .inline-error")).toBeVisible();
+    await copy.click();
+    await expect(page.locator(".inline-error")).toBeHidden();
+    await expect(page.locator("#successToast")).toHaveText(/Link copied/);
+    expect(await page.evaluate(() => globalThis.copiedURL)).toMatch(/\/results\/[a-zA-Z0-9]{8}$/);
   });
 
   test("one-tap share falls back when gesture-gated APIs reject", async ({

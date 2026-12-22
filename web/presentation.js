@@ -51,9 +51,19 @@ export function formatLatency(value) {
   })} ms`;
 }
 
+export function formatLatencyChange(idleLatency, loadedLatency) {
+  if (!computeBufferbloatGrade(idleLatency, loadedLatency)) return "—";
+  return formatNumber(loadedLatency - idleLatency, {
+    maximumFractionDigits: 1,
+    signDisplay: "exceptZero",
+  }) + " ms";
+}
+
 export function formatLoadedLatencyAdvisory({ idleLatency, loadedLatency }) {
   const grade = computeBufferbloatGrade(idleLatency, loadedLatency);
   return grade === "C" || grade === "D" || grade === "F"
-    ? t("result.loadedLatencyAdvisory")
+    ? t("result.loadedLatencyAdvisory", {
+        increase: formatNumber(loadedLatency - idleLatency, { maximumFractionDigits: 1 }),
+      })
     : "";
 }

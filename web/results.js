@@ -9,6 +9,7 @@ import {
 import { formatDateTime, t } from "./i18n.js";
 import {
   formatLatency,
+  formatLatencyChange,
   formatLoadedLatencyAdvisory,
   formatSpeed,
   renderIPv6,
@@ -155,11 +156,16 @@ function renderResult(d) {
     setText(latencyEl, formatLatency(d.latency_ms));
     setText(jitterEl, formatLatency(d.jitter_ms));
     setText(loadedLatencyEl, formatLatency(d.loaded_latency_ms));
+    setText(
+      document.getElementById("latencyChangeResult"),
+      formatLatencyChange(d.latency_ms, d.loaded_latency_ms),
+    );
     renderBufferbloatBadge(bufferbloatEl, d.bufferbloat_grade);
     renderAdvisory(d);
 
     setText(ipv4El, d.ipv4 || "-");
     renderIPv6(ipv6El, d.ipv6 || "-");
+    if (d.ipv4 || d.ipv6) document.querySelector(".addresses")?.classList.remove("hidden");
     updateServerDetails(d, { serverLabelEl, serverItemEl, serverValueEl });
     updateCreatedAt(d.created_at, testedAtEl);
 

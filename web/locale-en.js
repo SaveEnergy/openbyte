@@ -22,8 +22,11 @@ const common = {
 const measurements = {
   "result.download": "Download",
   "result.upload": "Upload",
-  "result.loadedLatencyAdvisory":
-    "Latency rises under load, so calls and games may lag while the connection is busy.",
+  "result.loadedLatencyAdvisory": "Latency increases by {increase} ms when the connection is busy.",
+  "metric.latency": "Latency",
+  "metric.latencyChange": "Change",
+  "metric.latencyChangeDescription":
+    "Latency under load minus idle latency. A positive value means the connection responds more slowly when busy.",
   "metric.idleLatency": "Idle",
   "metric.jitter": "Jitter",
   "metric.loadedLatency": "Under load",
@@ -52,7 +55,7 @@ const speedTest = {
   "test.startAria": "GO — Start speed test",
   "test.startShort": "GO",
   "test.connecting": "Connecting…",
-  "test.offlineHint": "Offline — retrying…",
+  "test.offlineHint": "Server unavailable. Automatically retrying…",
   "network.publicIp": "Public IP addresses",
   "network.detecting": "Detecting…",
   "network.notDetected": "Not available",
@@ -62,7 +65,7 @@ const speedTest = {
   "test.phase.ping": "Ping",
   "test.phase.download": "Download",
   "test.phase.upload": "Upload",
-  "test.phaseInProgress": "{phase} in progress",
+  "test.phaseInProgress": "Overall test progress · {phase}",
   "test.cancel": "Cancel",
 
   "result.heading": "Test complete",
@@ -71,10 +74,12 @@ const speedTest = {
 
   "action.testAgain": "Test again",
   "action.share": "Share",
-  "share.notice": "Anyone with the link can see your results and public IP addresses.",
+  "action.copyLink": "Copy link",
+  "share.includeIPs": "Include IP addresses in link",
+  "share.notice": "Anyone with the link can see your public IP addresses.",
   "share.preparing": "Creating link…",
   "share.copied": "Link copied",
-  "share.unavailable": "Unable to create share link right now",
+  "share.unavailable": "Couldn’t create the link. Please try again.",
   "share.nativeTitle": "openByte Speed Test Result",
   "share.copyPrompt": "Copy this link:",
 
@@ -83,7 +88,7 @@ const speedTest = {
   "announcement.completeWithGrade":
     "Speed test complete. Download {download}. Upload {upload}. Latency {latency}. Bufferbloat grade {grade}.",
   "error.testInProgress": "Test already in progress",
-  "error.serverNotReady": "Server is not ready yet",
+  "error.serverNotReady": "Server unavailable. Try again when the connection returns.",
   "error.testFailed": "Speed test failed. Please try again.",
   "worker.unsupported": "This browser cannot run the speed test.",
   "worker.failed": "The speed test stopped. Please try again.",
@@ -119,7 +124,7 @@ const privacy = {
   "privacy.meta.title": "openByte — Privacy",
   "privacy.heading": "Privacy and data handling",
   "privacy.intro":
-    "Your browser calculates your speed test result. The server saves the result only when you choose Share. A shared result includes the IP addresses shown with your test.",
+    "Your browser calculates your speed test result. The server saves the result only when you choose Share or Copy link. Shared results exclude IP addresses by default.",
   "privacy.updated": "Updated 22 December 2026",
   "privacy.scope.heading": "When you open the test page",
   "privacy.scope.body":
@@ -129,7 +134,7 @@ const privacy = {
     "Your browser and the server exchange randomly generated data to measure download and upload speeds. The upload uses test data generated in your browser. The server counts the bytes received and discards the upload. Your browser times small requests to measure latency, how much it varies (jitter) and how it changes under load.",
   "privacy.share.heading": "Sharing a result",
   "privacy.share.body":
-    "Choosing Share saves a copy on the server and creates a link. Anyone with the link can see your download and upload speeds, latency, jitter, latency under load, bufferbloat grade, displayed IP addresses, server name and sharing time. Closing the sharing dialog or deciding against sending the link leaves the saved copy in place.",
+    "Choosing Share or Copy link saves a copy on the server and creates a link. Anyone with the link can see your download and upload speeds, latency, jitter, latency under load, bufferbloat grade, server name and sharing time. Only select “Include IP addresses in link” if you want to share your public IP addresses too. Changing this choice creates a separate link the next time you share. Existing links remain unchanged. Closing the sharing dialog leaves the saved copy in place.",
   "privacy.retention.heading": "How long shared links work",
   "privacy.retention.body":
     "The server checks saved results when it starts and every hour after that. It deletes results older than the configured retention period (90 days by default). If too many results remain, it deletes the oldest first. A link stops working when its result is deleted.",

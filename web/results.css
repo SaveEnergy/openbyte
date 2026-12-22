@@ -56,7 +56,6 @@
 }
 
 .result-icon,
-.share-notice svg,
 .results-actions svg {
   flex: none;
   width: 1.22em;
@@ -126,14 +125,23 @@
 
 .results-extra {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-lg) var(--space-2xl);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-sm) var(--space-md);
   margin-bottom: var(--space-lg);
   animation: slideUp var(--motion-duration-slow) var(--ease-out)
     var(--motion-delay-3) backwards;
 }
 
+.latency-title {
+  grid-column: 1 / -1;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 .extra-stat {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -282,9 +290,11 @@
   }
 
   .results-extra {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-md) var(--space-lg);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--space-sm);
   }
+  .extra-stat { grid-column: span 2; }
+  .extra-stat:nth-last-child(-n+2) { grid-column: span 3; }
 
   .detail-grid {
     gap: var(--space-lg);
@@ -307,7 +317,7 @@
   }
 }
 
-/* Keep both readings, the sharing notice and the actions together. */
+/* Keep both readings, the sharing option and the actions together. */
 @media (max-height: 650px) {
   #resultsState .result-card {
     padding-block: var(--space-sm);

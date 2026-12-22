@@ -225,6 +225,7 @@
             </div>
           </div>
           <div class="results-extra">
+            <h2 class="latency-title" data-i18n="metric.latency">Latency</h2>
             <div class="extra-stat">
               <span class="extra-label" data-i18n="metric.idleLatency"
                 >Idle</span
@@ -236,6 +237,10 @@
                 >Under load</span
               >
               <span class="extra-value" id="loadedLatencyResult">-</span>
+            </div>
+            <div class="extra-stat">
+              <span class="extra-label" data-i18n="metric.latencyChange">Change</span>
+              <span class="extra-value" id="latencyChangeResult">—</span>
             </div>
             <div class="extra-stat">
               <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
@@ -273,7 +278,7 @@
             </summary>
             <dl class="stats-help-list" id="statsHelpList"></dl>
           </details>
-          <details class="addresses">
+          <details class="addresses hidden">
             <summary data-i18n="network.publicIpAtTest">
               Public IP addresses for this test
             </summary>

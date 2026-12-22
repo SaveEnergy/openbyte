@@ -136,6 +136,14 @@ test.describe("browser speed-test runtime", () => {
     );
     await expect(page.locator("#idleState")).toBeVisible();
     await expect(page.locator("#startBtn")).toBeFocused();
+    await expect(page.locator("#startBtn + .inline-error")).toBeVisible();
+    await page.clock.install();
+    await page.clock.fastForward(6000);
+    await expect(page.locator("#errorMessage")).toBeVisible();
+    await page.unroute("**/speedtest-worker.js");
+    await page.locator("#startBtn").click();
+    await page.locator("#cancelBtn").click();
+    await expect(page.locator("#errorMessage")).toBeHidden();
   });
 
   test("cancel aborts an active worker download", async ({ page }) => {
@@ -218,6 +226,7 @@ test.describe("browser speed-test runtime", () => {
       (element) => getComputedStyle(element).animationName,
     );
     expect(animationName).toBe("none");
+    await expect(page.locator(".instrument-ring-bg")).toHaveCSS("animation-name", "none");
     await page.locator("#cancelBtn").click();
   });
 });

@@ -4,6 +4,7 @@ import { state, elements } from "./state.js";
 import { t } from "./i18n.js";
 import {
   formatLatency,
+  formatLatencyChange,
   formatLoadedLatencyAdvisory,
   formatSpeed,
   formatSpeedText,
@@ -52,12 +53,32 @@ function announceResults(grade) {
 }
 
 export function setSharePreparing(preparing) {
-  if (elements.shareBtn) elements.shareBtn.disabled = preparing;
-  if (elements.shareLabel) {
-    elements.shareLabel.textContent = t(
-      preparing ? "share.preparing" : "action.share",
-    );
+  const native = typeof navigator.share === "function";
+  if (elements.shareBtn) {
+    elements.shareBtn.disabled = preparing;
+    elements.shareBtn.classList.toggle("copy-link", !native);
   }
+  if (elements.includeIPs) elements.includeIPs.disabled = preparing;
+  if (elements.shareLabel) {
+    const action = native ? "action.share" : "action.copyLink";
+    elements.shareLabel.textContent = t(preparing ? "share.preparing" : action);
+  }
+}
+
+export function updateShareNotice() {
+  const included = elements.includeIPs?.checked === true;
+  elements.shareNotice?.classList.toggle("hidden", !included);
+  if (included) elements.shareBtn?.setAttribute("aria-describedby", "shareNotice");
+  else elements.shareBtn?.removeAttribute("aria-describedby");
+}
+
+export function resetSharing() {
+  state.resultId = null;
+  state.resultIdWithIPs = null;
+  state.shareSavePromise = null;
+  if (elements.includeIPs) elements.includeIPs.checked = false;
+  updateShareNotice();
+  setSharePreparing(false);
 }
 
 function renderResultsContent() {
@@ -88,6 +109,12 @@ function renderResultsContent() {
   if (elements.loadedLatencyResult) {
     elements.loadedLatencyResult.textContent = formatLatency(loadedLatency);
   }
+  if (elements.latencyChangeResult) {
+    elements.latencyChangeResult.textContent = formatLatencyChange(
+      state.latencyResult,
+      loadedLatency,
+    );
+  }
 
   const grade = computeBufferbloatGrade(state.latencyResult, loadedLatency);
   renderBufferbloat(grade);
@@ -99,9 +126,11 @@ function renderResultsContent() {
 }
 
 export function enterResults() {
-  state.resultId = null;
-  state.shareSavePromise = null;
+  resetSharing();
+  elements.shareOptions?.classList.toggle(
+    "hidden",
+    !state.networkInfo.ipv4 && !state.networkInfo.ipv6,
+  );
   elements.shareBtn?.classList.remove("hidden");
-  setSharePreparing(false);
   renderResultsContent();
 }
