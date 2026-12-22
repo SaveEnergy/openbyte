@@ -1,6 +1,7 @@
 package results_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,14 @@ func TestHandlerRoundTrip(t *testing.T) {
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, resultsPath+"/"+saved.ID, nil))
 	checkResponse(t, rec, http.StatusOK)
+	req := httptest.NewRequest(http.MethodGet, resultsPath+"/"+saved.ID, nil)
+	req.Proto, req.ProtoMajor, req.ProtoMinor = "HTTP/2.0", 2, 0
+	stream := httptest.NewRecorder()
+	h.ServeHTTP(stream, req)
+	checkResponse(t, stream, http.StatusOK)
+	if !bytes.Equal(rec.Body.Bytes(), stream.Body.Bytes()) {
+		t.Fatal("HTTP/2 returned different result bytes")
+	}
 	var result results.Result
 	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
 		t.Fatalf("decode result: %v", err)

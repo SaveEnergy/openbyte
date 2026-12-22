@@ -432,6 +432,11 @@ with a grade, IPv4 address and server name in an in-memory database.
 `BenchmarkStoreGetParallel` reads 256 different IDs from a file-backed
 database using the shared prepared statement. `BenchmarkStoreGetByID`
 isolates lookups of one ID in memory.
+HTTP/2 streams hand each shared-result lookup to one of two reader
+goroutines. This reuses their stacks for SQLite and leaves room in the
+three-connection pool for other work. HTTP/1.1 uses its connection
+goroutine directly. Both paths pass the request context to SQLite and
+wait between busy retries outside the readers.
 Each lookup reads SQLite and allocates a result only when a row exists.
 The query omits unused column type metadata but keeps the creation timestamp
 typed. Database paths with query parameters also keep text types so driver

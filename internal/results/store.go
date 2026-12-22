@@ -37,6 +37,7 @@ type Store struct {
 	putLogo       *sql.Stmt
 	writeSlot     chan struct{}
 	inserts       chan resultInsert
+	lookups       chan resultLookup
 	activeInserts atomic.Int64
 	maxResults    int
 	stopCh        chan struct{}
@@ -88,6 +89,7 @@ func New(dbPath string, maxResults int) (*Store, error) {
 		lookup:     lookup,
 		writeSlot:  make(chan struct{}, 1),
 		inserts:    make(chan resultInsert),
+		lookups:    make(chan resultLookup),
 		maxResults: maxResults,
 		stopCh:     make(chan struct{}),
 	}
@@ -95,6 +97,11 @@ func New(dbPath string, maxResults int) (*Store, error) {
 	s.cleanup()
 
 	s.wg.Go(s.insertLoop)
+	// Allow a second stream to read while one query stalls, without
+	// occupying the entire pool with HTTP/2 lookups.
+	for range 2 {
+		s.wg.Go(s.lookupLoop)
+	}
 	s.wg.Add(1)
 	go s.cleanupLoop()
 
@@ -104,8 +111,8 @@ func New(dbPath string, maxResults int) (*Store, error) {
 func (s *Store) Close() {
 	s.closeOnce.Do(func() {
 		close(s.stopCh)
-		// Closing the pool wakes a writer waiting for a connection.
-		// Waiting for that writer or its statement first can deadlock.
+		// Closing the pool wakes workers waiting for a connection.
+		// Waiting for them or their statements first can deadlock.
 		if err := s.db.Close(); err != nil {
 			slog.Warn("results store: close failed", "error", err)
 		}

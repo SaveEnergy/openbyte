@@ -180,34 +180,90 @@ func isBusyError(err error) bool {
 }
 
 func (s *Store) Get(ctx context.Context, id string) (*Result, error) {
+	return s.get(ctx, id, nil)
+}
+
+type resultLookup struct {
+	ctx  context.Context
+	id   string
+	done chan lookupReply
+}
+
+type lookupReply struct {
+	result *Result
+	err    error
+}
+
+var lookupReplies = sync.Pool{New: func() any { return make(chan lookupReply, 1) }}
+
+// GetQueued reuses a reader's stack for SQLite on short-lived goroutines.
+// Each request still queries the database with its own cancellation context.
+func (s *Store) GetQueued(ctx context.Context, id string) (*Result, error) {
+	done := lookupReplies.Get().(chan lookupReply)
+	defer lookupReplies.Put(done)
+	return s.get(ctx, id, done)
+}
+
+func (s *Store) lookupLoop() {
+	for {
+		select {
+		case req := <-s.lookups:
+			// Return busy errors immediately. The caller waits between retries.
+			result, err := s.lookupResult(req.ctx, req.id)
+			req.done <- lookupReply{result, err}
+		case <-s.stopCh:
+			return
+		}
+	}
+}
+
+func (s *Store) get(ctx context.Context, id string, done chan lookupReply) (*Result, error) {
 	var result *Result
 	err := retryBusy(ctx, time.Now().Add(busyRetryBudget), func() error {
-		rows, err := s.lookup.QueryContext(ctx, id)
-		if err != nil {
+		if done == nil {
+			var err error
+			result, err = s.lookupResult(ctx, id)
 			return err
 		}
-		defer rows.Close()
-		if !rows.Next() {
-			return rows.Err()
+		select {
+		case s.lookups <- resultLookup{ctx, id, done}:
+			// Always consume the accepted query's reply before reusing done.
+			reply := <-done
+			result = reply.result
+			return reply.err
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.stopCh:
+			return sql.ErrConnDone
 		}
-
-		// Allocate only for a hit and publish it only after a successful
-		// close. A busy retry may see a different row or a miss.
-		r := &Result{ID: id}
-		if err := rows.Scan(
-			&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
-			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName,
-			&r.CreatedAt); err != nil {
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		result = r
-		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("query result: %w", err)
 	}
 	return result, nil
+}
+
+func (s *Store) lookupResult(ctx context.Context, id string) (*Result, error) {
+	rows, err := s.lookup.QueryContext(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, rows.Err()
+	}
+
+	// Allocate only for a hit and publish it only after a successful
+	// close. A busy retry may see a different row or a miss.
+	r := &Result{ID: id}
+	if err := rows.Scan(
+		&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
+		&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName,
+		&r.CreatedAt); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	return r, nil
 }

@@ -103,11 +103,15 @@ func TestStoreConcurrentResultBindings(t *testing.T) {
 				t.Fatal(err)
 			}
 			// A miss must release its bindings before another ID uses the statement.
-			for range 8 {
-				if got, err := store.Get(t.Context(), "missing"); err != nil || got != nil {
+			for j := range 8 {
+				get := store.Get
+				if (i+j)%2 == 0 {
+					get = store.GetQueued
+				}
+				if got, err := get(t.Context(), "missing"); err != nil || got != nil {
 					t.Fatalf("unexpected result for missing ID: %+v, %v", got, err)
 				}
-				got, err := store.Get(t.Context(), id)
+				got, err := get(t.Context(), id)
 				if err != nil || got == nil || got.ID != id || got.ServerName != want.ServerName || got.DownloadMbps != want.DownloadMbps {
 					t.Fatalf("result for %s: %+v, %v", id, got, err)
 				}

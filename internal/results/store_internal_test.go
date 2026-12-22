@@ -160,6 +160,13 @@ func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 				return getErr
 			},
 		},
+		{
+			name: "queued get",
+			run: func(ctx context.Context) error {
+				_, getErr := store.GetQueued(ctx, "abcd1234")
+				return getErr
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -183,7 +190,7 @@ func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 		})
 	}
 
-	t.Run("close with an accepted insert", func(t *testing.T) {
+	t.Run("close with accepted reads and writes", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		reply := make(chan error, 1)
@@ -193,14 +200,38 @@ func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("worker did not accept the insert")
 		}
-		// Keep every connection checked out until Close has joined the worker.
-		for store.db.Stats().WaitCount == before {
+		reads := make(chan lookupReply, 2)
+		for range cap(reads) {
+			select {
+			case store.lookups <- resultLookup{ctx, "abcd1234", reads}:
+			case <-ctx.Done():
+				t.Fatal("worker did not accept the lookup")
+			}
+		}
+		// Keep every connection checked out until Close has joined the workers.
+		for store.db.Stats().WaitCount < before+3 {
 			if ctx.Err() != nil {
-				t.Fatal("insert did not reach the connection pool")
+				t.Fatal("workers did not reach the connection pool")
 			}
 			time.Sleep(time.Millisecond)
 		}
+		// A third lookup must be cancellable before a reader accepts it.
+		wait, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer stop()
+		if got, err := store.GetQueued(wait, "abcd1234"); got != nil || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("waiting lookup: got %v, error %v", got, err)
+		}
 		store.Close()
+		for range cap(reads) {
+			select {
+			case got := <-reads:
+				if got.result != nil || got.err == nil || ctx.Err() != nil {
+					t.Fatalf("close did not interrupt lookup: %+v, context %v", got, ctx.Err())
+				}
+			default:
+				t.Fatal("close returned without a reply to an accepted lookup")
+			}
+		}
 		select {
 		case err := <-reply:
 			if err == nil || ctx.Err() != nil {

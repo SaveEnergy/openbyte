@@ -193,7 +193,12 @@ func (h *resultHandler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.store.Get(r.Context(), id)
+	// Only HTTP/2 starts a fresh goroutine for each request.
+	get := h.store.Get
+	if r.ProtoMajor == 2 {
+		get = h.store.GetQueued
+	}
+	result, err := get(r.Context(), id)
 	if err != nil {
 		respondStoreError(w, err, readResultFailed)
 		return
