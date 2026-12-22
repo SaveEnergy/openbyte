@@ -132,6 +132,11 @@ is at most one million. Smaller images rarely justify a worker. Larger
 pairs decode sequentially to limit peak memory.
 Both images must pass full validation before publication.
 
+For multipart logo uploads, the server uses the request length to estimate
+space for each image. A small first image can leave its buffer available
+for the second. Requests of unknown length use bounded streaming reads.
+The form and per-image byte limits apply independently of the estimate.
+
 The router shares validated deployment images through read-only snapshots.
 Configuration getters that return writable bytes still make independent
 copies. When an admin keeps a deployment image while editing a logo pair,

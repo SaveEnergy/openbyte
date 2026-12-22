@@ -139,6 +139,8 @@ func readLogoForm(w http.ResponseWriter, r *http.Request, edit *themeEdit) error
 		return err
 	}
 	var theme []byte
+	var scratch bytes.Buffer
+	remaining := max(r.ContentLength, 0)
 	for {
 		part, err := reader.NextRawPart()
 		if errors.Is(err, io.EOF) {
@@ -162,7 +164,7 @@ func readLogoForm(w http.ResponseWriter, r *http.Request, edit *themeEdit) error
 		if *dest != nil {
 			return errInvalidLogo
 		}
-		*dest, err = io.ReadAll(io.LimitReader(part, limit+1))
+		*dest, err = readLogoPart(&scratch, io.LimitReader(part, limit+1), min(remaining, limit))
 		if err != nil {
 			return err
 		}
@@ -172,6 +174,7 @@ func readLogoForm(w http.ResponseWriter, r *http.Request, edit *themeEdit) error
 		if len(*dest) == 0 {
 			return errInvalidLogo
 		}
+		remaining -= int64(len(*dest))
 	}
 	if _, err := io.Copy(io.Discard, r.Body); err != nil {
 		return err
@@ -180,4 +183,27 @@ func readLogoForm(w http.ResponseWriter, r *http.Request, edit *themeEdit) error
 		return errInvalidLogo
 	}
 	return decodeObject(bytes.NewReader(theme), edit)
+}
+
+// Content-Length includes the boundaries, headers and possibly another
+// image. Use it only to size the buffer. The caller limits the actual read.
+func readLogoPart(buf *bytes.Buffer, part io.Reader, hint int64) ([]byte, error) {
+	if hint <= maxThemeBytes {
+		return io.ReadAll(part)
+	}
+	// ReadFrom needs MinRead spare bytes for the final EOF check.
+	buf.Grow(int(hint) + bytes.MinRead)
+	if _, err := buf.ReadFrom(part); err != nil {
+		return nil, err
+	}
+	// Copy out a small image so it doesn't retain space for its sibling.
+	// Reuse the oversized buffer only within this request.
+	if buf.Available() > min(8<<10, buf.Len()) {
+		data := bytes.Clone(buf.Bytes())
+		buf.Reset()
+		return data, nil
+	}
+	data := buf.Bytes()
+	*buf = bytes.Buffer{}
+	return data, nil
 }

@@ -25,7 +25,7 @@ type logoPart struct {
 	data []byte
 }
 
-func submitLogo(t *testing.T, h http.Handler, token, theme string, parts ...logoPart) int {
+func logoRequest(t *testing.T, token, theme string, parts ...logoPart) *http.Request {
 	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -47,9 +47,43 @@ func submitLogo(t *testing.T, h http.Handler, token, theme string, parts ...logo
 	req := httptest.NewRequest("PUT", adminOrigin+adminPath, &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+token)
+	return req
+}
+
+func submitLogo(t *testing.T, h http.Handler, token, theme string, parts ...logoPart) int {
+	t.Helper()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, logoRequest(t, token, theme, parts...))
 	return rec.Code
+}
+
+func TestLogoUploadLengthHints(t *testing.T) {
+	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
+	var small, large bytes.Buffer
+	if err := png.Encode(&small, image.NewNRGBA(image.Rect(0, 0, 4, 2))); err != nil {
+		t.Fatal(err)
+	}
+	enc := png.Encoder{CompressionLevel: png.NoCompression}
+	if err := enc.Encode(&large, image.NewNRGBA(image.Rect(0, 0, 256, 128))); err != nil {
+		t.Fatal(err)
+	}
+	// Send the smaller image first so the parser can reuse its oversized buffer.
+	pair := logoTheme + `,"logo":"pair"}`
+	for _, length := range []int64{-1, 2048, 1 << 40} {
+		req := logoRequest(t, testToken, pair, logoPart{"dark", small.Bytes()}, logoPart{"light", large.Bytes()})
+		req.ContentLength = length
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("length %d: status %d", length, rec.Code)
+		}
+		for mode, want := range map[string][]byte{"dark": small.Bytes(), "light": large.Bytes()} {
+			got := themeRequest(h, "GET", "/branding/logo?theme="+mode, "", "")
+			if !bytes.Equal(got.Body.Bytes(), want) {
+				t.Fatalf("length %d: %s image changed", length, mode)
+			}
+		}
+	}
 }
 
 func TestThemeLogoPublication(t *testing.T) {
