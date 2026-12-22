@@ -618,6 +618,10 @@
   .app .instrument-ring-arc {
     stroke-width: 5;
     filter: none;
+    /* Classic uses a flat progress arc without the decorative rings or glow;
+       skipping the 60 FPS opacity breathe lets compositor and Viz frames track
+       the 100 ms progress ticks instead. */
+    animation: none;
   }
   .app .speed-display {
     gap: 4px;

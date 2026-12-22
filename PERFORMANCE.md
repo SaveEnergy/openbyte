@@ -21,9 +21,11 @@ showing results while freeing GPU/CPU headroom during measurement.
 During active measurement, the instrument ring pulse animates `transform`
 and `opacity` instead of SVG `stroke-width`, the determinate arc skips
 continuous `stroke-dasharray` and `filter` transitions across 100–200 ms
-updates, and Feldberg moves its gondola along the cable with a
-`translate3d()` transform inside a size-contained `.landscape` rather than
-transitioning `top` and `left`. `speedtest.js` coalesces live speed and
+updates, Classic's Aligned dial disables the inherited 60 FPS
+`instrumentArcBreathe` opacity loop on its flat progress arc so compositor
+and Viz frames track the 100 ms progress ticks, and Feldberg moves its
+gondola along the cable with a `translate3d()` transform inside a
+size-contained `.landscape` rather than transitioning `top` and `left`. `speedtest.js` coalesces live speed and
 progress updates into the same 100 ms tick, while `ui.js` scopes
 `--instrument-glow-size` to `#progressRing` and `--phase-progress` to
 `.landscape` and the active phase step rather than `#testingState`, steps
