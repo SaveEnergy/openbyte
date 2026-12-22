@@ -190,12 +190,15 @@ function status(message, error = false) {
   $("status").classList.toggle("error", error);
 }
 
-function schedulePreview(message = "") {
+function schedulePreview({ message = "", debounce = false } = {}) {
   const id = ++revision;
   clearTimeout(timer);
   $("save").disabled = true;
   status(message);
-  timer = setTimeout(async () => {
+  if (debounce) timer = setTimeout(refresh, 140);
+  else void refresh();
+
+  async function refresh() {
     try {
       const css = await request("POST", draft);
       if (id !== revision) return;
@@ -207,7 +210,7 @@ function schedulePreview(message = "") {
     } catch (error) {
       if (id === revision) status(problem(error), true);
     }
-  }, 140);
+  }
 }
 
 function selectTheme(theme, message) {
@@ -216,7 +219,7 @@ function selectTheme(theme, message) {
   for (const key of Object.keys(fields)) {
     $(key).value = $(key + "Picker").value = draft[key];
   }
-  schedulePreview(message);
+  schedulePreview({ message });
 }
 
 for (const [key, label] of Object.entries(fields)) {
@@ -241,7 +244,7 @@ for (const [key, label] of Object.entries(fields)) {
     if (hex.validity.valid) picker.value = hex.value;
     draft[key] = hex.value.toLowerCase();
     mode = key.endsWith("Light") ? "light" : "dark";
-    schedulePreview();
+    schedulePreview({ debounce: true });
   };
   box.append(picker, hex);
   cell.append(caption, box);

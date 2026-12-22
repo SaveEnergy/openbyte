@@ -42,21 +42,34 @@ test("previews, publishes and resets site themes without affecting other visitor
     page.on("request", (r) => {
       if (/\/api\/v1\/(upload|download|results|ping)/.test(r.url())) studioTransfers.push(r.url());
     });
+    await page.clock.install();
     await page.goto(url + "/admin");
     await page.fill("#token", "incorrect");
     await page.click("#login button");
     await expect(page.locator("#loginError")).toContainText("Invalid");
+    // Login and preset selection must work while the color debounce clock is stopped.
+    await page.clock.pauseAt(new Date(Date.now() + 60_000));
     await page.fill("#token", token);
     await page.click("#login button");
     await expect(page.locator("#studio")).toBeVisible();
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(token);
     const preview = page.frameLocator("#preview");
+    await expect(preview.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(page.locator("#published")).toContainText("Classic");
     await expect(page.locator("#reset")).toBeDisabled();
+    const previews = [];
+    page.on("request", (r) => {
+      if (r.url().endsWith("/admin/theme/preview")) previews.push(r.postDataJSON().primaryDark);
+    });
+    await page.fill("#primaryDark", "#ffffff");
     await page.click('[data-theme-id="nebelwald"]');
     await expect(preview.locator(".valley-mist")).toHaveCSS("position", "fixed");
+    await page.clock.fastForward(500);
+    await page.fill("#primaryDark", "#111");
     await page.fill("#primaryDark", "#111111");
+    await page.clock.resume();
     await expect(page.locator("#status")).toContainText("contrast");
+    expect(previews).toEqual(["#ffda95", "#111111"]);
     await expect(page.locator("#save")).toBeDisabled();
     await page.fill("#primaryDark", "#fce29b");
     await page.click('[data-step="download"]');

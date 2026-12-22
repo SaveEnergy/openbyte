@@ -138,6 +138,11 @@ double-quoted URLs such as `url("fonts/dm-sans-latin.woff2")` and
 these references to the preloads even when esbuild removes the quotes.
 `WEB_ROOT` uses the original paths directly.
 
+The admin editor requests a preview as soon as it loads a theme, switches
+presets or finishes checking a logo. Only typing and color picker changes
+wait for 140 ms of inactivity. Selecting a preset cancels a pending color
+update, and the editor ignores responses for older drafts.
+
 Theme previews and publications reuse the four fixed scene stylesheets.
 The first use of each embedded theme stylesheet resolves artwork URLs
 against the existing revision map. Only matching font or artwork references
