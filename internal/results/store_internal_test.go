@@ -137,6 +137,34 @@ func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("close with an accepted insert", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		reply := make(chan error, 1)
+		before := store.db.Stats().WaitCount
+		select {
+		case store.inserts <- resultInsert{ctx: ctx, id: "abcd1234", now: time.Now(), done: reply}:
+		case <-ctx.Done():
+			t.Fatal("worker did not accept the insert")
+		}
+		// Keep every connection checked out until Close has joined the worker.
+		for store.db.Stats().WaitCount == before {
+			if ctx.Err() != nil {
+				t.Fatal("insert did not reach the connection pool")
+			}
+			time.Sleep(time.Millisecond)
+		}
+		store.Close()
+		select {
+		case err := <-reply:
+			if err == nil || ctx.Err() != nil {
+				t.Fatalf("close did not interrupt the insert: error %v, context %v", err, ctx.Err())
+			}
+		default:
+			t.Fatal("close returned without a reply to the accepted insert")
+		}
+	})
 }
 
 func TestThemeLogoUpdateRollsBackAndCanRetry(t *testing.T) {
@@ -329,16 +357,18 @@ func TestQueuedWritesRespectCancellationAndAllowReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Simulate a local writer holding the slot. Neither waiting operation
-	// should borrow a database connection or block a reader.
+	// Hold the slot with a direct save, a worker save and another queued
+	// save waiting. A theme update must still cancel independently.
 	store.writeSlot <- struct{}{}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	done := make(chan error, 2)
-	go func() {
-		_, err := store.Save(ctx, Result{DownloadMbps: 200})
-		done <- err
-	}()
+	done := make(chan error, 4)
+	for range 3 {
+		go func() {
+			_, err := store.Save(ctx, Result{DownloadMbps: 200})
+			done <- err
+		}()
+	}
 	go func() {
 		done <- store.SaveTheme(ctx, &SavedTheme{Theme: Theme{Name: "classic"}}, false)
 	}()
@@ -348,7 +378,7 @@ func TestQueuedWritesRespectCancellationAndAllowReads(t *testing.T) {
 	if err != nil || got == nil || got.DownloadMbps != 100 {
 		t.Fatalf("read during queued writes: %v, %v", got, err)
 	}
-	for range 2 {
+	for range 4 {
 		select {
 		case err := <-done:
 			if !errors.Is(err, context.DeadlineExceeded) {
@@ -361,5 +391,9 @@ func TestQueuedWritesRespectCancellationAndAllowReads(t *testing.T) {
 	<-store.writeSlot
 	if _, err := store.Save(readCtx, Result{DownloadMbps: 300}); err != nil {
 		t.Fatalf("slot did not become available: %v", err)
+	}
+	var count int
+	if err := store.db.QueryRowContext(readCtx, "SELECT count(*) FROM results").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("expected only the two successful saves, got %d rows: %v", count, err)
 	}
 }

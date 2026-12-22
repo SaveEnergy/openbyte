@@ -40,14 +40,20 @@ func retryBusy(ctx context.Context, deadline time.Time, operation func() error) 
 // budget and backoff. Release the slot before sleeping or retrying.
 func (s *Store) retryWrite(ctx context.Context, deadline time.Time, operation func() error) error {
 	return retryBusy(ctx, deadline, func() error {
-		select {
-		case s.writeSlot <- struct{}{}:
-			defer func() { <-s.writeSlot }()
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		return operation()
+		return s.withWriteSlot(ctx, operation)
 	})
+}
+
+func (s *Store) withWriteSlot(ctx context.Context, operation func() error) error {
+	select {
+	case s.writeSlot <- struct{}{}:
+		defer func() { <-s.writeSlot }()
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.stopCh:
+		return sql.ErrConnDone
+	}
+	return operation()
 }
 
 func (s *Store) execWrite(ctx context.Context, deadline time.Time, query string, args ...any) (sql.Result, error) {

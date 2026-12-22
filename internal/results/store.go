@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite" // Registers sqlite driver used by sql.Open("sqlite", ...).
@@ -35,6 +36,8 @@ type Store struct {
 	putTheme      *sql.Stmt
 	putLogo       *sql.Stmt
 	writeSlot     chan struct{}
+	inserts       chan resultInsert
+	activeInserts atomic.Int64
 	maxResults    int
 	stopCh        chan struct{}
 	wg            sync.WaitGroup
@@ -84,12 +87,14 @@ func New(dbPath string, maxResults int) (*Store, error) {
 		insert:     insert,
 		lookup:     lookup,
 		writeSlot:  make(chan struct{}, 1),
+		inserts:    make(chan resultInsert),
 		maxResults: maxResults,
 		stopCh:     make(chan struct{}),
 	}
 
 	s.cleanup()
 
+	s.wg.Go(s.insertLoop)
 	s.wg.Add(1)
 	go s.cleanupLoop()
 
@@ -99,11 +104,13 @@ func New(dbPath string, maxResults int) (*Store, error) {
 func (s *Store) Close() {
 	s.closeOnce.Do(func() {
 		close(s.stopCh)
-		s.wg.Wait()
-		s.insert.Close()
-		s.lookup.Close()
+		// Closing the pool wakes a writer waiting for a connection.
+		// Waiting for that writer or its statement first can deadlock.
 		if err := s.db.Close(); err != nil {
 			slog.Warn("results store: close failed", "error", err)
 		}
+		s.wg.Wait()
+		s.insert.Close()
+		s.lookup.Close()
 	})
 }

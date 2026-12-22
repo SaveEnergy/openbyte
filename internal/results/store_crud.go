@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	sqlite "modernc.org/sqlite"
@@ -67,30 +68,81 @@ func (s *Store) insertResultWithRetry(
 	now time.Time,
 	busyDeadline time.Time,
 ) error {
-	err := s.retryWrite(ctx, busyDeadline, func() error {
-		if r.BufferbloatGrade == "" && r.IPv4 == "" && r.IPv6 == "" && r.ServerName == "" {
-			// The write slot serializes first use. As with theme writes,
-			// DB.Close releases the statement with its connections.
-			if s.insertMetrics == nil {
-				stmt, err := s.db.PrepareContext(ctx, insertMetricsSQL)
-				if err != nil {
-					return err
-				}
-				s.insertMetrics = stmt
-			}
-			_, err := s.insertMetrics.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
-				r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, now)
-			return err
+	err := retryBusy(ctx, busyDeadline, func() error {
+		// Only the first caller runs inline. While inserts are queued,
+		// new arrivals join them instead of racing for the write slot.
+		active := s.activeInserts.Add(1)
+		defer s.activeInserts.Add(-1)
+		if active == 1 {
+			return s.withWriteSlot(ctx, func() error {
+				return s.insertResult(ctx, id, r, now)
+			})
 		}
-		_, err := s.insert.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
-			r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, r.BufferbloatGrade,
-			r.IPv4, r.IPv6, r.ServerName, now)
-		return err
+
+		done := insertReplies.Get().(chan error)
+		defer insertReplies.Put(done)
+		select {
+		case s.inserts <- resultInsert{ctx: ctx, id: id, result: r, now: now, done: done}:
+			// Once accepted, the worker observes ctx. Wait for the actual
+			// outcome before returning the reply channel to the pool.
+			return <-done
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.stopCh:
+			return sql.ErrConnDone
+		}
 	})
 	if err != nil {
 		return fmt.Errorf("insert result: %w", err)
 	}
 	return nil
+}
+
+// A buffered reply lets the worker accept the next insert immediately.
+var insertReplies = sync.Pool{New: func() any { return make(chan error, 1) }}
+
+type resultInsert struct {
+	done   chan error
+	ctx    context.Context
+	id     string
+	result Result
+	now    time.Time
+}
+
+// Reuse one goroutine's stack for SQLite's deep call chain during bursts.
+func (s *Store) insertLoop() {
+	for {
+		select {
+		case req := <-s.inserts:
+			// Return busy errors to the caller so backoff never stalls the queue.
+			req.done <- s.withWriteSlot(req.ctx, func() error {
+				return s.insertResult(req.ctx, req.id, req.result, req.now)
+			})
+		case <-s.stopCh:
+			return
+		}
+	}
+}
+
+func (s *Store) insertResult(ctx context.Context, id string, r Result, now time.Time) error {
+	if r.BufferbloatGrade == "" && r.IPv4 == "" && r.IPv6 == "" && r.ServerName == "" {
+		// The write slot serializes first use. As with theme writes,
+		// DB.Close releases the statement with its connections.
+		if s.insertMetrics == nil {
+			stmt, err := s.db.PrepareContext(ctx, insertMetricsSQL)
+			if err != nil {
+				return err
+			}
+			s.insertMetrics = stmt
+		}
+		_, err := s.insertMetrics.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
+			r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, now)
+		return err
+	}
+	_, err := s.insert.ExecContext(ctx, id, r.DownloadMbps, r.UploadMbps,
+		r.LatencyMs, r.JitterMs, r.LoadedLatencyMs, r.BufferbloatGrade,
+		r.IPv4, r.IPv6, r.ServerName, now)
+	return err
 }
 
 func isUniqueViolation(err error) bool {

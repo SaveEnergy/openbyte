@@ -407,6 +407,11 @@ revisions. Older URLs use `no-store` so tabs opened before a rollout can
 still load their worker without caching new bytes under an old URL.
 `BenchmarkStoreSaveBurst` times eight simultaneous measurement-only saves
 to a file-backed database, including the wait for the last share ID.
+When no other insert is active, the caller inserts directly. During a burst,
+one worker per store handles queued inserts so each request goroutine
+can avoid growing its stack for SQLite. Each insert keeps its own request
+context and commits independently. The caller handles busy retries outside
+the worker so backoff does not stall other writes.
 When the grade, both addresses and server name are empty, SQLite uses
 an insert with four literal empty strings. The first such save prepares
 the statement for reuse. `BenchmarkStoreSave` exercises the full insert
