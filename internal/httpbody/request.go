@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -42,8 +43,7 @@ func DrainAndClose(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	_, err := io.CopyN(io.Discard, r.Body, maxDrainBytes+1)
-	if errors.Is(err, io.EOF) && r.Body.Close() == nil {
+	if drain(r.Body) && r.Body.Close() == nil {
 		if err := controller.SetReadDeadline(time.Time{}); err == nil {
 			return true
 		}
@@ -51,6 +51,25 @@ func DrainAndClose(w http.ResponseWriter, r *http.Request) bool {
 
 	Abort(w, r)
 	return false
+}
+
+type drainReader struct {
+	io.LimitedReader
+	_ [64]byte // Keep concurrent drains from updating counters on the same cache line.
+}
+
+var drainReaders = sync.Pool{New: func() any { return new(drainReader) }}
+
+func drain(body io.Reader) bool {
+	reader := drainReaders.Get().(*drainReader)
+	reader.R, reader.N = body, maxDrainBytes+1
+	n, err := io.Copy(io.Discard, &reader.LimitedReader)
+	reader.R = nil
+	drainReaders.Put(reader)
+
+	// Copy reports nil on EOF, including when the extra byte and EOF
+	// arrive together. Only a shorter read permits connection reuse.
+	return n <= maxDrainBytes && (err == nil || errors.Is(err, io.EOF))
 }
 
 func hasBody(r *http.Request) bool {

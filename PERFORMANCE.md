@@ -478,6 +478,10 @@ duration error with the configured maximum at startup. Response headers
 remain request-specific.
 `BenchmarkTransferAtCapacity` measures rejection with a bodyless request,
 excluding upload draining and access logging.
+Rejected uploads and invalid JSON requests reuse a limited reader for
+body cleanup. The reader drops its reference to the body before reuse.
+Cleanup allows 100 ms and reads at most 64 KiB plus one byte to detect
+overflow. An incomplete drain aborts only the affected stream on HTTP/2.
 `BenchmarkTransferError` measures the handlers with an invalid duration,
 an out-of-range chunk size or a failed first upload read.
 

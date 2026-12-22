@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -120,6 +121,17 @@ func TestAbortClosesBodyWithoutReading(t *testing.T) {
 	}
 	if len(w.deadlines) != 1 || w.deadlines[0].After(time.Now()) {
 		t.Fatalf("deadlines = %v, want immediate abort deadline", w.deadlines)
+	}
+}
+
+func TestDrainAndCloseEOFWithFinalBytes(t *testing.T) {
+	for _, size := range []int{maxDrainBytes + 1, maxDrainBytes} {
+		body := iotest.DataErrReader(bytes.NewReader(make([]byte, size)))
+		req := httptest.NewRequest(http.MethodPost, "/", body)
+		w := newDeadlineRecorder()
+		if got, want := DrainAndClose(w, req), size == maxDrainBytes; got != want {
+			t.Fatalf("drained %d bytes with EOF: reusable = %v, want %v", size, got, want)
+		}
 	}
 }
 
