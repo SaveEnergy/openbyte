@@ -136,7 +136,6 @@ async function preparePreview() {
   set("jitterResult", formatLatency(1.6));
   set("loadedLatencyResult", formatLatency(21.2));
   set("bufferbloatResult", "A");
-  set("shareBtn", t("action.share"));
   app.querySelector("#shareBtn").classList.remove("hidden");
   set("phaseValuePing", formatLatency(12.4));
   app.querySelector("#phaseStepPing").dataset.status = "done";

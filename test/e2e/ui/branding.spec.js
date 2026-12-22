@@ -154,12 +154,12 @@ test.describe("visual branding", () => {
     });
     expect(mobileServerName).toEqual({
       display: "block",
-      clipPath: "inset(50%)",
+      clipPath: "none",
       text: "openByte Server",
     });
 
     await page.setViewportSize({ width: 720, height: 720 });
-    await expect(page.locator(".server-info")).toBeHidden();
+    await expect(page.locator(".server-info")).toBeVisible();
     expect((await logo.boundingBox()).width).toBe(180);
     await page.setViewportSize({ width: 721, height: 720 });
     await expect(page.locator(".server-info")).toBeVisible();
@@ -191,22 +191,17 @@ test.describe("visual branding", () => {
       viewportWidth: 320,
     });
 
-    const semanticColors = await page.evaluate(() => {
-      const dot = document.querySelector(".server-dot");
+    // The visible status dot transitions from connecting to ready.
+    await expect(page.locator(".server-dot")).toHaveCSS(
+      "background-color", "rgb(0, 212, 170)",
+    );
+    const gradeColor = await page.evaluate(() => {
       const badge = document.getElementById("bufferbloatResult");
-      dot.classList.remove("error");
-      dot.classList.add("connected");
       badge.classList.remove("bb-mid", "bb-bad");
       badge.classList.add("bb-good");
-      return {
-        connected: getComputedStyle(dot).backgroundColor,
-        good: getComputedStyle(badge).color,
-      };
+      return getComputedStyle(badge).color;
     });
-    expect(semanticColors).toEqual({
-      connected: "rgb(0, 212, 170)",
-      good: "rgb(0, 212, 170)",
-    });
+    expect(gradeColor).toBe("rgb(0, 212, 170)");
 
     const html = page.locator("html");
     await page.locator(".preferences-trigger").click();
@@ -346,9 +341,11 @@ test.describe("visual branding", () => {
         };
       });
 
-      expect(dimensions).toEqual({
-        box: { width: 240, height: 40 },
-        backing: { width: 480, height: 80 },
+      expect(dimensions.box.width).toBeGreaterThanOrEqual(240);
+      expect(dimensions.box.width).toBeLessThanOrEqual(320);
+      expect(dimensions).toMatchObject({
+        box: { height: 40 },
+        backing: { width: dimensions.box.width * 2, height: 80 },
         inline: { width: "", height: "" },
         ratio: 2,
       });

@@ -325,3 +325,43 @@
     gap: 0;
   }
 }
+
+@container aligned (min-width: 0px) {
+  .header .preferences-menu {
+    grid-area: tools;
+  }
+  .header .preferences-trigger {
+    border: 0;
+    border-radius: 50%;
+    background: var(--soft);
+    color: var(--text-primary);
+  }
+  .header .preferences-trigger:hover {
+    color: var(--accent-primary);
+  }
+  .header .preferences-panel {
+    width: min(20rem, calc(100cqw - 2 * var(--gutter)));
+    border-color: var(--rule);
+    max-height: calc(100dvh - 100px);
+    overflow: auto;
+  }
+  .preferences-panel .theme-options {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr));
+  }
+  .preference-field .language-select {
+    min-width: 0;
+    padding-inline: 0.6rem 1.65rem;
+  }
+  .app .preferences-panel {
+    overflow-wrap: anywhere;
+  }
+  .app .preferences-panel fieldset {
+    min-width: 0;
+  }
+  .app .preferences-panel select {
+    width: 100%;
+  }
+  .app .preferences-panel .theme-option-control {
+    padding-inline: 3px;
+  }
+}

@@ -44,6 +44,11 @@ Open [localhost:8080](http://localhost:8080). The page checks your public
 IP addresses on load. Press **GO** to start a test. For local image
 builds and Traefik, see the [Docker guide](DEPLOYMENT.md#docker).
 
+**Test again** starts another run immediately. Open the test with `/?traces=1`
+to keep the live download and upload graphs on the results screen. Both use
+the same speed scale. The graphs stay in the current page and are omitted
+from recent tests and shared links.
+
 ## Measurement Methodology
 
 The browser measures baseline latency and jitter, filtering outliers with

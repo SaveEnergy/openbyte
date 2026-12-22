@@ -312,7 +312,7 @@ body:has(#testingState:not(.hidden))::after {
   margin-bottom: 1rem;
 }
 /* Fade the section as one unit so the readings never slide over the advisory. */
-.app :is(.result-card, .results-extra, .results-actions, .restart-btn, .share-btn, .stats-help, .results-details) {
+.app :is(.result-card, .results-extra, .results-actions, .restart-btn, .share-btn, .speed-section details) {
   animation: none;
 }
 .app .result-card {
@@ -377,6 +377,7 @@ body:has(#testingState:not(.hidden))::after {
   color: var(--go-ink, var(--pine));
 }
 .app .share-btn:hover { filter: brightness(1.1); }
+.app :is(.restart-btn, .share-btn, .share-notice) svg { display: none; }
 .app :is(.restart-btn, .share-btn, .share-notice)::before {
   content: "";
   width: 1.1rem;
@@ -390,14 +391,13 @@ body:has(#testingState:not(.hidden))::after {
 .app .restart-btn { --icon: url("/themes/restart.svg"); }
 .app .share-btn { --icon: url("/themes/link.svg"); }
 .app .share-notice { --icon: url("/themes/globe.svg"); }
-.app .stats-help { margin: 0; }
+.app .speed-section details { margin: 0; }
 .app .stats-help-list {
   background: #041421d9;
   border: 1px solid var(--rule);
   margin-top: .5rem;
 }
-.app .results-details { margin-top: .8rem; padding-top: 1rem; border-color: var(--rule); }
-.app .detail-title, .app .detail-section { margin-bottom: .75rem; }
+.app .result-meta { margin-block: .8rem; }
 .app .legal-article {
   border-radius: 1.5rem;
   padding: clamp(1rem, 5vw, 3rem);

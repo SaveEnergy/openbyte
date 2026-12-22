@@ -1,0 +1,962 @@
+/* Classic uses the Aligned layout. The scenic presets opt out of this
+   named container and keep their own instruments and page geometry. */
+:where(body:not(.legal-view)) {
+  container: aligned / inline-size;
+}
+
+@keyframes alignedFade {
+  from {
+    opacity: 0;
+  }
+}
+
+@container aligned (min-width: 0px) {
+  .app {
+    --text-primary: #f6f9fc;
+    --text-secondary: #abb6c6;
+    --text-muted: var(--text-secondary);
+    --rule: #252c36;
+    --soft: #1c2330;
+    --gutter: clamp(16px, 5.5cqw, 40px);
+    --space: clamp(16px, 2.7dvh, 24px);
+    --column-gap: clamp(16px, 6cqw, 44px);
+    --measure: calc(624px + 2 * var(--gutter));
+    --dial: clamp(196px, min(69cqw, 37dvh), 280px);
+    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+    color: var(--text-primary);
+    background: #0e1219;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.012em;
+    line-height: 1.35;
+  }
+  :root[data-theme="light"] .app {
+    background: #f9fafc;
+    --text-primary: #141922;
+    --text-secondary: #515e70;
+    --soft: #e9edf3;
+    --rule: #dfe4ec;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) .app {
+      background: #f9fafc;
+      --text-primary: #141922;
+      --text-secondary: #515e70;
+      --soft: #e9edf3;
+      --rule: #dfe4ec;
+    }
+  }
+  .app :is(.header, .main, .footer) {
+    padding: 0 var(--gutter);
+    width: 100%;
+    max-width: var(--measure);
+    margin-inline: auto;
+  }
+  /* Put the server name and its live status together, including on phones. */
+  .app .header {
+    padding-block: 19px;
+    gap: 3px 7px;
+    position: relative;
+    z-index: 5;
+  }
+  .header:has(.server-info) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "logo logo tools" "status server tools";
+  }
+  .header:has(.server-info) :is(.brand, .header-tools) {
+    display: contents;
+  }
+  .header .logo {
+    grid-area: logo;
+    font-size: 1.25rem;
+    letter-spacing: -0.055em;
+  }
+  .header .server-name {
+    grid-area: server;
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    clip: auto;
+    clip-path: none;
+    min-width: 0;
+    font: 500 0.8125rem/1.3 var(--font-body);
+    letter-spacing: 0;
+  }
+  .header .server-info {
+    grid-area: status;
+    display: flex;
+  }
+  .header .server-dot {
+    width: 7px;
+    height: 7px;
+    box-shadow: none;
+  }
+  .header .server-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .app .main {
+    align-items: flex-start;
+    padding-block: 12px;
+  }
+  .results-view .app .main {
+    padding-top: clamp(10px, 1.9dvh, 18px);
+    padding-bottom: 0;
+  }
+  .results-view .app .header {
+    padding-bottom: 12px;
+  }
+  .results-view .app .footer {
+    padding-block: 10px;
+  }
+  .app .speed-section {
+    animation-name: alignedFade;
+    min-height: 0;
+    padding: 0;
+    width: 100%;
+    align-items: stretch;
+    justify-content: flex-start;
+    text-align: start;
+  }
+  .app .footer {
+    padding-block: 16px;
+  }
+  .footer-links {
+    gap: 6px;
+    justify-content: center;
+  }
+  .footer .footer-link {
+    font-size: 0.8125rem;
+    padding-inline: 5px;
+  }
+  .footer .footer-divider {
+    display: none;
+  }
+  @container aligned (min-width: 32em) {
+    .header .brand {
+      flex-direction: row;
+      align-items: center;
+      gap: 20px;
+    }
+    .header:has(.server-info) {
+      grid-template-columns: auto auto minmax(0, 1fr) auto;
+      grid-template-areas: "logo status server tools";
+    }
+    .header .server-info {
+      margin-inline-start: 13px;
+      padding: 5px 0 5px 20px;
+      border-inline-start: 1px solid var(--rule);
+    }
+    .app .header {
+      padding-block: 24px;
+    }
+    .header .logo {
+      font-size: 1.375rem;
+    }
+  }
+
+  /* Animate results as one unit so readings and dividers stay aligned. */
+  .app
+    .speed-section
+    :is(
+      .result-card,
+      .results-extra,
+      .results-actions,
+      .restart-btn,
+      .share-btn,
+      details
+    ) {
+    animation: none;
+  }
+  .app #resultsState .result-card {
+    padding-block: 0;
+  }
+  .app .results-main {
+    width: 100%;
+    max-width: none;
+    gap: var(--column-gap);
+    margin: 0;
+    padding-block-end: var(--space);
+  }
+  .results-main .result-card {
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: baseline;
+    justify-content: start;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    border-radius: 0;
+    color: var(--download-color);
+  }
+  .results-main .result-secondary {
+    color: var(--upload-color);
+  }
+  .result-card .result-label {
+    grid-column: 1/-1;
+    grid-row: 1;
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    color: inherit;
+    text-transform: none;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    font-size: 1rem;
+  }
+  .result-label .result-icon {
+    flex: none;
+    border-radius: 50%;
+    width: 1.55em;
+    height: 1.55em;
+    padding: 0.275em;
+    background: color-mix(in srgb, currentColor 13%, transparent);
+    stroke-width: 2.3;
+  }
+  .result-card .result-value {
+    margin: 0;
+    font: 600 clamp(2rem, calc(9.4cqw + 0.24rem), 4.4rem)/1.07 var(--font-body);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.058em;
+    color: var(--text-primary);
+    min-width: 0;
+  }
+  .reading {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 5px;
+    margin-top: 8px;
+  }
+  .result-card .result-unit {
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--text-secondary);
+    font-size: clamp(0.8125rem, 2.6cqw, 1rem);
+    margin: 0;
+  }
+  .result-card .result-trace {
+    display: block;
+    width: 100%;
+    height: clamp(32px, 10.5cqw, 66px);
+    margin-top: 12px;
+    grid-column: 1/-1;
+    overflow: visible;
+  }
+  @container aligned (max-width: 21em) {
+    .result-card .result-value {
+      font-size: 2rem;
+    }
+    .result-card .result-unit {
+      font-size: 0.77rem;
+    }
+  }
+  @container aligned (max-width: 19em) {
+    .app .results-main {
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    .results-main .result-card {
+      grid-template-columns: 58% minmax(0, 1fr);
+      column-gap: 10px;
+    }
+    .result-card .result-label,
+    .result-card .reading {
+      grid-column: 1;
+    }
+    .result-card .result-label {
+      font-size: 0.875rem;
+    }
+    .result-card .reading {
+      margin-top: 4px;
+    }
+    .result-card .result-value {
+      font-size: 1.75rem;
+    }
+    .result-card .result-trace {
+      grid-column: 2;
+      grid-row: 1/3;
+      align-self: center;
+      max-width: 100%;
+      height: 44px;
+      margin: 0;
+    }
+  }
+  .results-extra {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px calc(var(--column-gap) / 2);
+    padding-block: calc(var(--space) * 0.81);
+    border-block: 1px solid var(--rule);
+    margin: 0;
+  }
+  .results-extra .extra-stat {
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+  }
+  .extra-label {
+    font-size: 0.875rem;
+    letter-spacing: 0;
+    font-weight: 450;
+    color: var(--text-secondary);
+  }
+  .extra-value {
+    font: 600 1.23rem/1.33 var(--font-body);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.027em;
+    color: var(--text-primary);
+  }
+  .extra-stat .bb-badge {
+    align-self: flex-start;
+    border-radius: 7px;
+    font-size: 1.06rem;
+    padding: 1px 0.52em;
+  }
+
+  @container aligned (max-width: 34em) {
+    .results-extra {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px var(--column-gap);
+    }
+    .extra-stat .extra-value {
+      font-size: 1.125rem;
+    }
+    .extra-label {
+      font-size: 0.8125rem;
+    }
+  }
+  @container aligned (max-width: 15.5em) {
+    .results-extra {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+    .results-extra .extra-stat {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+  }
+  .app .results-advisory {
+    max-width: none;
+    margin: 16px 0 0;
+    padding: 0 0 0 12px;
+    border-left-width: 2px;
+    font-size: 0.875rem;
+    color: var(--text-primary);
+  }
+  .app #resultsState #shareNotice {
+    align-items: flex-start;
+    gap: 8px;
+    max-width: 54ch;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    margin: var(--space) 0 12px;
+  }
+  .share-notice svg {
+    margin-top: 0.1em;
+  }
+  .app .result-meta {
+    margin-top: var(--space);
+  }
+  .app #resultView .results-actions {
+    margin-block: var(--space);
+    justify-content: flex-start;
+  }
+  .app #resultsState .results-actions {
+    width: 100%;
+    gap: 10px;
+    margin-bottom: var(--space);
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .app #resultsState .results-actions button,
+  .app #resultView .restart-btn,
+  .app .cancel-btn {
+    margin: 0;
+    min-height: 46px;
+    padding: 10px 20px;
+    flex: 0 1 auto;
+    border-radius: 30px;
+    font: 600 0.94rem/1.2 var(--font-body);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 0;
+    color: var(--text-primary);
+    background: var(--soft);
+  }
+  .app #resultsState .results-actions .restart-btn,
+  .app #resultView .results-actions .restart-btn {
+    background: var(--brand-primary);
+    color: var(--on-brand);
+  }
+  .app .results-actions :is(button, a):hover,
+  .app .cancel-btn:hover {
+    filter: brightness(1.09);
+  }
+  @container aligned (max-width: 34em) {
+    .app #resultsState .results-actions button {
+      flex: 1 0 auto;
+      padding-inline: 10px;
+    }
+    .app #resultsState .results-actions .restart-btn {
+      flex-grow: 1.38;
+    }
+  }
+  @container aligned (max-width: 24em) {
+    .app #resultsState .results-actions button {
+      font-size: 0.875rem;
+      gap: 5px;
+    }
+  }
+  @container aligned (max-width: 19em) {
+    .app #resultsState .results-actions button {
+      flex: 1 0 auto;
+      padding-inline: 12px;
+    }
+    .app #resultsState .results-actions svg {
+      display: none;
+    }
+  }
+  .app .speed-section details {
+    max-width: none;
+    margin: 0;
+    width: 100%;
+    border-top: 1px solid var(--rule);
+    padding: 0;
+  }
+  .app .speed-section details summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 52px;
+    font-weight: 500;
+    font-size: 0.9375rem;
+    color: var(--text-primary);
+    cursor: pointer;
+    line-height: 1.35;
+    text-align: start;
+    list-style: none;
+    padding: 10px 0;
+    border-radius: 0;
+  }
+  .speed-section summary::-webkit-details-marker {
+    display: none;
+  }
+  .speed-section summary:after {
+    content: "";
+    display: block;
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
+    margin-inline-end: 6px;
+    border-bottom: 1.8px solid var(--text-secondary);
+    border-right: 1.8px solid var(--text-secondary);
+    transform: rotate(-45deg);
+  }
+  .speed-section details[open] summary:after {
+    transform: rotate(45deg);
+  }
+  .app .speed-section details summary:hover {
+    color: var(--download-color);
+  }
+  .app .stats-help-list,
+  .app .addresses .detail-grid {
+    margin: 0 0 18px;
+    padding: 0;
+    border: none;
+    background: none;
+    line-height: 1.5;
+  }
+  .app .detail-grid,
+  .app .public-ip-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .app .detail-item,
+  .app .public-ip-item {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .app :is(.detail-label, .public-ip-label) {
+    font-size: 0.875rem;
+    white-space: nowrap;
+    letter-spacing: 0;
+    color: var(--text-secondary);
+    margin: 0;
+    text-transform: none;
+  }
+  .app :is(.detail-value, .public-ip-value) {
+    min-height: 0;
+    font: 500 0.8125rem/1.4 var(--font-display);
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+    word-break: normal;
+    text-align: end;
+  }
+  .app .history-item {
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+  .app .history-when {
+    text-align: start;
+  }
+  .app .history-speeds {
+    white-space: normal;
+  }
+  .app .history-list {
+    padding-bottom: 15px;
+  }
+
+  /* A single dial footprint across the start and transfer phases. */
+  .app #idleState,
+  .app #testingState {
+    max-width: 100%;
+    width: 100%;
+    align-items: center;
+    text-align: center;
+  }
+  .app .start-btn,
+  .app .instrument-cluster {
+    width: var(--dial);
+    height: var(--dial);
+    min-height: 0;
+    min-width: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+  }
+  .app .start-btn {
+    border: 0;
+    box-shadow: none;
+    background: radial-gradient(
+      circle at center,
+      color-mix(in srgb, var(--download-color) 12%, transparent),
+      transparent 68%
+    );
+  }
+  .app .start-btn:enabled:hover {
+    transform: scale(1.025);
+  }
+  .app .start-btn:before,
+  .app .instrument-ring-grid,
+  .app .instrument-ring-pulse,
+  .app .instrument-ring-spark,
+  .app .test-type:before {
+    display: none;
+  }
+  .app .start-btn-text,
+  .app .speed-number {
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    letter-spacing: -0.06em;
+    line-height: 1;
+    font-weight: 600;
+    text-shadow: none;
+  }
+  .app .start-btn-hint,
+  .app .speed-unit {
+    color: var(--text-secondary);
+    font-size: min(1rem, calc(var(--dial) * 0.075));
+    font-family: var(--font-body);
+    letter-spacing: 0;
+    max-width: 72%;
+    margin: 0 auto;
+  }
+  .app .start-btn-text {
+    font-size: min(calc(var(--dial) * 0.27), 4.6rem);
+    color: var(--download-color);
+  }
+  .start-dial {
+    display: block;
+    position: absolute;
+    width: 100%;
+    height: auto;
+    inset: 0;
+    pointer-events: none;
+    fill: none;
+  }
+  .dial-start {
+    stop-color: var(--download-color);
+  }
+  .dial-end {
+    stop-color: var(--upload-color);
+  }
+  .dial-ticks {
+    stroke: var(--text-secondary);
+    opacity: 0.64;
+  }
+  .app .instrument-ring-container {
+    width: 100%;
+    height: 100%;
+  }
+  .app .instrument-ring-bg {
+    stroke: var(--soft);
+  }
+  .app .instrument-ring-arc {
+    stroke-width: 5;
+    filter: none;
+  }
+  .app .speed-display {
+    gap: 4px;
+  }
+  .app .speed-number {
+    font-size: min(calc(var(--dial) * 0.216), 4.25rem);
+    font-variant-numeric: tabular-nums;
+    min-width: 0;
+  }
+  .app #testingState[data-phase] .test-type {
+    border: 0;
+    color: var(--instrument-color);
+    padding: 0;
+    background: none;
+    margin: 0 0 4px;
+    order: -1;
+    letter-spacing: 0;
+    font: 600 min(1.0625rem, calc(var(--dial) * 0.075))/1.3 var(--font-body);
+    text-transform: none;
+  }
+  .app .speed-sparkline {
+    width: min(85%, 23rem);
+    height: 40px;
+    margin-top: 12px;
+  }
+  .app .public-ip {
+    width: 100%;
+    max-width: 28rem;
+    margin-top: calc(1.5 * var(--space));
+    border-color: var(--rule);
+    padding-top: 21px;
+    text-align: start;
+  }
+  .app .public-ip-title {
+    font: 600 0.94rem var(--font-body);
+    letter-spacing: 0;
+    color: var(--text-primary);
+    margin-bottom: 14px;
+  }
+  .app .phase-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    max-width: 31rem;
+    width: 100%;
+    margin-block: var(--space);
+    border-block: 1px solid var(--rule);
+    padding-block: 14px;
+  }
+  .app .phase-step {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 3px;
+    letter-spacing: 0;
+    color: var(--text-secondary);
+  }
+  .app .phase-step:before {
+    display: none;
+  }
+  .app .phase-step[data-status="active"] {
+    color: var(--download-color);
+  }
+  .app [data-phase="uploading"] .phase-step[data-status="active"] {
+    color: var(--upload-color);
+  }
+  .app .phase-step-name {
+    font-size: 0.875rem;
+    font-weight: 550;
+  }
+  .app .phase-step-value {
+    display: block;
+    overflow-wrap: anywhere;
+    font: 600 0.94rem var(--font-body);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+  }
+  .app .phase-step-value:empty:after {
+    content: "—";
+    color: var(--text-secondary);
+  }
+  .app .cancel-btn {
+    position: static;
+    transform: none;
+    width: auto;
+    min-width: 9rem;
+  }
+  @container aligned (max-width: 23em) {
+    .app .phase-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .app .phase-step {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+  }
+  @media (max-height: 650px) {
+    .app {
+      --space: 14px;
+      --dial: clamp(150px, 34dvh, 202px);
+    }
+    .app .header,
+    .app .footer,
+    .results-view .app .header {
+      padding-block: 9px;
+    }
+    .app .main {
+      padding-block: 4px;
+    }
+    .results-view .app .main {
+      padding-top: 10px;
+    }
+    .app .result-card .result-trace {
+      height: 28px;
+      margin-top: 8px;
+    }
+    .app .results-advisory {
+      margin-top: 12px;
+    }
+    .app .results-extra {
+      gap: 8px 16px;
+    }
+    .app .phase-steps {
+      padding-block: 10px;
+      margin-block: 12px;
+    }
+    .app .speed-sparkline {
+      height: 26px;
+      margin-top: 6px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app .start-btn:enabled:hover {
+      transform: none;
+    }
+  }
+
+  /* Reserve the same top position for GO and the live readout. */
+  @media (min-height: 561px) {
+    body:not(.results-view) .app .main {
+      padding-top: clamp(8px, calc((100dvh - var(--dial) - 400px) / 2), 150px);
+    }
+  }
+  @media (max-height: 560px) and (max-width: 539.99px) {
+    body:not(.results-view) .app .main {
+      padding-block: 4px;
+    }
+    .app {
+      --dial: 148px;
+    }
+    .app .phase-steps {
+      padding-block: 7px;
+      margin-block: 8px;
+      gap: 4px;
+    }
+    .app .speed-sparkline {
+      margin-top: 5px;
+      height: 20px;
+    }
+    .app .speed-unit,
+    .app #testingState[data-phase] .test-type,
+    .app .start-btn-hint {
+      font-size: 0.875rem;
+    }
+  }
+
+  /* Short windows. Put the share warning beside both actions. */
+  @media (min-width: 540px) and (max-height: 560px) {
+    .app #idleState,
+    .app #testingState {
+      display: grid;
+      grid-template-columns: 34% 1fr;
+      gap: 12px 20px;
+    }
+    .app .instrument-cluster,
+    .app .start-btn {
+      grid-column: 1;
+      grid-row: 1/4;
+      place-self: start center;
+    }
+    .app .public-ip,
+    .app .phase-steps,
+    .app .speed-sparkline,
+    .app .cancel-btn {
+      margin: 0;
+      grid-column: 2;
+      justify-self: center;
+    }
+    .app .public-ip {
+      grid-row: 1/4;
+      border: none;
+      padding: 0;
+    }
+    .app {
+      --gutter: clamp(16px, 3cqw, 26px);
+      --measure: calc(740px + 2 * var(--gutter));
+      --dial: clamp(154px, 50dvh, 196px);
+    }
+    body:not(.results-view) .app .main {
+      padding-top: 6px;
+    }
+    .app .phase-steps {
+      font-size: 0.875rem;
+      gap: 5px;
+    }
+    .app .phase-step-name,
+    .app .phase-step-value {
+      font-size: 1em;
+    }
+    .app .speed-sparkline {
+      width: 100%;
+      height: 28px;
+    }
+    .app .results-main .result-label {
+      font-size: 0.875rem;
+    }
+    .app .results-main .result-value {
+      font-size: clamp(2rem, 10dvh, 3.2rem);
+    }
+    .results-view .app .header {
+      padding-block: 5px;
+    }
+    .results-view .app .main {
+      padding-top: 6px;
+    }
+    .app #resultsState {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-content: start;
+      column-gap: 12px;
+    }
+    .app #resultsState > * {
+      grid-column: 1/-1;
+    }
+    .app #resultsState :is(.results-main, .results-extra, .results-advisory) {
+      margin-bottom: 0;
+    }
+    .app #resultsState .results-main {
+      padding-bottom: 10px;
+    }
+    .app #resultsState #shareNotice {
+      grid-column: 1;
+      margin: 10px 0;
+      align-self: center;
+    }
+    .app #resultsState .results-actions {
+      grid-column: 2;
+      width: auto;
+      align-self: center;
+      margin: 10px 0;
+      gap: 8px;
+    }
+    .app #resultsState .results-actions button {
+      padding-inline: 13px;
+      font-size: 0.875rem;
+    }
+    .app .results-advisory {
+      margin-top: 8px;
+    }
+    .app #resultsState .result-card:has(.result-trace) {
+      grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+      column-gap: 15px;
+    }
+    .app
+      #resultsState
+      .result-card:has(.result-trace)
+      :is(.result-label, .reading) {
+      grid-column: 1;
+    }
+    .app #resultsState .result-card .result-trace {
+      grid-column: 2;
+      grid-row: 1/3;
+      align-self: center;
+      height: 38px;
+      margin: 0;
+    }
+    .app .reading {
+      margin-top: 2px;
+    }
+    .app .results-extra {
+      padding-block: 8px;
+    }
+    .app .header .server-info {
+      padding: 0;
+      border: none;
+    }
+    @container aligned (max-width: 32em) {
+      .app .phase-steps {
+        display: grid;
+        grid-template-columns: auto;
+        padding-block: 6px;
+      }
+      .app .phase-step {
+        flex-direction: row;
+        justify-content: space-between;
+      }
+      .app #testType {
+        font-size: 0.875rem;
+      }
+      .app #resultsState #shareNotice,
+      .app #resultsState .results-actions {
+        grid-column: 1/-1;
+      }
+      .app #resultsState .results-actions {
+        margin-top: 0;
+      }
+    }
+  }
+  @media (min-width: 540px) and (max-height: 350px) {
+    .app .header {
+      padding-block: 5px;
+    }
+    .app #testingState {
+      row-gap: 7px;
+    }
+    .app .results-extra .extra-label {
+      font-size: 0.8125rem;
+    }
+    .app .results-extra .extra-value {
+      font-size: 1rem;
+    }
+    .app .results-extra .bb-badge {
+      font-size: 0.91rem;
+    }
+    .app .results-advisory {
+      font-size: 0.8125rem;
+      line-height: 1.35;
+    }
+    .app #resultsState #shareNotice {
+      font-size: 0.78rem;
+    }
+    .app #resultsState .results-actions button {
+      padding-inline: 10px;
+    }
+  }
+}

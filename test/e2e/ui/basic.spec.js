@@ -67,6 +67,7 @@ test.describe("openByte UI", () => {
     ).toBeTruthy();
     expect([...scripts]).toEqual([new URL(workerUrls[0]).pathname]);
     await expect(page.locator("#historySection")).toBeHidden();
+    await expect(page.locator(".result-trace")).toHaveCount(0);
     expect(
       await page.evaluate(() => localStorage.getItem("openbyte-history")),
     ).toBeNull();
@@ -91,6 +92,9 @@ test.describe("openByte UI", () => {
       timeout: 60_000,
     });
     await expect(page.locator("#historySection")).toBeVisible();
+    await expect(page.locator("#historyList")).toBeHidden();
+    await page.locator("#historySection summary").click();
+    await expect(page.locator("#historyList")).toBeVisible();
     await expect(page.locator("#historyList .history-item")).toHaveCount(1);
   });
 
@@ -266,18 +270,35 @@ test.describe("openByte UI", () => {
       });
     });
 
-    await page.goto("/?maxStreams=1&measureDuration=1&rampDuration=1");
+    await page.goto("/?maxStreams=1&measureDuration=1&rampDuration=1&traces=1");
 
     await page.locator("#startBtn").click();
     await expect(page.locator("#resultsState")).toBeVisible({
       timeout: 60_000,
     });
+    await expect(page.locator(".result-trace")).toHaveCount(2);
     await expect(page.locator("#shareBtn")).toBeVisible();
     await expect.poll(() => saveRequests).toBe(0);
 
     await page.locator("#shareBtn").click();
     await expect.poll(() => saveRequests).toBe(1);
     expect(savePayload).not.toHaveProperty("diagnostics");
+    expect(savePayload).not.toHaveProperty("traces");
+    await expect(page.locator("#shareBtn")).toBeEnabled();
+    await expect(page.locator("#shareBtn svg")).toBeVisible();
+
+    await page.locator(".addresses summary").click();
+    await expect(page.locator("#networkIPv4")).toBeVisible();
+    await page.locator("#restartBtn").click();
+    await expect(page.locator("#cancelBtn")).toBeFocused();
+    await expect(page.locator(".result-trace")).toHaveCount(0);
+    await expect(page.locator(".addresses")).not.toHaveAttribute("open");
+    expect(await page.evaluate(async () => {
+      const { state } = await import(new URL("state.js", document.scripts[0].src));
+      return state.resultId;
+    })).toBeNull();
+    await page.locator("#cancelBtn").click();
+    await expect(page.locator("#startBtn")).toBeFocused();
   });
 
   test("discards an upload-phase cancel then restarts cleanly", async ({
@@ -390,6 +411,9 @@ test.describe("openByte UI", () => {
     await expect(
       page.getByText("Public IP addresses for this test"),
     ).toBeVisible();
+    await expect(page.locator("#networkIPv4")).toBeHidden();
+    await page.locator(".addresses summary").click();
+    await expect(page.locator("#networkIPv4")).toBeVisible();
     await expect(page.locator("#networkIPv4")).toHaveText("192.0.2.1");
     await expect(page.locator("#networkIPv6")).toHaveText("2001:db8::1");
     await expect(page.locator("#serverValue")).toContainText(

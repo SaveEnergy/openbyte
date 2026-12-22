@@ -62,6 +62,7 @@ export function initElements() {
   elements.successToast = document.getElementById("successToast");
   elements.successMessage = document.getElementById("successMessage");
   elements.shareBtn = document.getElementById("shareBtn");
+  elements.shareLabel = document.getElementById("shareLabel");
   elements.speedSparkline = document.getElementById("speedSparkline");
   elements.phaseSteps = {
     ping: document.getElementById("phaseStepPing"),

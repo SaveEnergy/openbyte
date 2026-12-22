@@ -215,6 +215,18 @@
             aria-label="GO — Start speed test"
             disabled
           >
+            <svg class="start-dial" viewBox="0 0 200 200" aria-hidden="true">
+              <defs>
+                <linearGradient id="dialGradient" x2="95%" y2="100%">
+                  <stop class="dial-start" offset="0" />
+                  <stop class="dial-start" offset=".55" />
+                  <stop class="dial-end" offset="1" />
+                </linearGradient>
+              </defs>
+              <circle cx="100" cy="100" r="90" stroke="url(#dialGradient)" stroke-width="5" />
+              <circle class="dial-ticks" cx="100" cy="100" r="80" pathLength="72" stroke-dasharray=".16 .84" stroke-width="3" />
+              <circle class="dial-ticks" cx="100" cy="100" r="78.5" pathLength="12" stroke-dasharray=".03 .97" stroke-width="6" />
+            </svg>
             <span class="start-btn-text" data-i18n="test.startShort">GO</span>
             <span class="start-btn-hint">Connecting…</span>
           </button>
@@ -340,18 +352,28 @@
           ></p>
           <div class="results-main">
             <div class="result-card result-primary">
-              <div class="result-icon">↓</div>
-              <div class="result-value" id="downloadResult">0</div>
-              <div class="result-label" data-i18n="result.download">
-                Download
+              <div class="result-label">
+                <svg class="result-icon" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 3v18m-7-7 7 7 7-7" />
+                </svg>
+                <span data-i18n="result.download">Download</span>
               </div>
-              <div class="result-unit">Mbps</div>
+              <div class="reading">
+                <span class="result-value" id="downloadResult">0</span>
+                <span class="result-unit">Mbps</span>
+              </div>
             </div>
             <div class="result-card result-secondary">
-              <div class="result-icon">↑</div>
-              <div class="result-value" id="uploadResult">0</div>
-              <div class="result-label" data-i18n="result.upload">Upload</div>
-              <div class="result-unit">Mbps</div>
+              <div class="result-label">
+                <svg class="result-icon" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 21V3m-7 7 7-7 7 7" />
+                </svg>
+                <span data-i18n="result.upload">Upload</span>
+              </div>
+              <div class="reading">
+                <span class="result-value" id="uploadResult">0</span>
+                <span class="result-unit">Mbps</span>
+              </div>
             </div>
           </div>
           <div class="results-extra">
@@ -362,14 +384,14 @@
               <span class="extra-value" id="latencyResult">0 ms</span>
             </div>
             <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
-              <span class="extra-value" id="jitterResult">0 ms</span>
-            </div>
-            <div class="extra-stat">
               <span class="extra-label" data-i18n="metric.loadedLatency"
                 >Under load</span
               >
               <span class="extra-value" id="loadedLatencyResult">0 ms</span>
+            </div>
+            <div class="extra-stat">
+              <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
+              <span class="extra-value" id="jitterResult">0 ms</span>
             </div>
             <div class="extra-stat">
               <span class="extra-label" data-i18n="metric.bufferbloat"
@@ -379,18 +401,25 @@
             </div>
           </div>
           <p class="results-advisory hidden" id="resultsAdvisory"></p>
-          <p id="shareNotice" class="share-notice" data-i18n="share.notice">
-            Anyone with the link can see your results and public IP addresses.
+          <p id="shareNotice" class="share-notice">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M12 11v5m0-9v.25M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0" />
+            </svg>
+            <span data-i18n="share.notice">Anyone with the link can see your results and public IP addresses.</span>
           </p>
           <div class="results-actions">
-            <button
-              class="restart-btn"
-              id="restartBtn"
-              data-i18n="action.testAgain"
-            >
-              Test again
+            <button type="button" class="restart-btn" id="restartBtn">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 5v6h6M3.3 11a9 9 0 1 1 2.4 7" />
+              </svg>
+              <span data-i18n="action.testAgain">Test again</span>
             </button>
-            <button class="share-btn hidden" id="shareBtn" aria-describedby="shareNotice">Share</button>
+            <button type="button" class="share-btn hidden" id="shareBtn" aria-describedby="shareNotice">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M8 9H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1h-3M12 15V2m-5 5 5-5 5 5" />
+              </svg>
+              <span id="shareLabel" data-i18n="action.share">Share</span>
+            </button>
           </div>
           <details class="stats-help">
             <summary data-i18n="metric.helpSummary">
@@ -398,29 +427,25 @@
             </summary>
             <dl class="stats-help-list" id="statsHelpList"></dl>
           </details>
-          <div class="results-details" id="resultsDetails">
-            <div class="detail-section">
-              <h3 class="detail-title" data-i18n="network.publicIpAtTest">
-                Public IP addresses for this test
-              </h3>
-              <div class="detail-grid">
-                <div class="detail-item">
-                  <span class="detail-label">IPv4</span>
-                  <span class="detail-value" id="networkIPv4">-</span>
-                </div>
-                <div class="detail-item">
-                  <span class="detail-label">IPv6</span>
-                  <span class="detail-value" id="networkIPv6">-</span>
-                </div>
+          <details class="addresses">
+            <summary data-i18n="network.publicIpAtTest">
+              Public IP addresses for this test
+            </summary>
+            <div class="detail-grid">
+              <div class="detail-item">
+                <span class="detail-label">IPv4</span>
+                <span class="detail-value" id="networkIPv4">-</span>
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">IPv6</span>
+                <span class="detail-value" id="networkIPv6">-</span>
               </div>
             </div>
-            <div class="detail-section hidden" id="historySection">
-              <h3 class="detail-title" data-i18n="history.heading">
-                Recent tests
-              </h3>
-              <ol class="history-list" id="historyList"></ol>
-            </div>
-          </div>
+          </details>
+          <details class="hidden" id="historySection">
+            <summary data-i18n="history.heading">Recent tests</summary>
+            <ol class="history-list" id="historyList"></ol>
+          </details>
         </section>
       </main>
 

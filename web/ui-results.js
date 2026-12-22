@@ -51,11 +51,13 @@ function announceResults(grade) {
   });
 }
 
-function renderShareButton() {
-  if (!elements.shareBtn) return;
-  elements.shareBtn.textContent = t(
-    elements.shareBtn.disabled ? "share.preparing" : "action.share",
-  );
+export function setSharePreparing(preparing) {
+  if (elements.shareBtn) elements.shareBtn.disabled = preparing;
+  if (elements.shareLabel) {
+    elements.shareLabel.textContent = t(
+      preparing ? "share.preparing" : "action.share",
+    );
+  }
 }
 
 function renderResultsContent() {
@@ -94,15 +96,12 @@ function renderResultsContent() {
 
   updateNetworkDisplay();
   renderHistory(elements.historyList, elements.historySection);
-  renderShareButton();
 }
 
 export function enterResults() {
   state.resultId = null;
   state.shareSavePromise = null;
-  if (elements.shareBtn) {
-    elements.shareBtn.classList.remove("hidden");
-    elements.shareBtn.disabled = false;
-  }
+  elements.shareBtn?.classList.remove("hidden");
+  setSharePreparing(false);
   renderResultsContent();
 }

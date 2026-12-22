@@ -1,4 +1,5 @@
 /* Shared instrument for the two Black Forest themes. */
+body { container: normal; }
 .app .logo { font-family: var(--font-body); font-weight: 700; letter-spacing: -.05em; }
 .app .server-name { font: 500 .85rem var(--font-body); }
 .app .header { position: relative; z-index: 4; }

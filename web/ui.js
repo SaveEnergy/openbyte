@@ -20,13 +20,9 @@ function focusStateAction(stateName) {
   if (!target || typeof target.focus !== "function") return;
   requestAnimationFrame(() => {
     if (target.classList.contains("hidden")) return;
-    if (stateName === "results") {
-      // Centering the focused button can scroll both measurements off a short screen.
-      target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: "nearest" });
-    } else {
-      target.focus();
-    }
+    // Keep the dial and primary readings anchored on short screens.
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest" });
   });
 }
 
@@ -69,6 +65,10 @@ function setInstrumentActivity(speed, direction) {
 /* ---- Live sparkline ---- */
 
 const sparkline = { samples: [], direction: "download" };
+// In URL mode only, keep the completed download line until upload finishes.
+const showTraces =
+  new URLSearchParams(globalThis.location?.search).get("traces") === "1";
+let downloadTrace;
 
 function sparklineColorFor(direction, element) {
   const property =
@@ -107,7 +107,7 @@ function drawSparkline() {
   if (max <= 0) return;
   const color = sparklineColorFor(sparkline.direction, canvas);
 
-  const padding = 2 * ratio;
+  const padding = 4 * ratio;
   const stepX = (width - 2 * padding) / (samples.length - 1);
   const usableHeight = height - 2 * padding;
 
@@ -130,10 +130,18 @@ function drawSparkline() {
   ctx.lineTo(padding + (samples.length - 1) * stepX, height);
   ctx.lineTo(padding, height);
   ctx.closePath();
-  ctx.globalAlpha = 0.12;
-  ctx.fillStyle = color;
+  const shade = ctx.createLinearGradient(0, 0, 0, height);
+  shade.addColorStop(0, ctx.strokeStyle);
+  shade.addColorStop(1, "transparent");
+  ctx.fillStyle = shade;
+  ctx.globalAlpha = 0.28;
   ctx.fill();
   ctx.globalAlpha = 1;
+  const lastY = height - padding - (samples.at(-1) / max) * usableHeight;
+  ctx.beginPath();
+  ctx.arc(width - padding, lastY, 3 * ratio, 0, 2 * Math.PI);
+  ctx.fillStyle = color;
+  ctx.fill();
 }
 
 export function resetSparkline() {
@@ -264,6 +272,13 @@ export function updateTestType(key, className, icon) {
       elements.speedUnit.textContent =
         className === "measuring" ? "ms" : "Mbps";
     }
+    if (
+      showTraces &&
+      className === "uploading" &&
+      sparkline.direction === "download"
+    ) {
+      downloadTrace = sparkline.samples;
+    }
     resetSparkline();
     if (elements.testingState) {
       elements.testingState.dataset.phase = className;
@@ -289,6 +304,13 @@ export function showState(stateName) {
     stateName === "testing" ? "true" : "false",
   );
   document.body.classList.toggle("results-view", stateName === "results");
+  if (stateName === "idle") resetSparkline();
+  if (showTraces && stateName !== "results") {
+    downloadTrace = null;
+    for (const trace of elements.resultsState.querySelectorAll(".result-trace")) {
+      trace.remove();
+    }
+  }
 
   switch (stateName) {
     case "idle":
@@ -307,6 +329,42 @@ export function showState(stateName) {
 export function showResults() {
   showState("results");
   enterResults();
+  const upload = sparkline.samples;
+  if (
+    downloadTrace?.length >= 2 &&
+    upload.length >= 2 &&
+    sparkline.direction === "upload"
+  ) {
+    const peak = Math.max(...downloadTrace, ...upload);
+    if (peak > 0) {
+      appendTrace(elements.downloadResult, downloadTrace, peak);
+      appendTrace(elements.uploadResult, upload, peak);
+    }
+  }
+  downloadTrace = null;
+  sparkline.samples = [];
+}
+
+// Both lines share one Mbps scale. SVG adapts to resizing and palette changes
+// without keeping the test samples or a resize listener on the results screen.
+function appendTrace(value, samples, peak) {
+  const card = value?.closest(".result-card");
+  if (!card) return;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("result-trace");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("viewBox", "0 0 240 60");
+  svg.setAttribute("preserveAspectRatio", "none");
+  const line = document.createElementNS(svg.namespaceURI, "path");
+  const points = samples.map((value, i) => {
+    const x = (240 * i) / (samples.length - 1);
+    return x.toFixed(2) + " " + (58 - (value / peak) * 55).toFixed(2);
+  });
+  line.setAttribute("d", "M" + points.join("L"));
+  const area = line.cloneNode();
+  area.setAttribute("d", line.getAttribute("d") + "V60H0Z");
+  svg.append(area, line);
+  card.append(svg);
 }
 
 export function showError(key, isError = true) {

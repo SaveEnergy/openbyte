@@ -23,6 +23,7 @@ import {
   setActivePhaseStep,
   setPhaseStepValue,
 } from "./ui.js";
+import { setSharePreparing } from "./ui-results.js";
 import { measureLatency, runDirectionPhase } from "./speedtest.js";
 import {
   detectNetworkInfo,
@@ -38,6 +39,14 @@ function testErrorKey(error) {
 }
 
 function clearRunResults() {
+  state.resultId = null;
+  state.shareSavePromise = null;
+  elements.shareBtn?.classList.add("hidden");
+  setSharePreparing(false);
+  const sections = elements.resultsState?.querySelectorAll("details[open]");
+  for (const section of sections ?? []) {
+    section.open = false;
+  }
   state.downloadResult = 0;
   state.uploadResult = 0;
   state.latencyResult = null;
@@ -79,6 +88,7 @@ async function startTest() {
   const signal = state.abortController.signal;
   state.runGeneration += 1;
   clearRunResults();
+  hideError();
 
   try {
     state.phase = "latency";
@@ -145,14 +155,7 @@ function resetToIdle() {
 
   state.runGeneration += 1;
   state.phase = "idle";
-  state.resultId = null;
-  state.shareSavePromise = null;
   clearRunResults();
-  if (elements.shareBtn) {
-    elements.shareBtn.classList.add("hidden");
-    elements.shareBtn.disabled = false;
-    elements.shareBtn.textContent = t("action.share");
-  }
   resetProgress();
   showState("idle");
   hideError();
@@ -234,10 +237,7 @@ async function handleShare() {
     return;
   }
 
-  if (elements.shareBtn) {
-    elements.shareBtn.disabled = true;
-    elements.shareBtn.textContent = t("share.preparing");
-  }
+  setSharePreparing(true);
   try {
     const resultId = await saveAndEnableShare();
     if (
@@ -253,13 +253,8 @@ async function handleShare() {
       showError("share.unavailable");
     }
   } finally {
-    if (
-      elements.shareBtn &&
-      state.phase === "results" &&
-      state.runGeneration === generation
-    ) {
-      elements.shareBtn.disabled = false;
-      elements.shareBtn.textContent = t("action.share");
+    if (state.phase === "results" && state.runGeneration === generation) {
+      setSharePreparing(false);
     }
   }
 }
@@ -284,7 +279,12 @@ function bindEvents() {
     return;
   }
   elements.startBtn.addEventListener("click", startTest);
-  elements.restartBtn.addEventListener("click", resetToIdle);
+  elements.restartBtn.addEventListener("click", async () => {
+    // An idle probe can finish offline during the preceding test. Recheck
+    // on demand because automatic probes pause while results are displayed.
+    if (!state.serverOnline) await checkServer();
+    if (state.phase === "results") startTest();
+  });
   elements.cancelBtn?.addEventListener("click", resetToIdle);
   elements.shareBtn?.addEventListener("click", handleShare);
 }

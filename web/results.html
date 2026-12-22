@@ -198,18 +198,28 @@
         <section class="speed-section hidden" id="resultView">
           <div class="results-main" id="resultsMain">
             <div class="result-card result-primary">
-              <div class="result-icon">↓</div>
-              <div class="result-value" id="downloadResult">-</div>
-              <div class="result-label" data-i18n="result.download">
-                Download
+              <div class="result-label">
+                <svg class="result-icon" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 3v18m-7-7 7 7 7-7" />
+                </svg>
+                <span data-i18n="result.download">Download</span>
               </div>
-              <div class="result-unit">Mbps</div>
+              <div class="reading">
+                <span class="result-value" id="downloadResult">-</span>
+                <span class="result-unit">Mbps</span>
+              </div>
             </div>
             <div class="result-card result-secondary">
-              <div class="result-icon">↑</div>
-              <div class="result-value" id="uploadResult">-</div>
-              <div class="result-label" data-i18n="result.upload">Upload</div>
-              <div class="result-unit">Mbps</div>
+              <div class="result-label">
+                <svg class="result-icon" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 21V3m-7 7 7-7 7 7" />
+                </svg>
+                <span data-i18n="result.upload">Upload</span>
+              </div>
+              <div class="reading">
+                <span class="result-value" id="uploadResult">-</span>
+                <span class="result-unit">Mbps</span>
+              </div>
             </div>
           </div>
           <div class="results-extra">
@@ -220,14 +230,14 @@
               <span class="extra-value" id="latencyResult">-</span>
             </div>
             <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
-              <span class="extra-value" id="jitterResult">-</span>
-            </div>
-            <div class="extra-stat">
               <span class="extra-label" data-i18n="metric.loadedLatency"
                 >Under load</span
               >
               <span class="extra-value" id="loadedLatencyResult">-</span>
+            </div>
+            <div class="extra-stat">
+              <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
+              <span class="extra-value" id="jitterResult">-</span>
             </div>
             <div class="extra-stat">
               <span class="extra-label" data-i18n="metric.bufferbloat"
@@ -237,51 +247,14 @@
             </div>
           </div>
           <p class="results-advisory hidden" id="resultsAdvisory"></p>
-          <details class="stats-help">
-            <summary data-i18n="metric.helpSummary">
-              What do these numbers mean?
-            </summary>
-            <dl class="stats-help-list" id="statsHelpList"></dl>
-          </details>
-          <div class="results-details">
-            <div class="detail-section">
-              <h3 class="detail-title" data-i18n="network.publicIpAtTest">
-                Public IP addresses for this test
-              </h3>
-              <div class="detail-grid">
-                <div class="detail-item">
-                  <span class="detail-label">IPv4</span>
-                  <span class="detail-value" id="networkIPv4">-</span>
-                </div>
-                <div class="detail-item">
-                  <span class="detail-label">IPv6</span>
-                  <span class="detail-value" id="networkIPv6">-</span>
-                </div>
-              </div>
+          <div class="detail-grid result-meta">
+            <div class="detail-item hidden" id="serverItem">
+              <span class="detail-label" id="serverLabel" data-i18n="result.server">Server</span>
+              <span class="detail-value" id="serverValue">-</span>
             </div>
-            <div class="detail-section">
-              <h3
-                class="detail-title hidden"
-                id="serverLabel"
-                data-i18n="result.server"
-              >
-                Server
-              </h3>
-              <div class="detail-grid">
-                <div class="detail-item hidden" id="serverItem">
-                  <span class="detail-value" id="serverValue">-</span>
-                </div>
-              </div>
-            </div>
-            <div class="detail-section">
-              <div class="detail-grid">
-                <div class="detail-item">
-                  <span class="detail-label" data-i18n="result.tested"
-                    >Tested at</span
-                  >
-                  <span class="detail-value" id="testedAt">-</span>
-                </div>
-              </div>
+            <div class="detail-item">
+              <span class="detail-label" data-i18n="result.tested">Tested at</span>
+              <span class="detail-value" id="testedAt">-</span>
             </div>
           </div>
           <div class="results-actions">
@@ -292,6 +265,27 @@
               >Run your own test</a
             >
           </div>
+          <details class="stats-help">
+            <summary data-i18n="metric.helpSummary">
+              What do these numbers mean?
+            </summary>
+            <dl class="stats-help-list" id="statsHelpList"></dl>
+          </details>
+          <details class="addresses">
+            <summary data-i18n="network.publicIpAtTest">
+              Public IP addresses for this test
+            </summary>
+            <div class="detail-grid">
+              <div class="detail-item">
+                <span class="detail-label">IPv4</span>
+                <span class="detail-value" id="networkIPv4">-</span>
+              </div>
+              <div class="detail-item">
+                <span class="detail-label">IPv6</span>
+                <span class="detail-value" id="networkIPv6">-</span>
+              </div>
+            </div>
+          </details>
         </section>
 
         <section class="speed-section hidden" id="errorView">

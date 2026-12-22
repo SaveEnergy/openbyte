@@ -69,8 +69,10 @@ test.describe("brand and localized layout", () => {
         displayWeight: read(".start-btn-text").fontWeight,
         logoWeight: read(".logo").fontWeight,
         logoAccent: read(".logo-accent").boxShadow,
-        instrumentRing: read("#startBtn").boxShadow,
-        shareBorder: read("#shareBtn").borderTopColor,
+        dialStart: read(".dial-start").stopColor,
+        dialEnd: read(".dial-end").stopColor,
+        restart: read("#restartBtn").backgroundColor,
+        share: read("#shareBtn").backgroundColor,
         fontSynthesis: root.fontSynthesis,
         dark: (() => {
           document.documentElement.dataset.theme = "dark";
@@ -96,13 +98,14 @@ test.describe("brand and localized layout", () => {
     expect(styles.buttonFont).toContain("DM Sans");
     expect(styles.hintFont).toContain("DM Sans");
     expect(styles.selectFont).toContain("DM Sans");
-    expect(styles.displayFont).toContain("JetBrains Mono");
+    expect(styles.displayFont).toContain("DM Sans");
     expect(styles.displayWeight).toBe("600");
     expect(styles.logoWeight).toBe("600");
     expect(styles.logoAccent).toBe("none");
-    expect(styles.instrumentRing).toContain("rgb(0, 212, 170)");
-    expect(styles.instrumentRing).toContain("3px");
-    expect(styles.shareBorder).toBe("rgb(0, 121, 107)");
+    expect(styles.dialStart).toBe("rgb(0, 121, 107)");
+    expect(styles.dialEnd).toBe("rgb(81, 83, 181)");
+    expect(styles.restart).toBe("rgb(0, 212, 170)");
+    expect(styles.share).toBe("rgb(233, 237, 243)");
     expect(contrast(styles.accent, styles.background)).toBeGreaterThanOrEqual(3);
     expect(styles.fontSynthesis).toBe("none");
   });
@@ -128,9 +131,8 @@ test.describe("brand and localized layout", () => {
           select: rect("#languageSelect"),
           theme: rect(".theme-option span"),
           history: rect(".history-preference"),
-          serverStatus: getComputedStyle(
-            document.getElementById("serverInfo"),
-          ).display,
+          server: rect("#serverName"),
+          dot: rect(".server-dot"),
         };
       });
       expect(layout.scrollWidth).toBeLessThanOrEqual(layout.viewportWidth);
@@ -152,7 +154,9 @@ test.describe("brand and localized layout", () => {
       expect(layout.select.height).toBeGreaterThanOrEqual(44);
       expect(layout.theme.height).toBeGreaterThanOrEqual(44);
       expect(layout.history.height).toBeGreaterThanOrEqual(44);
-      expect(layout.serverStatus).toBe("none");
+      expect(layout.dot.height).toBeGreaterThan(0);
+      expect(layout.dot.right).toBeLessThan(layout.server.left);
+      expect(layout.server.right).toBeLessThanOrEqual(layout.trigger.left);
     }
   });
 
@@ -168,7 +172,7 @@ test.describe("brand and localized layout", () => {
       await page.setViewportSize({ width, height: 720 });
       const ring = await page.locator(".instrument-ring").boundingBox();
       const digits = await page.locator("#speedNumber").boundingBox();
-      // The inner tick marks have a radius of 73 on a 200-unit viewBox.
+      // Leave space on both sides of the longest live reading.
       expect(digits.width).toBeLessThan(0.73 * ring.width);
       const cancel = await page.locator("#cancelBtn").boundingBox();
       expect(cancel.height).toBeGreaterThanOrEqual(44);
@@ -225,6 +229,67 @@ test.describe("brand and localized layout", () => {
     }
   });
 
+  test("anchors the dial and keeps actions in view in portrait and landscape", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [[320, 568], [568, 320], [844, 390], [1280, 800]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(async () => {
+        const ui = await import(new URL("ui.js", document.scripts[0].src));
+        ui.showState("idle");
+      });
+      await expect(page.locator("#startBtn")).toBeFocused();
+      const start = await page.locator("#startBtn").boundingBox();
+      await page.evaluate(async () => {
+        const ui = await import(new URL("ui.js", document.scripts[0].src));
+        ui.showState("testing");
+        ui.updateTestType("test.phase.upload", "uploading", "↑");
+        ui.setPhaseStepValue("download", "486,2 Mbps");
+        ui.updateSpeed(86.4, "upload");
+      });
+      await expect(page.locator("#cancelBtn")).toBeFocused();
+      await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
+      const ring = await page.locator(".instrument-ring").boundingBox();
+      expect(Math.abs(start.x - ring.x)).toBeLessThan(1);
+      expect(Math.abs(start.y - ring.y)).toBeLessThan(1);
+      expect(start.width).toBeCloseTo(ring.width, 0);
+
+      await showSyntheticResult(page);
+      await expect(page.locator("#restartBtn")).toBeFocused();
+      for (const id of ["#shareNotice", "#restartBtn", "#shareBtn"]) {
+        await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+      }
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    }
+  });
+
+  test("opt-in result graphs give matching speeds the same height", async ({ page }) => {
+    await page.goto("/?traces=1");
+    await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      ui.showState("testing");
+      ui.updateTestType("test.phase.download", "downloading", "↓");
+      ui.updateSpeed(40, "download");
+      ui.updateSpeed(320, "download");
+      ui.updateTestType("test.phase.upload", "uploading", "↑");
+      ui.updateSpeed(40, "upload");
+      ui.updateSpeed(48, "upload");
+    });
+    await showSyntheticResult(page);
+    const lines = page.locator(".result-trace path:last-child");
+    await expect(lines).toHaveCount(2);
+    const [download, upload] = await lines.evaluateAll((paths) =>
+      paths.map((path) => ({
+        start: path.getPointAtLength(0).y,
+        end: path.getPointAtLength(path.getTotalLength()).y,
+      })),
+    );
+    expect(download.start).toBe(upload.start);
+    expect(download.end).toBeLessThan(upload.end);
+  });
+
   test("reserves 404 for missing shared results", async ({ page }) => {
     await page.route("**/api/v1/results/*", async (route) => {
       await route.fulfill({
@@ -242,5 +307,23 @@ test.describe("brand and localized layout", () => {
     await page.goto("/results/00000000");
     await expect(page.locator("#errorCode")).toBeVisible();
     await expect(page.locator("#errorCode")).toHaveText("404");
+  });
+
+  test("Test again rechecks a stale offline state without losing the result", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    await showSyntheticResult(page);
+    await page.evaluate(async () => {
+      const { renderNetworkState } = await import(new URL("network.js", document.scripts[0].src));
+      renderNetworkState("offline");
+    });
+    await page.route("**/api/v1/ping", (route) => route.fulfill({ status: 503 }), { times: 1 });
+    await page.locator("#restartBtn").click();
+    await expect(page.locator("#errorToast")).toBeVisible();
+    await expect(page.locator("#downloadResult")).toHaveText("320,0");
+    await page.locator("#restartBtn").click();
+    await expect(page.locator("#cancelBtn")).toBeFocused();
+    await page.locator("#cancelBtn").click();
+    await expect(page.locator("#startBtn")).toBeEnabled();
   });
 });
