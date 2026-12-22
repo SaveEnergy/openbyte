@@ -103,6 +103,8 @@ func BenchmarkEmbeddedRange(b *testing.B) {
 		{"font", "fonts/dm-sans-latin.woff2", "bytes=4096-"},
 		{"artwork", "themes/nebelwald.webp", "bytes=16384-49151"},
 		{"suffix", "themes/feldberg.webp", "bytes=-65536"},
+		{"clippedEnd", "openbyte.js", "bytes=0-65535"},
+		{"clippedSuffix", "fonts/dm-sans-latin.woff2", "bytes=-65536"},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			req := httptest.NewRequest(http.MethodGet, embeddedRelease().url(tc.file), nil)

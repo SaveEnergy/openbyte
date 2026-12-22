@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -682,48 +683,54 @@ func (body assetBody) singleRange(value string) embeddedRange {
 	return embeddedRange{data: body.data[start:end:end], contentRange: pair[:n], length: pair[n:]}
 }
 
-// rangeBounds accepts only a single, nonempty span entirely within the
-// file. Return an exclusive end. Defer clipping, lists, unusual syntax
-// and unsatisfiable ranges to ServeContent.
+// rangeBounds returns a single nonempty span with an exclusive end.
+// Clip valid ends and suffixes before converting to int. Leave lists,
+// unusual syntax and unsatisfiable ranges to ServeContent.
 func rangeBounds(value string, size int) (int, int, bool) {
 	spec, ok := strings.CutPrefix(value, "bytes=")
 	if !ok || size == 0 || len(spec) > 2*maxRangeDigits+1 {
 		return 0, 0, false
 	}
 	first, last, ok := strings.Cut(spec, "-")
-	if !ok || first == "" && last == "" {
+	if !ok {
 		return 0, 0, false
 	}
-	// Avoid allocating parse errors for lists, oversized or non-decimal input.
-	for _, field := range [...]string{first, last} {
-		if len(field) > maxRangeDigits {
-			return 0, 0, false
-		}
-		for i := range len(field) {
-			if field[i] < '0' || field[i] > '9' {
-				return 0, 0, false
-			}
-		}
-	}
 	if first == "" {
-		suffix, err := strconv.ParseUint(last, 10, 64)
-		if err != nil || suffix == 0 || suffix > uint64(size) {
+		suffix, ok := rangeNumber(last)
+		if !ok || suffix == 0 {
 			return 0, 0, false
 		}
-		return size - int(suffix), size, true
+		return size - int(min(suffix, uint64(size))), size, true
 	}
-	start, err := strconv.ParseUint(first, 10, 64)
-	if err != nil || start >= uint64(size) {
+	start, ok := rangeNumber(first)
+	if !ok || start >= uint64(size) {
 		return 0, 0, false
 	}
 	if last == "" {
 		return int(start), size, true
 	}
-	end, err := strconv.ParseUint(last, 10, 64)
-	if err != nil || end < start || end >= uint64(size) {
+	end, ok := rangeNumber(last)
+	if !ok || end < start {
 		return 0, 0, false
 	}
-	return int(start), int(end) + 1, true
+	return int(start), int(min(end+1, uint64(size))), true
+}
+
+// Accumulate at most 19 digits, then enforce ServeContent's signed limit
+// before clipping. An overflowing end must still produce a range error.
+func rangeNumber(s string) (uint64, bool) {
+	if len(s) == 0 || len(s) > maxRangeDigits {
+		return 0, false
+	}
+	var n uint64
+	for i := range len(s) {
+		d := s[i] - '0'
+		if d > 9 {
+			return 0, false
+		}
+		n = n*10 + uint64(d)
+	}
+	return n, n <= math.MaxInt64
 }
 
 func setEmbeddedCacheHeaders(h http.Header, contentType, cacheControl string, vary bool, links []string, partial embeddedRange) {
