@@ -1,6 +1,7 @@
 package results
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -248,6 +249,42 @@ func TestThemeLogoUpdateRollsBackAndCanRetry(t *testing.T) {
 	}
 	if got, err := s.LoadTheme(ctx); err != nil || !reflect.DeepEqual(got, &after) {
 		t.Fatalf("theme after retry = %+v, error %v", got, err)
+	}
+}
+
+func TestPairedLogoPadding(t *testing.T) {
+	s, err := New(filepath.Join(t.TempDir(), "theme.db"), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	save := func(light, dark int) [2]int {
+		t.Helper()
+		theme := SavedTheme{Theme: Theme{Name: "classic"}, LogoMode: "pair",
+			LogoLight: bytes.Repeat([]byte{1}, light), LogoDark: bytes.Repeat([]byte{2}, dark)}
+		if err := s.SaveTheme(ctx, &theme, true); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.LoadTheme(ctx); err != nil || !reflect.DeepEqual(got, &theme) {
+			t.Fatalf("logo pair (%d, %d) did not round-trip: %v", light, dark, err)
+		}
+		var sizes [2]int
+		err := s.db.QueryRowContext(ctx, `SELECT length(light) + coalesce(length(light_pad), 0),
+			length(dark) + coalesce(length(dark_pad), 0) FROM site_logo`).Scan(&sizes[0], &sizes[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sizes
+	}
+	if got := save(1024, 2048); got != [2]int{1024, 2048} {
+		t.Fatalf("small images padded to %v", got)
+	}
+	if save(1024, 32000) != save(2048, 32000) || save(32000, 1024) != save(32000, 2048) {
+		t.Fatal("resizing a small image shifted a large sibling")
+	}
+	if save(32000, 24000) != save(39999, 31999) {
+		t.Fatal("image slots changed size within a band")
 	}
 }
 

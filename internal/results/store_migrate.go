@@ -57,9 +57,20 @@ func migrate(execer execContexter) error {
 	if err != nil {
 		return err
 	}
+	// Keep each image and its padding together so a small resize can
+	// leave the other image on the same overflow pages. Reserve space
+	// only next to a large sibling. Padding of 65–8064 bytes keeps its
+	// SQLite record header entry at two bytes throughout an 8000-byte band.
+	// Generated columns leave reads and writes compatible with older tables.
 	_, err = execWithBusyRetry(ctx, execer, `CREATE TABLE IF NOT EXISTS site_logo (
 		id INTEGER PRIMARY KEY CHECK(id = 1),
-		mode TEXT NOT NULL, light BLOB, dark BLOB
+		mode TEXT NOT NULL,
+		light BLOB,
+		light_pad BLOB AS (CASE WHEN mode = 'pair' AND length(dark) >= 16000
+			THEN zeroblob(8064 - length(light) % 8000) END) STORED,
+		dark BLOB,
+		dark_pad BLOB AS (CASE WHEN mode = 'pair' AND length(light) >= 16000
+			THEN zeroblob(8064 - length(dark) % 8000) END) STORED
 	)`)
 	return err
 }

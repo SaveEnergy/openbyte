@@ -150,10 +150,15 @@ copy for the override.
 
 SQLite prepares palette and logo writes on first use. Both still commit in
 one transaction. Logo-only edits can leave the palette page untouched.
-Updating the logo row lets SQLite skip unchanged overflow
-pages when the record length stays the same. A change in length can still
-rewrite both images. `BenchmarkStoreSaveTheme` measures both cases with a
-1 MiB light image and alternating dark images in a file-backed database.
+SQLite can skip unchanged overflow pages when the row length stays the
+same. In newly created `site_logo` tables, each image paired with a sibling
+of at least 16,000 bytes gets 65–8,064 bytes of separate zero padding.
+This keeps its space constant within each 8,000-byte interval without
+changing the image bytes. Crossing an interval or changing the record
+header size can still rewrite both images. Existing tables keep their
+original layout. `BenchmarkStoreSaveTheme` measures same-length edits and
+resizes within and across intervals with a 1 MiB light image in a
+file-backed database.
 
 Each validated logo keeps its content type and decimal length with its
 image bytes. The two URLs used by `branding.js` select the light or dark

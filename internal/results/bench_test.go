@@ -1,6 +1,7 @@
 package results
 
 import (
+	"bytes"
 	"context"
 	"path/filepath"
 	"testing"
@@ -26,6 +27,7 @@ func BenchmarkStoreSaveTheme(b *testing.B) {
 	}{
 		{"same-length", 1024},
 		{"resized", 2048},
+		{"cross-band", 16384},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			s, err := New(filepath.Join(b.TempDir(), "theme.db"), 10)
@@ -48,6 +50,10 @@ func BenchmarkStoreSaveTheme(b *testing.B) {
 				if err := s.SaveTheme(b.Context(), &theme, true); err != nil {
 					b.Fatal(err)
 				}
+			}
+			got, err := s.LoadTheme(b.Context())
+			if err != nil || got == nil || !bytes.Equal(got.LogoLight, theme.LogoLight) || !bytes.Equal(got.LogoDark, theme.LogoDark) {
+				b.Fatalf("saved logo pair mismatch: %v", err)
 			}
 		})
 	}
