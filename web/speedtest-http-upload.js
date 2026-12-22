@@ -24,6 +24,7 @@ import {
 // browsers compose large POST bodies without allocating a full-size JS array.
 const RANDOM_SOURCE_BYTES = 4 * HTTP_CHUNK_BYTES;
 const PROBE_BYTES = 4 * 1024;
+const PROBE_GROWTH_MS = 250; // A quarter of the shortest ramp.
 const HTTP1_RAMP_MAX_BYTES = 8 * HTTP_CHUNK_BYTES;
 
 function sendUploadRequest(blob, duration, signal) {
@@ -64,6 +65,11 @@ export function createUploadPayloadBuilder() {
   };
 }
 
+function payloadUnit(bytes) {
+  // A 64 KiB minimum takes more than four seconds on a 128 kbit/s uplink.
+  return bytes < 64 * 1024 ? 1024 : 64 * 1024;
+}
+
 function payloadForRate(probe, bytesPerMs, observedBytesPerMs, duration, isRamp) {
   // Budget a sixth of the window per body to leave room for warm-up.
   const targetMs = Math.min(
@@ -80,8 +86,7 @@ function payloadForRate(probe, bytesPerMs, observedBytesPerMs, duration, isRamp)
     maxBytes = Math.min(maxBytes, probe.rampMaxBytes, Math.max(HTTP_CHUNK_BYTES, budget));
   }
   const bytes = Math.min(maxBytes, bytesPerMs * targetMs);
-  // A 64 KiB minimum takes more than four seconds on a 128 kbit/s uplink.
-  const unit = bytes < 64 * 1024 ? 1024 : 64 * 1024;
+  const unit = payloadUnit(bytes);
   return Math.ceil(bytes / unit) * unit;
 }
 
@@ -104,9 +109,18 @@ function recordProbe(probe, bytes, elapsedMs, duration) {
   probe.transferMs += transferMs;
   const observed = bytes / Math.max(1, elapsedMs);
   const size = payloadForRate(probe, bytes / transferMs, observed, duration, true);
+  // Only help when the initial tiny POST cannot double. Slower growth
+  // later in the ramp can mean we already reached the link's capacity.
+  probe.needsGrowth ??= size < 2 * bytes;
+  let growth = 0;
+  if (probe.needsGrowth) {
+    const budget = observed * PROBE_GROWTH_MS;
+    const unit = payloadUnit(budget);
+    growth = Math.min(2 * bytes, HTTP_CHUNK_BYTES, Math.floor(budget / unit) * unit);
+  }
   // Timer noise dominates tiny requests. Grow from 4 KiB through at
   // most 64 KiB before attempting a full 1 MiB ramp request.
-  return Math.min(size, bytes * 16);
+  return Math.min(Math.max(size, growth), bytes * 16);
 }
 
 async function readUploadResponseBytes(res, fallbackBytes) {

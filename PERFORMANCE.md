@@ -26,6 +26,14 @@ sample within a one-second ramp. During that single-stream window, each
 acknowledged request can grow the next body by up to 16 times. This lets
 fast links reach 1 MiB in three requests.
 
+When idle latency is missing or too low, small probes can spend most of
+the ramp waiting for responses. If the first size estimate falls short of
+doubling the initial probe, the first stream also considers doubling each
+acknowledged byte count, up to 1 MiB. It limits this alternative
+to what the full POST rate could carry in 250 ms, rounding down to a body
+size step. The larger of the two estimates sets the next probe. This
+extra growth applies only to the initial single-stream ramp.
+
 Waiting for a response after each POST can make a fast, high-latency
 connection look slow. For sizing, the worker divides acknowledged bytes
 by the sum of first-window request times less idle latency per request.

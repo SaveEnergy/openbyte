@@ -69,6 +69,30 @@ test("high latency sizes the body without removing RTT from the result", async (
   expect(mbps).toBeCloseTo((1000 * bodyMs) / (bodyMs + 150), 5);
 });
 
+test("small RTT changes keep fast upload probes growing without an idle estimate", async () => {
+  const config = { protocol: "h2" };
+  const a = await simulateUpload(1000, 1000, 115.3, 0, config);
+  const b = await simulateUpload(1000, 1000, 115.4, 0, config);
+  expect(b.rampSizes).toEqual(a.rampSizes);
+  expect(b.rampSizes.at(-1)).toBe(1024 * 1024);
+  expect(b.sizes[0]).toBe(a.sizes[0]);
+  const bodyMs = b.sizes[0] * 8 / 1_000_000;
+  expect(b.mbps).toBeCloseTo(1000 * bodyMs / (bodyMs + 115.4), 5);
+});
+
+test("a slow upload can shrink the first probe even without an idle estimate", async () => {
+  const { rampSizes, mbps } = await simulateUpload(0.128, 0.128, 20, 0);
+  expect(rampSizes[1]).toBeLessThan(rampSizes[0]);
+  expect(mbps).toBeGreaterThan(0.11);
+  expect(mbps).toBeLessThanOrEqual(0.128);
+});
+
+test("a short upload keeps a measured sample when a fast start slows down", async () => {
+  const { mbps } = await simulateUpload(5, 4, 80, 20, { measureDuration: 1 });
+  expect(mbps).toBeGreaterThan(0);
+  expect(mbps).toBeLessThanOrEqual(4);
+});
+
 test("a stale high latency estimate cannot keep inflating upload bodies", async () => {
   const { rampSizes, sizes, mbps } = await simulateUpload(1, 1, 20, 1000);
   expect(Math.max(...rampSizes)).toBeLessThanOrEqual(64 * 1024);
