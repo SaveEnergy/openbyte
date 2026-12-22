@@ -108,6 +108,37 @@ func TestCleanupKeepsResultsBelowAndAtCapacity(t *testing.T) {
 	}
 }
 
+func TestRowIDSpanFits(t *testing.T) {
+	s, err := New(filepath.Join(t.TempDir(), "span.db"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	check := func(want bool) {
+		t.Helper()
+		if got := s.rowIDSpanFits(t.Context()); got != want {
+			t.Fatalf("rowIDSpanFits = %v, want %v", got, want)
+		}
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := s.db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(true)
+	exec(`INSERT INTO results (rowid, id, download_mbps, upload_mbps, latency_ms, jitter_ms)
+		VALUES (51, 'AAA00001', 1, 1, 1, 1), (52, 'AAA00002', 1, 1, 1, 1)`)
+	check(true)
+	exec(`INSERT INTO results (rowid, id, download_mbps, upload_mbps, latency_ms, jitter_ms)
+		VALUES (53, 'AAA00003', 1, 1, 1, 1)`)
+	check(false)
+	exec("DELETE FROM results WHERE rowid = 52")
+	check(false) // The two remaining rows fit, but the span cannot prove it.
+	exec("UPDATE results SET rowid = -9223372036854775808 WHERE rowid = 51")
+	check(false) // The difference exceeds the signed integer range.
+}
+
 func TestStoreOperationsHonorContextWhileWaitingForConnection(t *testing.T) {
 	store, err := New(filepath.Join(t.TempDir(), "context.db"), 10)
 	if err != nil {

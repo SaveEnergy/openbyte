@@ -485,6 +485,12 @@ results by creation time, breaking ties by share ID. The same statement
 deletes them by internal rowid without looking up each share ID again.
 The retention index covers both ordering columns so SQLite can read the
 oldest rows without a temporary sort. Expiry uses the same index by date.
+With `MAX_STORED_RESULTS` at 100,000 or more, cleanup checks the smallest
+and largest rowids after expiry. If their inclusive range fits the limit,
+the store skips the count and trim. Gaps can make the range wider than the
+row count. A wide range or a failed check still uses the exact count in
+the delete statement. This costs an extra query on those passes.
+`BenchmarkStoreCleanupLargeAtCapacity` covers 100,000 consecutive rowids.
 If another writer blocks a delete, cleanup checks the committed rows once
 before waiting. A pass with nothing to remove can finish while that writer
 is active. A failed check or pending work keeps the original retry budget.

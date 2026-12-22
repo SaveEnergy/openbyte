@@ -11,6 +11,9 @@ import (
 const (
 	retentionDays   = 90
 	cleanupInterval = 1 * time.Hour
+	// At this capacity a full count can outgrow SQLite's page cache.
+	// Avoid the extra query for small stores that need frequent trims.
+	rowIDCheckThreshold = 100_000
 )
 
 func (s *Store) cleanup() {
@@ -23,6 +26,10 @@ func (s *Store) cleanup() {
 		slog.Warn("results cleanup (age) failed", "error", err)
 	} else {
 		s.logCleanupCount("results cleanup: removed expired", "count", res)
+	}
+
+	if s.maxResults >= rowIDCheckThreshold && s.rowIDSpanFits(ctx) {
+		return
 	}
 
 	// Count and trim in one SQLite snapshot. Keep the public ID as the
@@ -48,6 +55,18 @@ func (s *Store) cleanup() {
 			}
 		}
 	}
+}
+
+// Distinct integer rowids give an upper bound on the number of rows.
+// Separate min and max queries let SQLite seek to the two endpoints.
+// Gaps can only widen the span. An inconclusive or failed check falls
+// back to counting and trimming in the DELETE itself.
+func (s *Store) rowIDSpanFits(ctx context.Context) bool {
+	var fits bool
+	err := s.db.QueryRowContext(ctx, `SELECT
+		coalesce(max(rowid) - (SELECT min(rowid) FROM results), 0) < ? AS fits
+		FROM results`, s.maxResults).Scan(&fits)
+	return err == nil && fits
 }
 
 // A DELETE needs the SQLite writer lock even if it would remove nothing.

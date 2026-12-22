@@ -10,15 +10,18 @@ import (
 // Exercise the startup/hourly retention pass on a full store with no new
 // shares since the last pass. Setup and initial seeding are outside the timer.
 func BenchmarkStoreCleanupAtCapacity(b *testing.B) {
-	benchmarkStoreCleanup(b, false)
+	benchmarkStoreCleanup(b, 10_000, false)
+}
+
+func BenchmarkStoreCleanupLargeAtCapacity(b *testing.B) {
+	benchmarkStoreCleanup(b, 100_000, false)
 }
 
 func BenchmarkStoreCleanupOverCapacity(b *testing.B) {
-	benchmarkStoreCleanup(b, true)
+	benchmarkStoreCleanup(b, 10_000, true)
 }
 
-func benchmarkStoreCleanup(b *testing.B, overCapacity bool) {
-	const capacity = 10_000
+func benchmarkStoreCleanup(b *testing.B, capacity int, overCapacity bool) {
 	s, err := New(filepath.Join(b.TempDir(), "cleanup.db"), capacity)
 	if err != nil {
 		b.Fatal(err)
