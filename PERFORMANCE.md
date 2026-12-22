@@ -438,9 +438,13 @@ it into the JSON and share URL. The body and headers share one allocation
 private to that response.
 `BenchmarkDecodeResult` measures a browser result and the same JSON padded
 to the 4,096-byte limit. Result and theme requests reuse the JSON decoder's
-input buffer and decode fields in one pass. Result saves copy the decoded
-fields by value and clear the temporary storage before reuse, including
-after a partial decode. For bodies with no declared length, the first
+input buffer and decode fields in one pass. The result decoder matches
+canonical keys directly and reads measurements from validated JSON number
+tokens. Escaped or case-insensitive keys still match the declared JSON
+tags. Go's JSON decoder handles strings, nulls and type errors.
+Result saves copy the decoded fields by value and clear the temporary
+storage before reuse, including after a partial decode.
+For bodies with no declared length, the first
 read accepts up to the route's limit without waiting for a full buffer.
 For fixed-length bodies within the limit, the first read uses the declared
 size as a hint. HTTP/2 bodies declared at 256 bytes or less stream directly.

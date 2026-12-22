@@ -5,14 +5,58 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/iotest"
 
 	"github.com/saveenergy/openbyte/internal/results"
 )
+
+func TestResultDecoderCoversJSONFields(t *testing.T) {
+	var req saveResultRequest
+	fields := reflect.ValueOf(&req).Elem()
+	for i := range fields.NumField() {
+		name := fields.Type().Field(i).Tag.Get("json")
+		if req.field([]byte(name)) != fields.Field(i).Addr().Interface() {
+			t.Errorf("result decoder has no matching destination for %q", name)
+		}
+	}
+}
+
+func TestDecodeResultFieldCompatibility(t *testing.T) {
+	for _, body := range []string{
+		`{"download_mbps":1.2345678901234567,"upload_mbps":2.5e2,"latency_ms":3,
+		  "jitter_ms":-0,"loaded_latency_ms":5e-324,"bufferbloat_grade":"A",
+		  "ipv4":"192.0.2.1","ipv6":"2001:db8::1","server_name":"München"}`,
+		`{"DOWNLOAD_MBPS":1,"download_mbps":2,"download_mbps":null,
+		  "\u0069Pv4":"first","IPV4":null,"\u017ferver_name":"a\u0020b"}`,
+		`{"jitter_ms":1e400}`,
+		`{"latency_ms":"5"}`,
+		`{"server_name":false}`,
+		`{"download-mbps":1}`,
+		`{"\u0065xtra":true}`,
+	} {
+		var want saveResultRequest
+		ref := json.NewDecoder(strings.NewReader(body))
+		ref.DisallowUnknownFields()
+		wantErr := ref.Decode(&want)
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		got, err := decodeResult(httptest.NewRecorder(), req)
+		if wantErr != nil {
+			if err == nil || got != (saveResultRequest{}) {
+				t.Errorf("%s decoded as %+v, %v, want rejection with no partial result", body, got, err)
+			}
+			continue
+		}
+		if err != nil || got != want || math.Signbit(got.JitterMs) != math.Signbit(want.JitterMs) {
+			t.Errorf("%s decoded as %+v, %v, want %+v", body, got, err, want)
+		}
+	}
+}
 
 func TestDecodeResultFixedLengthBody(t *testing.T) {
 	decode := func(body io.Reader, length int64) (saveResultRequest, error) {

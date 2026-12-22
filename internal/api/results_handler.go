@@ -374,7 +374,7 @@ func finishValue(decoder *jsontext.Decoder, err error) error {
 }
 
 func decodeJSON(decoder *jsontext.Decoder, dst any) error {
-	if err := jsonv2.UnmarshalDecode(decoder, dst); err != nil {
+	if err := decodeFirstValue(decoder, dst); err != nil {
 		return err
 	}
 	if _, err := decoder.ReadValue(); !errors.Is(err, io.EOF) {
