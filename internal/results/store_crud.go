@@ -80,20 +80,20 @@ func (s *Store) insertResultWithRetry(
 	queued bool,
 ) error {
 	err := retryBusy(ctx, busyDeadline, func() error {
+		req := resultInsert{ctx: ctx, id: id, result: r, now: now, observed: s.insertBusy.Load()}
 		// Count both paths so new arrivals join queued inserts
 		// instead of racing them for the write slot.
 		active := s.activeInserts.Add(1)
 		defer s.activeInserts.Add(-1)
 		if active == 1 && !queued {
-			return s.withWriteSlot(ctx, func() error {
-				return s.insertResult(ctx, id, r, now)
-			})
+			return s.insertWithSlot(req)
 		}
 
 		done := insertReplies.Get().(chan error)
 		defer insertReplies.Put(done)
+		req.done = done
 		select {
-		case s.inserts <- resultInsert{ctx: ctx, id: id, result: r, now: now, done: done}:
+		case s.inserts <- req:
 			// Once accepted, the worker observes ctx. Wait for the actual
 			// outcome before returning the reply channel to the pool.
 			return <-done
@@ -113,11 +113,12 @@ func (s *Store) insertResultWithRetry(
 var insertReplies = sync.Pool{New: func() any { return make(chan error, 1) }}
 
 type resultInsert struct {
-	done   chan error
-	ctx    context.Context
-	id     string
-	result Result
-	now    time.Time
+	observed *insertConflict
+	done     chan error
+	ctx      context.Context
+	id       string
+	result   Result
+	now      time.Time
 }
 
 // Reuse one goroutine's stack for SQLite's deep call chain during bursts.
@@ -126,13 +127,47 @@ func (s *Store) insertLoop() {
 		select {
 		case req := <-s.inserts:
 			// Return busy errors to the caller so backoff never stalls the queue.
-			req.done <- s.withWriteSlot(req.ctx, func() error {
-				return s.insertResult(req.ctx, req.id, req.result, req.now)
-			})
+			req.done <- s.insertWithSlot(req)
 		case <-s.stopCh:
 			return
 		}
 	}
+}
+
+// Each real SQLITE_BUSY gets a new pointer. All conflicts since the last
+// successful insert share a wakeup so sleepers can retry as soon as one
+// writer makes progress. Only the write slot publishes or clears a conflict.
+type insertConflict struct {
+	error
+	ready      chan struct{}
+	concurrent bool
+}
+
+func (s *Store) insertWithSlot(req resultInsert) error {
+	return s.withWriteSlot(req.ctx, func() error {
+		busy := s.insertBusy.Load()
+		if busy != nil && busy != req.observed {
+			// A writer already hit the lock while we queued. A fresh
+			// attempt observes the new pointer and tries SQLite again.
+			return busy
+		}
+		err := s.insertResult(req.ctx, req.id, req.result, req.now)
+		if e, ok := err.(*sqlite.Error); ok && e.Code() == sqlite3.SQLITE_BUSY {
+			next := &insertConflict{error: e, concurrent: s.activeInserts.Load() > 1}
+			if busy == nil {
+				next.ready = make(chan struct{})
+			} else {
+				next.ready = busy.ready
+			}
+			s.insertBusy.Store(next)
+			return next
+		}
+		if err == nil && busy != nil {
+			s.insertBusy.Store(nil)
+			close(busy.ready)
+		}
+		return err
+	})
 }
 
 func (s *Store) insertResult(ctx context.Context, id string, r Result, now time.Time) error {

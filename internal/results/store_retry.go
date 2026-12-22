@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"time"
 )
 
@@ -22,10 +23,16 @@ func retryBusy(ctx context.Context, deadline time.Time, operation func() error) 
 	var backoff busyBackoff
 	for {
 		err := operation()
-		if err == nil || !isBusyError(err) {
+		if err == nil {
+			return nil
+		}
+		busy, ok := err.(*insertConflict)
+		if ok {
+			err = busy.error
+		} else if !isBusyError(err) {
 			return err
 		}
-		if waitErr := backoff.wait(ctx, deadline); waitErr != nil {
+		if waitErr := backoff.wait(ctx, deadline, busy); waitErr != nil {
 			if errors.Is(waitErr, errBusyRetryBudget) {
 				return fmt.Errorf("%w: %w", ErrStoreRetryable, err)
 			}
@@ -84,7 +91,7 @@ type busyBackoff struct {
 	attempt int
 }
 
-func (b *busyBackoff) wait(ctx context.Context, deadline time.Time) error {
+func (b *busyBackoff) wait(ctx context.Context, deadline time.Time, busy *insertConflict) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -100,10 +107,19 @@ func (b *busyBackoff) wait(ctx context.Context, deadline time.Time) error {
 	if budgetExpires {
 		delay = remaining
 	}
+	var ready <-chan struct{}
+	if busy != nil {
+		ready = busy.ready
+		// Spread overlapping retries across the second half of the wait.
+		// Keep the full interval for sustained locks and the final budget.
+		if busy.concurrent && !budgetExpires && delay < busyRetryMaxBackoff {
+			delay -= rand.N(delay / 2)
+		}
+	}
 	if b.timer == nil {
 		b.timer = time.NewTimer(delay)
 	} else {
-		// A subsequent wait is possible only after consuming the prior tick.
+		// The previous wait consumed the tick or stopped the timer.
 		b.timer.Reset(delay)
 	}
 
@@ -111,15 +127,18 @@ func (b *busyBackoff) wait(ctx context.Context, deadline time.Time) error {
 	case <-ctx.Done():
 		b.timer.Stop()
 		return ctx.Err()
+	case <-ready:
+		b.timer.Stop()
+		budgetExpires = !time.Now().Before(deadline)
 	case <-b.timer.C:
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if budgetExpires {
-			return errBusyRetryBudget
-		}
-		return nil
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if budgetExpires {
+		return errBusyRetryBudget
+	}
+	return nil
 }
 
 func busyRetryDelay(busyAttempt int) time.Duration {

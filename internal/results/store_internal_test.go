@@ -389,13 +389,13 @@ func TestBusyRetryWaitHonorsCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if err := new(busyBackoff).wait(ctx, time.Now().Add(time.Hour)); !errors.Is(err, context.Canceled) {
+	if err := new(busyBackoff).wait(ctx, time.Now().Add(time.Hour), nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("busy wait error = %v, want context canceled", err)
 	}
 }
 
 func TestBusyRetryWaitReportsExpiredBudget(t *testing.T) {
-	err := new(busyBackoff).wait(context.Background(), time.Now().Add(-time.Nanosecond))
+	err := new(busyBackoff).wait(context.Background(), time.Now().Add(-time.Nanosecond), nil)
 	if !errors.Is(err, errBusyRetryBudget) {
 		t.Fatalf("busy wait error = %v, want busy retry budget exhausted", err)
 	}
@@ -435,6 +435,56 @@ func TestBusyRetryClampsReusedTimerToBudget(t *testing.T) {
 	})
 }
 
+func TestBusyRetryWakesOnInsertAndKeepsBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		const budget = 750 * time.Microsecond
+		busy := errors.New("database is locked")
+		ready := make(chan struct{})
+		time.AfterFunc(budget/3, func() { close(ready) })
+		attempts := 0
+		err := retryBusy(t.Context(), start.Add(budget), func() error {
+			attempts++
+			if attempts == 1 {
+				return &insertConflict{error: busy, ready: ready, concurrent: true}
+			}
+			if attempts != 2 || time.Since(start) != budget/3 {
+				t.Fatalf("unexpected retry %d at %v", attempts, time.Since(start))
+			}
+			return busy
+		})
+		if attempts != 2 || !errors.Is(err, ErrStoreRetryable) || !errors.Is(err, busy) || time.Since(start) != budget {
+			t.Fatalf("%d attempts in %v, error %v", attempts, time.Since(start), err)
+		}
+	})
+}
+
+func TestBusyRetrySpreadsOnlyEarlyConcurrentInserts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, concurrent := range []bool{false, true} {
+			busy := &insertConflict{ready: make(chan struct{}), concurrent: concurrent}
+			var b busyBackoff
+			for i := 0; ; i++ {
+				start := time.Now()
+				if err := b.wait(t.Context(), start.Add(busyRetryBudget), busy); err != nil {
+					t.Fatal(err)
+				}
+				maxWait := busyRetryDelay(i)
+				minWait := maxWait
+				if concurrent && maxWait < busyRetryMaxBackoff {
+					minWait /= 2
+				}
+				if got := time.Since(start); got < minWait || got > maxWait {
+					t.Fatalf("concurrent=%v attempt %d waited %v, want %v to %v", concurrent, i, got, minWait, maxWait)
+				}
+				if maxWait == busyRetryMaxBackoff {
+					break
+				}
+			}
+		}
+	})
+}
+
 func TestInsertResultReportsRetryableWhenBusyBudgetExpires(t *testing.T) {
 	store, err := New(filepath.Join(t.TempDir(), "budget.db"), 10)
 	if err != nil {
@@ -442,24 +492,51 @@ func TestInsertResultReportsRetryableWhenBusyBudgetExpires(t *testing.T) {
 	}
 	defer store.Close()
 	ctx := context.Background()
-	conn, err := store.db.Conn(ctx)
+	tx, err := store.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM results"); err != nil {
 		t.Fatal(err)
 	}
-	defer conn.ExecContext(ctx, "ROLLBACK")
 
 	// A real SQLite write lock must retain its cause and retryable classification
 	// when the save's existing budget is exhausted, rather than starting a new one.
 	now := time.Now()
 	for _, queued := range []bool{false, true} {
+		previous := store.insertBusy.Load()
 		err = store.insertResultWithRetry(ctx, "abcd1234", Result{}, now, now.Add(-time.Second), queued)
 		if !errors.Is(err, ErrStoreRetryable) || !isBusyError(err) {
 			t.Fatalf("queued=%v: insert error = %v, want retryable SQLite busy error", queued, err)
 		}
+		busy := store.insertBusy.Load()
+		if busy == nil || busy == previous || !errors.Is(err, busy.error) {
+			t.Fatal("fresh attempt did not report its own SQLite conflict")
+		}
+		if previous != nil && previous.ready != busy.ready {
+			t.Fatal("retry lost the first writer's wakeup")
+		}
+		// Model an insert that joined the queue before this conflict.
+		req := resultInsert{ctx: ctx, id: "abcd5678", now: now, observed: previous}
+		if got := store.insertWithSlot(req); got != busy {
+			t.Fatalf("overlapping insert did not reuse the conflict: %v", got)
+		}
+	}
+	busy := store.insertBusy.Load()
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveQueued(ctx, Result{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-busy.ready:
+	default:
+		t.Fatal("successful insert did not wake waiting callers")
+	}
+	if store.insertBusy.Load() != nil {
+		t.Fatal("successful insert retained a stale conflict")
 	}
 }
 

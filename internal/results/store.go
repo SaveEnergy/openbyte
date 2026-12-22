@@ -39,6 +39,7 @@ type Store struct {
 	inserts       chan resultInsert
 	lookups       chan resultLookup
 	activeInserts atomic.Int64
+	insertBusy    atomic.Pointer[insertConflict]
 	maxResults    int
 	stopCh        chan struct{}
 	wg            sync.WaitGroup
