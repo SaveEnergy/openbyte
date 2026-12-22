@@ -46,7 +46,7 @@ func TestThemeEditorOptIn(t *testing.T) {
 	cfg := config.DefaultConfig()
 	store := newTestResultsStore(t)
 	h := api.NewRouter(cfg, store).SetupRoutes()
-	for _, path := range []string{"/admin", "/admin/", "/admin/index.html", "/admin/editor.js", "/admin/logos.js", "/admin/editor.css", "/themes/scenic.css", adminPath, adminPath + "/preview"} {
+	for _, path := range []string{"/admin", "/admin/", "/admin/index.html", "/admin/editor.js", "/admin/logos.js", "/admin/settings.js", settingsPath, "/admin/editor.css", "/themes/scenic.css", adminPath, adminPath + "/preview"} {
 		if got := themeRequest(h, "GET", path, testToken, "").Code; got != 404 {
 			t.Errorf("disabled %s returned %d", path, got)
 		}
@@ -85,7 +85,7 @@ func TestThemeEditorRequiresSecureTransport(t *testing.T) {
 		{"http://speed.example", "192.0.2.1:42", "http", 404},
 		{"http://speed.example", "192.0.2.1:42", "https", 200},
 	} {
-		for _, path := range []string{"/admin", "/admin/editor.js", adminPath} {
+		for _, path := range []string{"/admin", "/admin/editor.js", "/admin/settings.js", adminPath, settingsPath} {
 			r := httptest.NewRequest("GET", tc.origin+path, nil)
 			r.RemoteAddr = tc.remote
 			r.Header.Set("X-Forwarded-Proto", tc.proto)

@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	impressumCSS           = ".footer-impressum { display: contents; }\n"
 	brandingCSSContentType = "text/css; charset=utf-8"
 	brandingCSSPath        = "/branding.css"
 	brandingLogoPath       = "/branding/logo"
@@ -31,9 +32,6 @@ func renderBrandingCSS(css *bytes.Buffer, palette config.BrandPalette, logoConfi
 		css.WriteString(".brand-wordmark { display: none; }\n")
 		css.WriteString(".brand-logo { display: block; }\n")
 	}
-	if impressumConfigured {
-		css.WriteString(".footer-impressum { display: contents; }\n")
-	}
 	if colorsConfigured {
 		css.WriteString(":root {\n")
 		writeBrandTheme(css, palette.Dark, palette.HasPrimary, palette.HasSecondary, "  ")
@@ -48,6 +46,9 @@ func renderBrandingCSS(css *bytes.Buffer, palette config.BrandPalette, logoConfi
 	}
 	for _, data := range styles {
 		css.Write(data)
+	}
+	if impressumConfigured {
+		css.WriteString(impressumCSS)
 	}
 	return css.Bytes()
 }
@@ -85,8 +86,12 @@ func appendCSSVariable(data []byte, indent, property, value string) []byte {
 }
 
 func (r *Router) serveBrandingCSS(w http.ResponseWriter, req *http.Request) {
-	css := r.themes.active.Load().css.selectBody(req.Header, hasRange(req.Header))
-	writeBrandingAsset(w, req, css, brandingCSSContentType)
+	theme := r.themes.active.Load()
+	css := theme.css
+	if r.live.Load().settings.Active.ImpressumURL != "" {
+		css = theme.withImpressum()
+	}
+	writeBrandingAsset(w, req, css.selectBody(req.Header, hasRange(req.Header)), brandingCSSContentType)
 }
 
 func (r *Router) serveBrandLogo(w http.ResponseWriter, req *http.Request) {

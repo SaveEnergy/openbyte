@@ -2,7 +2,10 @@
 
 ### Core Runtime
 
-- Single `openbyte` server binary; server configuration is environment-only.
+- Single `openbyte` server binary. Environment variables supply deployment defaults.
+  The optional token-protected `/admin` panel stores appearance and allowlisted
+  `config.ServerSettings` overrides in SQLite. Keep credentials, paths, transport,
+  trusted proxies and diagnostics deployment-only.
 - Routing uses stdlib `net/http.ServeMux` (`METHOD /path/{param}` + `r.PathValue`).
 - Web assets are embedded (`//go:embed`) with optional `WEB_ROOT` override for development.
 - Runtime is HTTP-only: no MCP server, registry, server selector, downloads page, TCP/UDP data ports, `/api/v1/stream/*`, or websocket metrics feed.
@@ -44,16 +47,17 @@
   while light-theme foregrounds use the separate accessible accent token;
   configured branding replaces the appropriate brand/accent tokens per theme.
 - Live and shared results put primary measurements before the loaded-latency advisory; they do not assign subjective speed or connection labels.
-- Optional visual branding uses validated environment colors exposed through a
-  generated same-origin `/branding.css` and a startup-loaded raster logo at
-  `/branding/logo`; neutral and semantic status colors remain fixed for contrast.
+- Optional visual branding uses validated deployment colors and raster logos
+  with independently published appearance overrides. Serve them through
+  same-origin `/branding.css` and `/branding/logo`. Neutral and semantic status
+  colors remain fixed for contrast.
   **`branding.js`** assigns the logo `src` only when `/branding.css` makes the
   logo visible, so unbranded deployments never request (and 404 on) the logo.
-- Privacy: without `PRIVACY_URL`, `/privacy` serves the embedded, localized
+- Privacy: with an empty effective `PRIVACY_URL`, `/privacy` serves the embedded, localized
   **`privacy.html`** technical data-handling summary; a validated `PRIVACY_URL`
   redirects `/privacy` (302) to the operator-authored, controller-specific
   notice.
-- Impressum: a validated `IMPRESSUM_URL` redirects `/impressum` and
+- Impressum: a validated effective `IMPRESSUM_URL` redirects `/impressum` and
   `/branding.css` unhides its footer link (`.footer-impressum`, hidden by
   default). Unconfigured routes stay 404 with no visible link. Privacy notices
   and Impressum/legal notices are independent documents; never use, link, or

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/saveenergy/openbyte/internal/config"
 )
 
 func TestNewConfiguresSQLitePragmasAcrossPool(t *testing.T) {
@@ -582,7 +584,7 @@ func TestMigrateRetriesBusyError(t *testing.T) {
 	if err := migrate(execer); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	want := []string{"CREATE TABLE", "CREATE TABLE", "CREATE INDEX", "DROP INDEX", "site_theme", "site_logo"}
+	want := []string{"CREATE TABLE", "CREATE TABLE", "CREATE INDEX", "DROP INDEX", "site_theme", "site_logo", "site_settings"}
 	if len(execer.queries) != len(want) {
 		t.Fatalf("unexpected migrations: %v", execer.queries)
 	}
@@ -682,5 +684,90 @@ func TestQueuedWritesRespectCancellationAndAllowReads(t *testing.T) {
 	var count int
 	if err := store.db.QueryRowContext(readCtx, "SELECT count(*) FROM results").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("expected only the two successful saves, got %d rows: %v", count, err)
+	}
+}
+
+func TestCleanupUsesSavedLimitOnRestartAndReset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "retention.db")
+	defaults := config.DefaultConfig().ServerSettings()
+	defaults.MaxStoredResults = 2
+	open := func() *Store {
+		t.Helper()
+		s, err := New(path, defaults.MaxStoredResults)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	s := open()
+	ctx := t.Context()
+	check := func(want int) {
+		t.Helper()
+		var count int
+		if err := s.db.QueryRow("SELECT count(*) FROM results").Scan(&count); err != nil || count != want {
+			t.Fatalf("count=%d, want %d: %v", count, want, err)
+		}
+	}
+	for range 4 {
+		if _, err := s.Save(ctx, Result{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := defaults
+	saved.MaxStoredResults = 4
+	if err := s.SaveSettings(ctx, saved, defaults); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = open()
+	check(4)
+	if err := s.SaveSettings(ctx, defaults, defaults); err != nil {
+		t.Fatal(err)
+	}
+	check(4)
+	s.cleanup()
+	check(2)
+	// A high deployment default must not skip the administrator's lower cap.
+	defaults.MaxStoredResults = rowIDCheckThreshold
+	saved.MaxStoredResults = 1
+	if err := s.SaveSettings(ctx, saved, defaults); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = open()
+	check(1)
+}
+
+func TestSettingsInheritChangedDefaultsAcrossRestarts(t *testing.T) {
+	store, err := New(filepath.Join(t.TempDir(), "settings.db"), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	ctx := t.Context()
+	defaults := config.DefaultConfig().ServerSettings()
+	saved := defaults
+	saved.ServerName = "West"
+	saved.RateLimitPerIP = 500
+	if err := store.SaveSettings(ctx, saved, defaults); err != nil {
+		t.Fatal(err)
+	}
+
+	// The new deployment has a lower global rate than the saved per-IP
+	// override. Only that pair falls back. The server name stays customized.
+	defaults.GlobalRateLimit = 200
+	defaults.MaxConcurrentTransfers = 50
+	want := defaults
+	want.ServerName = "West"
+	got, err := store.LoadSettings(ctx, defaults)
+	if err != nil || got == nil || *got != want {
+		t.Fatalf("restored settings = %+v, want %+v: %v", got, want, err)
+	}
+	if err := store.SaveSettings(ctx, defaults, defaults); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.LoadSettings(ctx, defaults); err != nil || got != nil {
+		t.Fatalf("reset kept overrides: %+v %v", got, err)
 	}
 }

@@ -42,15 +42,16 @@ and defaults the openByte router to the measured-faster `openbyte-h1@file` ALPN 
 The published image and bundled Compose service use one fixed internal
 contract: plain HTTP on `8080`, with persistent SQLite data at `/app/data`.
 The binary supplies the remaining defaults, and Compose forwards only
-explicitly configured server, branding, proxy, transfer-limit, and
-result-retention overrides. Change the public port through the host port
+explicitly configured server, admin digest, branding, proxy, transfer,
+rate and retention settings. Change the public port through the host port
 mapping for standalone deployments. With Traefik, only the proxy publishes
 ports 80 and 443.
 
 New data directories created by the server and the image use owner-only
 permissions (0700). Existing directories and mounts retain their permissions.
-Restrict access to the database and its sidecars because shared results can
-contain client addresses.
+Restrict access to the database and its sidecars. They contain shared results
+that can include client addresses, published appearance and server settings.
+Restoring a backup also restores the overrides saved at that time.
 
 Default `openbyte-data` volume users need no migration. If an existing custom
 deployment sets `DATA_DIR`, stop openByte before upgrading and retarget the same
@@ -130,7 +131,7 @@ from Git and Docker build contexts; provision them privately on the host.
 Branding leaves the favicon, metadata, translated product copy and GitHub
 attribution in place.
 
-## Theme studio
+## Administration
 
 The unlinked `/admin` page and its API are disabled by default. To enable
 them, generate a random bearer token in a private terminal. Keep the token
@@ -156,30 +157,74 @@ with `https`. Set `TRUST_PROXY_HEADERS` and restrict `TRUSTED_PROXY_CIDRS` to
 that proxy. The automatic Traefik deployment configures proxy trust. Plain
 HTTP is accepted only with a direct loopback peer and loopback host.
 
-1. Unlock the studio with the original token. The editor keeps it in page
-   memory and sends it in the Authorization header. Lock the editor or
-   reload the page to clear it.
-2. Select Classic, Nebelwald or Feldberg. Edit the primary (action and
+Unlock the panel with the original token. The editor keeps it in page
+memory and sends it in the Authorization header. Lock the editor or
+reload the page to clear it.
+
+**The existing theme admin token now controls both appearance and server
+settings**, including legal redirects and result storage limits. Rotate the
+token before upgrading if you previously shared it for design work. Removing
+the digest disables administration and keeps saved overrides in place.
+To clear both sets of overrides, choose **Restore defaults** under **Server
+settings** and **Reset theme** under **Appearance** before disabling access.
+Keep the data volume across deployments.
+
+### Server settings
+
+Select **Server settings**, edit the fields and choose **Save settings**.
+Each field shows its environment variable. On save, SQLite stores only values
+that differ from the current deployment defaults. Fields set to their defaults
+follow later environment changes on restart. The server still validates its
+environment at startup, even for fields with saved overrides.
+
+To restore one field, choose **Use default** beside it and **Save settings**.
+**Restore defaults** immediately clears all server overrides after confirmation
+and preserves the theme and logo. Clearing a legal URL can override a nonempty
+deployment value. Use its default to inherit the deployment link again.
+
+| Controls | Effect |
+| --- | --- |
+| `SERVER_NAME` | Enter 1–200 UTF-8 bytes. New bootstrap requests see the name. Existing shared results keep their recorded name. |
+| `PRIVACY_URL`, `IMPRESSUM_URL` | Use separate absolute HTTP(S) links of up to 2,048 UTF-8 bytes each, without credentials. A blank privacy URL restores the bundled technical summary. A blank Impressum URL hides the footer link and disables its redirect. |
+| `MAX_TEST_DURATION` | Enter whole seconds. The standard browser test requests up to five seconds per transfer. A shorter cap can reject these requests. |
+| `MAX_CONCURRENT_TRANSFERS`, `MAX_CONCURRENT_PER_IP` | The same server-wide and per-IP limits apply independently to downloads and uploads. Existing transfers keep their deadlines and count toward the new limits. |
+| `RATE_LIMIT_PER_IP`, `GLOBAL_RATE_LIMIT` | Requests per minute to save or read shared results. Changing either rate refills the public request budgets. The global limit must cover the per-IP limit. If a changed environment creates a conflict on restart, both rates fall back to deployment values. |
+| `MAX_STORED_RESULTS` | At startup and hourly, cleanup permanently removes results older than 90 days and trims the oldest remaining results over this count. Lowering the cap can invalidate share links. |
+
+New requests use saved settings immediately. Reload open pages to see a new
+name or footer. If another tab saves first, load the latest settings before
+editing again. The panel never writes the environment or deployment files.
+Listener, TLS, HTTP/2 transport, proxy trust, profiler, filesystem and token
+configuration remain deployment-only. HTTP/2's per-connection stream limit
+still uses the startup configuration.
+
+For automation, see the [OpenAPI contract](api/openapi.yaml). Send the admin
+token as a bearer token. `GET /api/v1/admin/settings` returns the active
+values, deployment defaults, override status and an `ETag`. Send the full
+nine-field object from `active` with your edits as a JSON `PUT` to the same
+path, or send `DELETE` to restore all server defaults. Include the latest
+`ETag` as `If-Match` on either write. A `412` means the state changed. Read it
+again and review the new values before retrying.
+
+### Theme studio
+
+1. Under **Appearance**, select Classic, Nebelwald or Feldberg. Edit the primary (action and
    download) and secondary (upload) colors for light and dark modes. The
    preview uses sample values and runs no transfers. **Use preset** restores
    that design's colors in the draft.
-3. Under **Header logo**, choose a PNG or JPEG for both modes. Add a
+2. Under **Header logo**, choose a PNG or JPEG for both modes. Add a
    **Dark override** if you have a separate version for dark backgrounds.
    Click either thumbnail to replace it. Each image can be up to 1 MiB,
    4096 pixels per side and 16 million pixels total. The header fits the
    image inside 180 × 32 CSS pixels. Draft files stay in the browser until
    publication. The original files become public, including any embedded
    metadata. **Remove logo** switches to the openByte wordmark.
-4. **Publish theme** saves the complete selection to the server's SQLite
+3. **Publish theme** saves the complete selection to the server's SQLite
    database. New page loads pick it up immediately. Open pages keep their
    current design until reloaded. Switching designs keeps the selected logo.
-   **Reset server** removes the saved overrides after confirmation and
+   **Reset theme** removes the saved overrides after confirmation and
    restores Classic with any colors and logos configured in the environment.
-   Legal links remain environment controlled.
-
-To rotate access, replace the digest and restart. Removing it disables the
-editor and leaves the published design in place. Reset first if you also
-want to revert the design. Keep the data volume across deployments.
+   Server settings, including legal links, stay unchanged.
 
 ## Automated GHCR deployment
 

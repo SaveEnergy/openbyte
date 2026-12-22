@@ -7,7 +7,7 @@ info:
     All API endpoints are under `/api/v1/` except `/health`.
     Errors emitted by matched API handlers return `{"error":"message"}`;
     unmatched routes or methods may use the Go standard library's plain-text errors.
-    Public speed tests and results do not require authentication. Optional theme
+    Public speed tests and results do not require authentication. Optional server and theme
     administration requires a bearer token over HTTPS or direct loopback.
     The admin API returns 404 when disabled or accessed over an insecure transport.
   license:
@@ -175,6 +175,85 @@ paths:
         "500":
           $ref: "#/components/responses/InternalServerError"
 
+  /api/v1/admin/settings:
+    get:
+      operationId: readServerSettings
+      summary: Read active server settings and deployment defaults
+      tags: [Administration]
+      security:
+        - ThemeAdmin: []
+      responses:
+        "200":
+          $ref: "#/components/responses/ServerSettingsState"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/EditorUnavailable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    put:
+      operationId: publishServerSettings
+      summary: Save server settings for subsequent requests
+      tags: [Administration]
+      parameters:
+        - $ref: "#/components/parameters/SettingsMatch"
+      security:
+        - ThemeAdmin: []
+      requestBody:
+        required: true
+        description: |
+          Full replacement up to 16384 bytes. Values matching the current
+          deployment defaults inherit future environment changes. Lowering
+          the stored result count can permanently delete results at cleanup.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServerSettings"
+      responses:
+        "200":
+          $ref: "#/components/responses/ServerSettingsState"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/EditorUnavailable"
+        "412":
+          $ref: "#/components/responses/SettingsChanged"
+        "413":
+          $ref: "#/components/responses/RequestEntityTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      operationId: resetServerSettings
+      summary: Restore deployment settings without changing appearance
+      tags: [Administration]
+      parameters:
+        - $ref: "#/components/parameters/SettingsMatch"
+      security:
+        - ThemeAdmin: []
+      responses:
+        "200":
+          $ref: "#/components/responses/ServerSettingsState"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/EditorUnavailable"
+        "412":
+          $ref: "#/components/responses/SettingsChanged"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/admin/theme:
     get:
       operationId: readTheme
@@ -306,6 +385,13 @@ paths:
           $ref: "#/components/responses/RateLimited"
 
 components:
+  parameters:
+    SettingsMatch:
+      name: If-Match
+      in: header
+      description: Pass the latest settings ETag to prevent overwriting concurrent edits.
+      schema:
+        type: string
   securitySchemes:
     ThemeAdmin:
       type: http
@@ -320,6 +406,31 @@ components:
           schema:
             $ref: "#/components/schemas/Theme"
   responses:
+    SettingsChanged:
+      description: The supplied settings revision is stale. Read the current settings before retrying.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServerSettingsState:
+      headers:
+        ETag:
+          description: Revision of the active settings and deployment defaults.
+          schema:
+            type: string
+      description: Server settings, deployment defaults and override status
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [active, defaults, customized]
+            properties:
+              active:
+                $ref: "#/components/schemas/ServerSettings"
+              defaults:
+                $ref: "#/components/schemas/ServerSettings"
+              customized:
+                type: boolean
     ThemeState:
       description: Active values, presets and whether a database override is active
       content:
@@ -413,6 +524,47 @@ components:
       type: string
       enum: [wordmark, single, pair]
       description: Use the openByte wordmark, one image for both modes or two separate images. Omit on edits to retain current branding.
+    ServerSettings:
+      type: object
+      additionalProperties: false
+      required: [serverName, privacyUrl, impressumUrl, maxTestDurationSeconds, maxConcurrentTransfers, maxConcurrentPerIp, rateLimitPerIp, globalRateLimit, maxStoredResults]
+      properties:
+        serverName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Display name, up to 200 UTF-8 bytes.
+        privacyUrl:
+          description: Absolute HTTP(S) URL or an empty string for the built-in technical summary.
+          $ref: "#/components/schemas/LegalUrl"
+        impressumUrl:
+          description: Absolute HTTP(S) URL or an empty string to disable the legal notice link.
+          $ref: "#/components/schemas/LegalUrl"
+        maxTestDurationSeconds:
+          $ref: "#/components/schemas/ServerLimit"
+        maxConcurrentTransfers:
+          description: Concurrent transfers per direction, server-wide.
+          $ref: "#/components/schemas/ServerLimit"
+        maxConcurrentPerIp:
+          description: Concurrent transfers per IP and direction.
+          $ref: "#/components/schemas/ServerLimit"
+        rateLimitPerIp:
+          description: Shared result requests per IP per minute.
+          $ref: "#/components/schemas/ServerLimit"
+        globalRateLimit:
+          description: Shared result requests per minute, at least rateLimitPerIp.
+          $ref: "#/components/schemas/ServerLimit"
+        maxStoredResults:
+          description: Stored result cap enforced at startup and hourly, in addition to the 90-day age limit.
+          $ref: "#/components/schemas/ServerLimit"
+    LegalUrl:
+      type: string
+      maxLength: 2048
+      description: Up to 2048 UTF-8 bytes. Embedded credentials are prohibited.
+    ServerLimit:
+      type: integer
+      minimum: 1
+      maximum: 2147483647
     Theme:
       type: object
       additionalProperties: false

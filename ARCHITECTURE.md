@@ -55,7 +55,7 @@ Measurement pings return only the client IP.
   HTTP Link headers. HTML stays independent of the result. The browser
   still uses the rate-limited, uncached API and renders the measurements
   only after they arrive.
-- The unlinked theme editor uses separate embedded files outside the public
+- The unlinked admin panel uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
   copy of the page. Visitors never load the editor. Published designs take
   precedence over Classic, the deployment default. Classic uses any configured
@@ -76,7 +76,7 @@ Measurement pings return only the client IP.
 - The store prepares one insert and one lookup after migration and closes
   both on shutdown. The database pool manages their per-connection handles.
   Each lookup reads the current row, so pruning takes effect immediately.
-- Each store queues local result saves, theme transactions and pruning
+- Each store queues local result saves, admin changes and pruning
   before they take a pooled connection. Readers stay independent. A writer
   releases its slot before backing off on an external database lock.
 - After age-based pruning, SQLite counts and deletes excess rows in one
@@ -86,8 +86,15 @@ Measurement pings return only the client IP.
 - Each active upload borrows one 64 KiB read buffer from the speed-test
   handler's pool. Its size stays fixed regardless of body length and rate.
 - Uploads use one deadline timer to unblock stalled bodies, stopped when the request finishes. The earlier of the request deadline and configured duration wins; successful uploads need no waiting goroutine or child context.
-- Config comes from defaults and environment variables.
-- The optional theme API uses a digest configured via the environment, a
+- The environment supplies deployment defaults. The admin settings API can
+  override the nine values in `config.ServerSettings`. A null column in
+  `site_settings` inherits its deployment value. Result cleanup resolves the
+  cap in the deletion statement, including before the router starts.
+  After a successful write the router atomically publishes the settings,
+  ping metadata, redirects, result limiter and transfer limits. Ongoing
+  transfers share slot counters and buffers across updates. The editor
+  sends the current settings ETag with writes to detect stale drafts.
+- The optional admin API uses a digest configured via the environment, a
   bearer token per request, and a rate limit separate from result sharing.
   Draft logos use local object URLs. Only publication sends the image bytes.
   The server bounds multipart reads, accepts one logo upload at a time and
@@ -103,4 +110,5 @@ Measurement pings return only the client IP.
 
 - Docker exposes only port `8080`.
 - Traefik deployments route HTTP(S) through one generic router per entrypoint to internal port `8080` and default openByte HTTPS ALPN to HTTP/1.1.
-- `SERVER_NAME` controls the server display name returned by bootstrap ping metadata and shown in the UI.
+- `SERVER_NAME` supplies the default display name. Bootstrap ping metadata and
+  the UI use the active name, including any saved admin override.

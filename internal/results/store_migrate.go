@@ -72,6 +72,15 @@ func migrate(execer execContexter) error {
 		dark_pad BLOB AS (CASE WHEN mode = 'pair' AND length(light) >= 16000
 			THEN zeroblob(8064 - length(dark) % 8000) END) STORED
 	)`)
+	if err != nil {
+		return err
+	}
+	_, err = execWithBusyRetry(ctx, execer, `CREATE TABLE IF NOT EXISTS site_settings (
+		id INTEGER PRIMARY KEY CHECK(id = 1),
+		server_name TEXT, privacy_url TEXT, impressum_url TEXT,
+		duration_seconds INTEGER, transfers INTEGER, transfers_per_ip INTEGER,
+		rate_per_ip INTEGER, global_rate INTEGER, max_results INTEGER CHECK(max_results > 0)
+	)`)
 	return err
 }
 

@@ -29,7 +29,7 @@ func respondRateLimited(w http.ResponseWriter) {
 
 func (router *Router) applyRateLimit(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !router.limiter.allowRequest(router.clientIPResolver, w, r) {
+		if !router.live.Load().limiter.allowRequest(router.clientIPResolver, w, r) {
 			respondRateLimited(w)
 			return
 		}

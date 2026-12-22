@@ -13,16 +13,22 @@ import (
 )
 
 type SpeedTestHandler struct {
-	downloads          transferSlots
+	*transferResources
+	durationErrorJSON  []byte
 	maxConcurrent      int
 	maxConcurrentPerIP int
 	maxDurationSec     int
-	clientIPResolver   *ClientIPResolver
-	randomData         []byte
-	uploadBufPool      sync.Pool
-	uploadTimerPool    sync.Pool
-	uploads            transferSlots
-	durationErrorJSON  []byte
+}
+
+// Keep active counters, per-client slots and buffers across settings changes.
+// Each request retains the limits it was admitted under.
+type transferResources struct {
+	downloads        transferSlots
+	clientIPResolver *ClientIPResolver
+	randomData       []byte
+	uploadBufPool    sync.Pool
+	uploadTimerPool  sync.Pool
+	uploads          transferSlots
 }
 
 // Each direction has one hard cap. Only clients in the same shard need
@@ -63,23 +69,33 @@ func NewSpeedTestHandler(maxConcurrent, maxDurationSec, maxConcurrentPerIP int, 
 	if maxConcurrentPerIP < 0 {
 		maxConcurrentPerIP = 0
 	}
+	return newTransferResources(resolver).withLimits(maxConcurrent, maxDurationSec, maxConcurrentPerIP)
+}
+
+func newTransferResources(resolver *ClientIPResolver) *transferResources {
 	if resolver == nil {
 		resolver = NewClientIPResolver(nil)
 	}
-	handler := &SpeedTestHandler{
+	resources := &transferResources{
+		clientIPResolver: resolver,
+		randomData:       make([]byte, speedtestRandomSize),
+		uploads:          transferSlots{seed: maphash.MakeSeed()},
+		downloads:        transferSlots{seed: maphash.MakeSeed()},
+		uploadBufPool:    sync.Pool{New: func() any { return new(uploadBuffer) }},
+		uploadTimerPool:  sync.Pool{New: func() any { return new(uploadTimer) }},
+	}
+	fillDownloadData(resources.randomData)
+	return resources
+}
+
+func (resources *transferResources) withLimits(maxConcurrent, maxDurationSec, maxConcurrentPerIP int) *SpeedTestHandler {
+	return &SpeedTestHandler{
+		transferResources:  resources,
 		durationErrorJSON:  []byte(`{"error":"duration must be 1-` + strconv.Itoa(maxDurationSec) + `"}`),
 		maxConcurrent:      maxConcurrent,
 		maxConcurrentPerIP: maxConcurrentPerIP,
 		maxDurationSec:     maxDurationSec,
-		clientIPResolver:   resolver,
-		randomData:         make([]byte, speedtestRandomSize),
-		uploads:            transferSlots{seed: maphash.MakeSeed()},
-		downloads:          transferSlots{seed: maphash.MakeSeed()},
-		uploadBufPool:      sync.Pool{New: func() any { return new(uploadBuffer) }},
-		uploadTimerPool:    sync.Pool{New: func() any { return new(uploadTimer) }},
 	}
-	fillDownloadData(handler.randomData)
-	return handler
 }
 
 // Keep the 4 MiB fill bounded to 16 workers. Short reads let the scheduler

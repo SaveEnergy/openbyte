@@ -143,10 +143,12 @@ The first use of each embedded theme stylesheet resolves artwork URLs
 against the existing revision map. Only matching font or artwork references
 require an output buffer. Embedded and `WEB_ROOT` routers keep separate
 copies, so development URLs remain unversioned.
-Each edit validates its colors and assembles its own CSS, including the
-current logo and legal link settings. A preview borrows a private buffer
-for one response and clears it after the write. Only buffers up to 32 KiB
-return to the pool. Publication keeps an independent, immutable copy.
+Each edit validates its colors and assembles its own CSS with the current
+logo visibility. The server lazily builds a second version with the Impressum
+link visible. Each request selects the version for the active legal settings.
+A preview borrows a private buffer for one response and clears it after
+the write. Only buffers up to 32 KiB return to the pool. Publication keeps
+an independent, immutable copy.
 `BenchmarkThemePreview` measures decoding through response writing after
 authentication. `BenchmarkThemeRender` measures publication before compression
 or storage. Both alternate two colors per theme.
@@ -565,8 +567,11 @@ results by creation time, breaking ties by share ID. The same statement
 deletes them by internal rowid without looking up each share ID again.
 The retention index covers both ordering columns so SQLite can read the
 oldest rows without a temporary sort. Expiry uses the same index by date.
-With `MAX_STORED_RESULTS` at 100,000 or more, cleanup checks the smallest
-and largest rowids after expiry. If their inclusive range fits the limit,
+At startup and hourly, cleanup reads any saved admin cap from `site_settings`
+in the same SQLite statement that trims results. It falls back to the
+deployment value of `MAX_STORED_RESULTS`. When that deployment value is
+100,000 or more, cleanup checks the smallest and largest rowids after expiry.
+If their inclusive range fits the active limit,
 the store skips the count and trim. Gaps can make the range wider than the
 row count. A wide range or a failed check still uses the exact count in
 the delete statement. This costs an extra query on those passes.

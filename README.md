@@ -56,8 +56,16 @@ samples latency during transfers to measure bufferbloat.
 
 ### Server Environment Variables
 
-The binary reads its configuration from the environment. The official
-container uses plain HTTP on port `8080` and stores data in `/app/data`.
+Environment variables set deployment defaults. The optional [admin panel](DEPLOYMENT.md#administration)
+at `/admin` lets you change [nine server settings](DEPLOYMENT.md#server-settings)
+without restarting. The panel controls the server name, privacy and Impressum
+links, transfer limits, shared-result request rates and stored result count.
+SQLite keeps overrides across deployments. You can restore one field or all
+server defaults independently of appearance. The same admin token grants
+access to both sections.
+
+The official container uses plain HTTP on port `8080` and stores data in
+`/app/data`.
 See the [container settings](DEPLOYMENT.md#official-container-contract-and-upgrades)
 for listener, TLS and profiling overrides.
 
@@ -65,7 +73,7 @@ for listener, TLS and profiling overrides.
 | --------------------- | ----------------- | ------------------------------------------------------------------ |
 | `PORT`                | 8080              | HTTP API port                                                      |
 | `SERVER_NAME`         | `openByte Server` | Display name in bootstrap ping metadata, the Web UI, and saved results |
-| `THEME_ADMIN_TOKEN_SHA256` | — | Hex SHA-256 digest of a random token. Enables the unlinked [theme editor](DEPLOYMENT.md#theme-studio) at `/admin`. |
+| `THEME_ADMIN_TOKEN_SHA256` | — | Hex SHA-256 digest of a random token. Enables the unlinked [admin panel](DEPLOYMENT.md#administration) at `/admin`. |
 | `IMPRESSUM_URL`       | —                 | Absolute http(s) URL of the operator's legal notice (Impressum); when set, `/impressum` redirects there and the footer shows the legal-notice link |
 | `PRIVACY_URL`         | —                 | Absolute http(s) URL of the operator-authored privacy notice; when set, `/privacy` redirects there instead of serving the bundled technical summary |
 | `BRAND_PRIMARY_COLOR_DARK` / `BRAND_PRIMARY_COLOR_LIGHT` | — | Primary action/download color pair, in exact `#RRGGBB` form |
@@ -109,7 +117,7 @@ for listener, TLS and profiling overrides.
 Classic is the default. It uses the configured brand colors and logo, if
 provided, and loads no scenic artwork. A published theme takes precedence.
 
-The optional [Theme studio](DEPLOYMENT.md#theme-studio) switches the whole
+The [Appearance section](DEPLOYMENT.md#theme-studio) switches the whole
 server between Classic, Nebelwald and Feldberg. Preview the start screen,
 both transfer directions and results in light or dark mode. Upload one PNG
 or JPEG header logo or separate light and dark versions. Publishing applies

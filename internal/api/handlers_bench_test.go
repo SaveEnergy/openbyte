@@ -241,7 +241,8 @@ func BenchmarkThemeRender(b *testing.B) {
 
 // Include request decoding and the CSS response, after authentication.
 func BenchmarkThemePreview(b *testing.B) {
-	s := newSiteThemes(config.DefaultConfig(), nil)
+	r := NewRouter(nil, nil)
+	s := r.themes
 	for _, preset := range s.presets {
 		b.Run(preset.Name, func(b *testing.B) {
 			var bodies, want [2][]byte
@@ -269,7 +270,7 @@ func BenchmarkThemePreview(b *testing.B) {
 				w.buf.Reset()
 				reader.Reset(bodies[i])
 				req.Body = body
-				s.update(&w, req)
+				r.updateTheme(&w, req)
 				i ^= 1
 			}
 			if !bytes.Equal(w.buf.Bytes(), want[i^1]) {

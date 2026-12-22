@@ -1,26 +1,24 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
-	"time"
+	"sync/atomic"
 
 	"github.com/saveenergy/openbyte/internal/config"
 	"github.com/saveenergy/openbyte/internal/results"
 )
 
 type Router struct {
-	pingMetadata     string
-	pingBuffers      *sync.Pool
+	live             atomic.Pointer[serverSnapshot]
+	adminDigest      []byte
+	settingsMu       sync.Mutex
 	themes           *siteThemes
-	impressumURL     string
-	privacyURL       string
-	speedtest        *SpeedTestHandler
 	resultsHandler   *resultHandler
-	limiter          *RateLimiter
 	clientIPResolver *ClientIPResolver
 	webFS            http.FileSystem
 }
@@ -32,60 +30,81 @@ func NewRouter(cfg *config.Config, resultsStore *results.Store) *Router {
 	return PrepareRouter(cfg)(PrepareStoreHandlers(cfg, resultsStore))
 }
 
-// StoreHandlers groups the two router dependencies that need an open store.
+// StoreHandlers groups router dependencies that need an open store.
 type StoreHandlers struct {
-	themes  *siteThemes
-	results *resultHandler
+	themes   *siteThemes
+	results  *resultHandler
+	settings *config.ServerSettings
 }
 
-// PrepareStoreHandlers restores the saved theme before routes become visible.
+// PrepareStoreHandlers restores persisted overrides before routes become visible.
 func PrepareStoreHandlers(cfg *config.Config, store *results.Store) StoreHandlers {
-	return StoreHandlers{themes: newSiteThemes(cfg, store), results: newResultHandler(store)}
+	handlers := StoreHandlers{themes: newSiteThemes(cfg, store), results: newResultHandler(store)}
+	if store != nil {
+		var err error
+		handlers.settings, err = store.LoadSettings(context.Background(), cfg.ServerSettings())
+		if err != nil {
+			slog.Warn("settings: could not restore overrides, using deployment defaults")
+		}
+	}
+	return handlers
 }
 
 // PrepareRouter builds the transfer handler while the server opens SQLite.
 // Call the returned constructor once with the completed store handlers.
 func PrepareRouter(cfg *config.Config) func(StoreHandlers) *Router {
-	// Valid configuration is whole seconds. Invalid direct callers get the
-	// safest usable limit instead of widening a truncated value to 300 seconds.
-	maxDur := max(1, int(cfg.MaxTestDuration/time.Second))
-	resolver := NewClientIPResolver(cfg)
-	speedtest := NewSpeedTestHandler(cfg.MaxConcurrentTransfers, maxDur, cfg.MaxConcurrentPerIP, resolver)
-
+	resources := newTransferResources(NewClientIPResolver(cfg))
 	return func(handlers StoreHandlers) *Router {
-		return newRouter(cfg, handlers, speedtest)
+		r := &Router{
+			adminDigest:      cfg.ThemeAdminTokenSHA256,
+			themes:           handlers.themes,
+			resultsHandler:   handlers.results,
+			clientIPResolver: resources.clientIPResolver,
+		}
+		if cfg.WebRoot != "" {
+			r.webFS = http.Dir(cfg.WebRoot)
+		}
+		defaults := cfg.ServerSettings()
+		state := settingsState{Defaults: defaults, Active: defaults}
+		if handlers.settings != nil {
+			state.Active = *handlers.settings
+			state.Customized = true
+		}
+		r.live.Store(newServerSnapshot(state, resources, nil))
+		return r
 	}
 }
 
-func newRouter(cfg *config.Config, handlers StoreHandlers, speedtest *SpeedTestHandler) *Router {
-	serverName := strings.TrimSpace(cfg.ServerName)
-	if serverName == "" {
-		serverName = config.DefaultServerName
-	}
-	// The name is constant for this router. Let encoding/json escape it once.
-	nameJSON, _ := json.Marshal(serverName)
-	metadata := `,"server_name":` + string(nameJSON)
-	// Allow for a full IPv6 address, the closing quote and the closing brace.
-	pingSize := len(pingPrefix) + 39 + len(metadata) + 2
+// All values derived from a publication become visible together. Public
+// requests only load a pointer and do not wait for admin writes or SQLite.
+type serverSnapshot struct {
+	settings           settingsState
+	pingMetadata       string
+	pingBuffers        sync.Pool
+	privacy, impressum http.HandlerFunc
+	speedtest          *SpeedTestHandler
+	limiter            *RateLimiter
+}
 
-	var webFS http.FileSystem
-	if cfg.WebRoot != "" {
-		webFS = http.Dir(cfg.WebRoot)
+func newServerSnapshot(state settingsState, resources *transferResources, previous *serverSnapshot) *serverSnapshot {
+	v := state.Active
+	nameJSON, _ := json.Marshal(v.ServerName)
+	metadata := `,"server_name":` + string(nameJSON)
+	pingSize := len(pingPrefix) + 39 + len(metadata) + 2
+	var limiter *RateLimiter
+	if previous != nil && previous.settings.Active.GlobalRateLimit == v.GlobalRateLimit && previous.settings.Active.RateLimitPerIP == v.RateLimitPerIP {
+		limiter = previous.limiter
+	} else {
+		limiter = NewRateLimiter(&config.Config{RateLimitPerIP: v.RateLimitPerIP, GlobalRateLimit: v.GlobalRateLimit})
 	}
-	return &Router{
+	return &serverSnapshot{
+		settings:     state,
 		pingMetadata: metadata,
-		pingBuffers: &sync.Pool{New: func() any {
-			buf := make([]byte, pingSize)
-			return &buf
-		}},
-		themes:           handlers.themes,
-		impressumURL:     cfg.ImpressumURL,
-		privacyURL:       cfg.PrivacyURL,
-		speedtest:        speedtest,
-		resultsHandler:   handlers.results,
-		limiter:          NewRateLimiter(cfg),
-		clientIPResolver: speedtest.clientIPResolver,
-		webFS:            webFS,
+		pingBuffers:  sync.Pool{New: func() any { buf := make([]byte, pingSize); return &buf }},
+		privacy:      legalRedirect(v.PrivacyURL, nil),
+		impressum:    legalRedirect(v.ImpressumURL, legalNotFound),
+		speedtest:    resources.withLimits(v.MaxConcurrentTransfers, v.MaxTestDurationSeconds, v.MaxConcurrentPerIP),
+		limiter:      limiter,
 	}
 }
 
@@ -99,15 +118,15 @@ func (r *Router) SetupRoutes() http.Handler {
 		mux.HandleFunc("POST "+apiV1Prefix+"/results", r.applyRateLimit(r.resultsHandler.save))
 		mux.HandleFunc("GET "+apiV1Prefix+"/results/{id}", r.applyRateLimit(r.resultsHandler.get))
 	}
-	mux.HandleFunc("GET "+apiV1Prefix+"/download", r.speedtest.Download)
-	mux.HandleFunc("POST "+apiV1Prefix+"/upload", r.speedtest.Upload)
+	mux.HandleFunc("GET "+apiV1Prefix+"/download", func(w http.ResponseWriter, req *http.Request) { r.live.Load().speedtest.Download(w, req) })
+	mux.HandleFunc("POST "+apiV1Prefix+"/upload", func(w http.ResponseWriter, req *http.Request) { r.live.Load().speedtest.Upload(w, req) })
 	mux.HandleFunc("GET "+apiV1Prefix+"/ping", r.ping)
 
 	mux.HandleFunc("GET /health", r.HealthCheck)
-	r.registerThemeAdmin(mux)
+	r.registerAdmin(mux)
 	mux.HandleFunc("GET "+brandingCSSPath, r.serveBrandingCSS)
 	mux.HandleFunc("GET "+brandingLogoPath, r.serveBrandLogo)
-	mux.HandleFunc("GET "+impressumPath, legalRedirect(r.impressumURL, legalNotFound))
+	mux.HandleFunc("GET "+impressumPath, func(w http.ResponseWriter, req *http.Request) { r.live.Load().impressum(w, req) })
 	privacyHandler := r.privacyHandler(staticHandler)
 	mux.HandleFunc("GET "+privacyPath, privacyHandler)
 	mux.HandleFunc("GET "+privacyPath+"/", privacyHandler)
@@ -198,21 +217,22 @@ func (r *Router) ping(w http.ResponseWriter, req *http.Request) {
 
 	// Keep the bytes private until Write returns and erase the client IP
 	// before allowing another request to reuse the buffer.
-	buf := r.pingBuffers.Get().(*[]byte)
-	payload := r.appendPingJSON((*buf)[:0], req)
+	live := r.live.Load()
+	buf := live.pingBuffers.Get().(*[]byte)
+	payload := r.appendPingJSON((*buf)[:0], req, live.pingMetadata)
 	writeJSONBody(w, payload, http.StatusOK)
 	clear(*buf)
-	r.pingBuffers.Put(buf)
+	live.pingBuffers.Put(buf)
 }
 
 const pingPrefix = `{"client_ip":"`
 
-func (r *Router) appendPingJSON(buf []byte, req *http.Request) []byte {
+func (r *Router) appendPingJSON(buf []byte, req *http.Request, serverMetadata string) []byte {
 	// The browser uses exactly meta=1. Preserve URL.Query's handling of
 	// escaped parameters and repeated keys for other clients.
 	var metadata string
 	if q := req.URL.RawQuery; q == "meta=1" || (q != "" && req.URL.Query().Get("meta") == "1") {
-		metadata = r.pingMetadata
+		metadata = serverMetadata
 	}
 
 	ip, literal, _ := r.clientIPResolver.resolve(req)

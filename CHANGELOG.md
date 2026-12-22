@@ -7,6 +7,10 @@ in Git history and pull requests, not release notes.
 
 ### Added
 
+- The existing `/admin` token now also grants access to server settings.
+  Administrators can change the name, legal links, transfer limits, shared
+  result request rates and result count limit without a restart. Saved
+  overrides persist in SQLite and can be reset independently of appearance.
 - An optional, token-protected theme studio at `/admin` previews and publishes
   Classic, Nebelwald and Feldberg, with separate light and dark brand colors
   and optional PNG or JPEG header logos.

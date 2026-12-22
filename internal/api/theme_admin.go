@@ -20,9 +20,9 @@ import (
 
 const themeAPI = apiV1Prefix + "/admin/theme"
 
-func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
+func (r *Router) registerAdmin(mux *http.ServeMux) {
 	s := r.themes
-	if len(s.adminDigest) != sha256.Size || s.store == nil {
+	if len(r.adminDigest) != sha256.Size || s.store == nil {
 		return
 	}
 	// Isolate editor traffic from the public results API's rate budget.
@@ -50,10 +50,11 @@ func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
 		}
 	}
 	for route, file := range map[string]string{
-		"/admin":            "admin/index.html",
-		"/admin/editor.js":  "admin/editor.js",
-		"/admin/logos.js":   "admin/logos.js",
-		"/admin/editor.css": "admin/editor.css",
+		"/admin":             "admin/index.html",
+		"/admin/editor.js":   "admin/editor.js",
+		"/admin/settings.js": "admin/settings.js",
+		"/admin/logos.js":    "admin/logos.js",
+		"/admin/editor.css":  "admin/editor.css",
 	} {
 		mux.HandleFunc("GET "+route, guard(func(w http.ResponseWriter, req *http.Request) {
 			http.ServeFileFS(w, req, web.ThemeFiles, file)
@@ -68,24 +69,27 @@ func (r *Router) registerThemeAdmin(mux *http.ServeMux) {
 			}
 			if origin.Check(req) != nil {
 				httpbody.Abort(w, req)
-				themeError(w, "cross-origin request", http.StatusForbidden)
+				adminError(w, "cross-origin request", http.StatusForbidden)
 				return
 			}
 			token, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
 			digest := sha256.Sum256([]byte(token))
-			if !ok || token == "" || subtle.ConstantTimeCompare(digest[:], s.adminDigest) != 1 {
+			if !ok || token == "" || subtle.ConstantTimeCompare(digest[:], r.adminDigest) != 1 {
 				httpbody.Abort(w, req)
 				w.Header().Set("WWW-Authenticate", `Bearer realm="openByte"`)
-				themeError(w, "unauthorized", http.StatusUnauthorized)
+				adminError(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
 			next(w, req)
 		})
 	}
+	mux.HandleFunc("GET "+settingsAPI, protect(r.adminSettings))
+	mux.HandleFunc("PUT "+settingsAPI, protect(r.adminSettings))
+	mux.HandleFunc("DELETE "+settingsAPI, protect(r.adminSettings))
 	mux.HandleFunc("GET "+themeAPI, protect(s.read))
-	mux.HandleFunc("PUT "+themeAPI, protect(s.update))
-	mux.HandleFunc("DELETE "+themeAPI, protect(s.update))
-	mux.HandleFunc("POST "+themeAPI+"/preview", protect(s.update))
+	mux.HandleFunc("PUT "+themeAPI, protect(r.updateTheme))
+	mux.HandleFunc("DELETE "+themeAPI, protect(r.updateTheme))
+	mux.HandleFunc("POST "+themeAPI+"/preview", protect(r.updateTheme))
 }
 
 func (r *Router) secureAdminRequest(req *http.Request) bool {
@@ -104,7 +108,7 @@ func (r *Router) secureAdminRequest(req *http.Request) bool {
 	return remote.IsLoopback() && (host == "localhost" || parseClientIP(host).IsLoopback())
 }
 
-func themeError(w http.ResponseWriter, message string, status int) {
+func adminError(w http.ResponseWriter, message string, status int) {
 	respondJSON(w, errorResponse{Error: message}, status)
 }
 
@@ -121,7 +125,8 @@ func (s *siteThemes) respond(w http.ResponseWriter, active *themeSnapshot) {
 	}{active.theme, s.presets, active != s.defaults, active.logos.mode()}, http.StatusOK)
 }
 
-func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
+func (r *Router) updateTheme(w http.ResponseWriter, req *http.Request) {
+	s := r.themes
 	var edit *themeEdit
 	if req.Method == http.MethodDelete {
 		httpbody.Abort(w, req)
@@ -138,7 +143,7 @@ func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
 			// Limit image buffering and decoding independently of public tests.
 			if !s.logoUploadMu.TryLock() {
 				httpbody.Abort(w, req)
-				themeError(w, "logo upload in progress", http.StatusServiceUnavailable)
+				adminError(w, "logo upload in progress", http.StatusServiceUnavailable)
 				return
 			}
 			defer s.logoUploadMu.Unlock()
@@ -149,15 +154,15 @@ func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
 			}
 		default:
 			httpbody.Abort(w, req)
-			themeError(w, "unsupported content type", http.StatusUnsupportedMediaType)
+			adminError(w, "unsupported content type", http.StatusUnsupportedMediaType)
 			return
 		}
 		if err != nil {
 			var tooLarge *http.MaxBytesError
 			if errors.As(err, &tooLarge) {
-				themeError(w, "request too large", http.StatusRequestEntityTooLarge)
+				adminError(w, "request too large", http.StatusRequestEntityTooLarge)
 			} else {
-				themeError(w, "invalid request", http.StatusBadRequest)
+				adminError(w, "invalid request", http.StatusBadRequest)
 			}
 			return
 		}
@@ -165,15 +170,15 @@ func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			logos, err := s.resolveLogos(s.active.Load().logos, edit.Logo, nil, nil)
 			if err != nil {
-				themeError(w, errInvalidLogo.Error(), http.StatusBadRequest)
+				adminError(w, errInvalidLogo.Error(), http.StatusBadRequest)
 				return
 			}
 			prepared, err := s.prepare(edit.Theme)
 			if err != nil {
-				themeError(w, errInvalidTheme.Error(), http.StatusBadRequest)
+				adminError(w, errInvalidTheme.Error(), http.StatusBadRequest)
 				return
 			}
-			prepared.preview(w, req, logos.visible(), s.impressum)
+			prepared.preview(w, req, logos.visible(), r.live.Load().settings.Active.ImpressumURL != "")
 			return
 		}
 	}
@@ -182,9 +187,9 @@ func (s *siteThemes) update(w http.ResponseWriter, req *http.Request) {
 	case nil:
 		s.respond(w, snapshot)
 	case errInvalidTheme, errInvalidLogo:
-		themeError(w, err.Error(), http.StatusBadRequest)
+		adminError(w, err.Error(), http.StatusBadRequest)
 	default:
-		themeError(w, "could not save theme", http.StatusServiceUnavailable)
+		adminError(w, "could not save theme", http.StatusServiceUnavailable)
 	}
 }
 

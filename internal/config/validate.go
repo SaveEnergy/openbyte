@@ -52,12 +52,16 @@ func (c *Config) validateLimits() error {
 	return nil
 }
 
+func absoluteHTTPURL(u *url.URL) bool {
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
+}
+
 func validateLegalURL(name, value string) error {
 	if value == "" {
 		return nil
 	}
 	parsed, err := url.Parse(value)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+	if err != nil || !absoluteHTTPURL(parsed) {
 		return fmt.Errorf("invalid %s %q: must be an absolute http(s) URL", name, value)
 	}
 	return nil

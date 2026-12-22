@@ -16,6 +16,10 @@ const (
 	rowIDCheckThreshold = 100_000
 )
 
+// Resolve the cap in the same SQLite snapshot as the DELETE. This also
+// protects startup cleanup, which runs before the HTTP router exists.
+const resultLimitSQL = `coalesce((SELECT max_results FROM site_settings WHERE id = 1), ?)`
+
 func (s *Store) cleanup() {
 	ctx := context.Background()
 	cutoff := time.Now().UTC().Add(-retentionDays * 24 * time.Hour)
@@ -37,12 +41,12 @@ func (s *Store) cleanup() {
 	// A zero limit skips the ordering step when already within capacity.
 	if s.maxResults > 0 {
 		res, err = s.execCleanup(ctx,
-			`SELECT (SELECT count(*) FROM results) > ?`,
+			`SELECT (SELECT count(*) FROM results) > `+resultLimitSQL,
 			`DELETE FROM results
 			WHERE rowid IN (
 				SELECT rowid FROM results
 				ORDER BY created_at, id
-				LIMIT max(0, (SELECT count(*) FROM results) - ?)
+				LIMIT max(0, (SELECT count(*) FROM results) - `+resultLimitSQL+`)
 			)`, s.maxResults)
 		if err != nil {
 			slog.Warn("results cleanup (count) failed", "error", err)
@@ -51,7 +55,7 @@ func (s *Store) cleanup() {
 			if rowsErr != nil {
 				slog.Warn("results cleanup (count): rows affected failed", "error", rowsErr)
 			} else if n > 0 {
-				slog.Info("results cleanup: trimmed to max", "removed", n, "max", s.maxResults)
+				slog.Info("results cleanup: trimmed to max", "removed", n)
 			}
 		}
 	}
@@ -64,7 +68,7 @@ func (s *Store) cleanup() {
 func (s *Store) rowIDSpanFits(ctx context.Context) bool {
 	var fits bool
 	err := s.db.QueryRowContext(ctx, `SELECT
-		coalesce(max(rowid) - (SELECT min(rowid) FROM results), 0) < ? AS fits
+		coalesce(max(rowid) - (SELECT min(rowid) FROM results), 0) < `+resultLimitSQL+` AS fits
 		FROM results`, s.maxResults).Scan(&fits)
 	return err == nil && fits
 }

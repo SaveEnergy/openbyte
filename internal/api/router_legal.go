@@ -70,8 +70,8 @@ func legalRedirect(target string, unset http.HandlerFunc) http.HandlerFunc {
 func (r *Router) privacyHandler(static *staticAssetHandler) http.HandlerFunc {
 	const name = "privacy.html"
 	page, embedded := static.embedded[name]
-	redirect := legalRedirect(r.privacyURL, nil)
 	return func(w http.ResponseWriter, req *http.Request) {
+		redirect := r.live.Load().privacy
 		p := req.URL.Path
 		direct := p == privacyPath || p == privacyPath+"/" || p == "/"+name || p == "/"+name+"/"
 		switch {

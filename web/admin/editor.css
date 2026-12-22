@@ -77,3 +77,32 @@ iframe { display: block; width: 100%; height: clamp(35rem, 72vh, 43rem); border-
   button { padding-inline: .65rem; }
   #colors { gap: .6rem; }
 }
+
+#sections { display: flex; gap: .25rem; margin-top: 1.3rem; flex-wrap: wrap; }
+#sections button { border-color: transparent; background: transparent; color: var(--text-secondary); }
+#sections [aria-pressed=true] { background: color-mix(in srgb, var(--accent-primary) 10%, transparent); color: var(--accent-primary); }
+#sections button:hover { border-color: var(--control-border); }
+#settings .headline { margin-bottom: .35rem; }
+#settingsSource { font-size: .85rem; color: var(--text-secondary); }
+#settingsFields { margin-top: 1.5rem; }
+#settingsFields section { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(0, 3fr); gap: 2rem; padding-block: 1.6rem; border-top: 1px solid var(--card-border); }
+#settingsFields p { margin-top: .55rem; font-size: .85rem; }
+.settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.1rem; align-items: start; }
+.settings-grid label { display: block; font-size: .9rem; font-weight: 600; }
+.settings-grid input { padding: .8rem; width: 100%; margin-block: .55rem; font-size: 1rem; }
+.settings-grid input:invalid { border-color: var(--error); }
+.settings-grid code { display: block; font-size: .72rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.settings-grid button { display: block; padding: 0; min-height: 2.2rem; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .8rem; color: var(--accent-primary); background: transparent; border: 0; }
+.settings-grid button:hover { text-decoration: underline; }
+#settingsStatus { flex: 1; text-align: right; }
+#settingsStatus.error { color: var(--error); }
+@media (max-width: 1020px) {
+  #settingsFields section { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+}
+@media (max-width: 860px) {
+  #settingsStatus { order: -1; flex-basis: 100%; text-align: left; }
+}
+@media (max-width: 720px) {
+  .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  #sections button { font-size: .8rem; padding-inline: .5rem; }
+}

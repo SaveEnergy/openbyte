@@ -1,4 +1,5 @@
 import "/theme.js";
+import { createSettingsEditor } from "./settings.js";
 import { createLogoEditor } from "./logos.js";
 import { t } from "/i18n.js";
 import { formatLatency, formatSpeed } from "/presentation.js";
@@ -6,16 +7,18 @@ import { formatLatency, formatSpeed } from "/presentation.js";
 const $ = (id) => document.getElementById(id);
 const de = document.documentElement.lang === "de";
 const german = {
-  studio: "Designstudio", lock: "Sperren", token: "Admin-Token",
-  intro: "Verwalte das Aussehen dieses openByte-Servers.",
-  unlock: "Studio entsperren", appearance: "Erscheinungsbild",
+  studio: "Administration", lock: "Sperren", token: "Admin-Token",
+  intro: "Verwalte das Aussehen und die Einstellungen dieses openByte-Servers.",
+  unlock: "Verwaltung entsperren", appearance: "Erscheinungsbild",
   collection: "Serverdesign", colors: "Markenfarben", restore: "Vorgabe laden",
   contrast: "Mindestkontrast von 4,5 für Primärfarben und 3 für Sekundärfarben.",
   logo: "Kopfzeilenlogo", removeLogo: "Logo entfernen", darkOnly: "Dunkle Variante",
   choose: "+ Datei wählen", sameLogo: "Helles Logo für beide Modi verwenden",
   logoHint: "PNG oder JPEG bis je 1 MiB. Eine dunkle Variante ist optional.",
   preview: "Live-Vorschau", light: "Hell", dark: "Dunkel", ready: "Bereit",
-  results: "Ergebnis", save: "Veröffentlichen", reset: "Server zurücksetzen",
+  results: "Ergebnis", save: "Veröffentlichen", reset: "Design zurücksetzen",
+  settings: "Servereinstellungen", resetSettings: "Standardwerte", saveSettings: "Speichern",
+  settingsIntro: "Änderungen gelten für alle auf diesem Server. Jedes Feld übernimmt den Standardwert der Bereitstellung, bis du es änderst.",
 };
 if (de) {
   for (const el of document.querySelectorAll("[data-copy]")) {
@@ -45,6 +48,17 @@ const logos = createLogoEditor((nextMode) => {
   schedulePreview();
 });
 
+const settings = createSettingsEditor((method, body, tag) => request(method, body, "settings", tag), de);
+function selectSection(showSettings) {
+  $("studio").hidden = showSettings;
+  $("settings").hidden = !showSettings;
+  $("appearanceTab").setAttribute("aria-pressed", String(!showSettings));
+  $("settingsTab").setAttribute("aria-pressed", String(showSettings));
+  if (showSettings) void settings.open();
+}
+$("appearanceTab").onclick = () => selectSection(false);
+$("settingsTab").onclick = () => selectSection(true);
+
 function lock() {
   credential = "";
   logos.reset();
@@ -52,16 +66,18 @@ function lock() {
   clearTimeout(timer);
   revision++;
   $("token").value = "";
-  $("studio").hidden = $("lock").hidden = true;
+  settings.clear();
+  $("sections").hidden = $("settings").hidden = $("studio").hidden = $("lock").hidden = true;
   $("login").hidden = false;
 }
 $("lock").onclick = () => { lock(); $("token").focus(); };
 window.addEventListener("pagehide", lock);
 
-async function request(method, theme) {
-  const path = "/api/v1/admin/theme" + (method === "POST" ? "/preview" : "");
-  const body = method === "PUT" ? logos.body(theme) : JSON.stringify(theme);
+async function request(method, data, resource = "theme", tag) {
+  const path = "/api/v1/admin/" + resource + (method === "POST" ? "/preview" : "");
+  const body = resource === "theme" && method === "PUT" ? logos.body(data) : JSON.stringify(data);
   const headers = { Authorization: "Bearer " + credential };
+  if (tag) headers["If-Match"] = tag;
   if (typeof body === "string") headers["Content-Type"] = "application/json";
   const res = await fetch(path, {
     method, mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-store",
@@ -75,6 +91,7 @@ async function request(method, theme) {
     }
     throw new Error(message === "invalid logo" ? "logo" : String(res.status));
   }
+  if (resource === "settings") return { ...await res.json(), tag: res.headers.get("ETag") };
   return method === "POST" ? res.text() : res.json();
 }
 
@@ -261,7 +278,8 @@ $("login").onsubmit = async (e) => {
     await preparePreview();
     if (!credential) return;
     $("login").hidden = true;
-    $("studio").hidden = $("lock").hidden = false;
+    $("sections").hidden = $("lock").hidden = false;
+    selectSection(false);
     populate(data);
   } catch (error) {
     credential = "";

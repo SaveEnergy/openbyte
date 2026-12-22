@@ -14,15 +14,20 @@ import (
 )
 
 type themeSnapshot struct {
-	theme   results.Theme
-	logos   *themeLogos
-	css     cachedContent
-	preload string
+	theme         results.Theme
+	logos         *themeLogos
+	css           cachedContent
+	withImpressum func() cachedContent
+	preload       string
 }
 
 func newThemeSnapshot(theme results.Theme, logos *themeLogos, css []byte) *themeSnapshot {
 	return &themeSnapshot{
 		theme: theme, logos: logos, css: newCachedContent(css, len(css) > 1024),
+		withImpressum: sync.OnceValue(func() cachedContent {
+			data := append(css[:len(css):len(css)], impressumCSS...)
+			return newCachedContent(data, len(data) > 1024)
+		}),
 	}
 }
 
@@ -34,11 +39,9 @@ type siteThemes struct {
 	store          *results.Store
 	defaults       *themeSnapshot
 	presets        []results.Theme
-	impressum      bool
 	embedded       bool
 	logoUploadMu   sync.Mutex
 	defaultPalette config.BrandPalette
-	adminDigest    []byte
 }
 
 const (
@@ -58,7 +61,7 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 	}
 	s := &siteThemes{
 		embedded: cfg.WebRoot == "",
-		store:    store, impressum: cfg.ImpressumURL != "", adminDigest: cfg.ThemeAdminTokenSHA256,
+		store:    store,
 		presets: []results.Theme{
 			classicPreset:   classic,
 			nebelwaldPreset: {Name: "nebelwald", PrimaryDark: "#ffda95", PrimaryLight: "#805310", SecondaryDark: "#a4f1d8", SecondaryLight: "#146454"},
@@ -70,7 +73,7 @@ func newSiteThemes(cfg *config.Config, store *results.Store) *siteThemes {
 		logos.dark = deploymentLogo(cfg, "dark")
 	}
 	s.defaultPalette = palette
-	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(new(bytes.Buffer), palette, logos.visible(), s.impressum))
+	s.defaults = newThemeSnapshot(classic, logos, renderBrandingCSS(new(bytes.Buffer), palette, logos.visible(), false))
 	s.active.Store(s.defaults)
 	if store != nil {
 		saved, err := store.LoadThemeWithDefaults(context.Background(),
@@ -186,7 +189,7 @@ func (s *siteThemes) render(t results.Theme, logos *themeLogos) (*themeSnapshot,
 	if t == s.defaults.theme && logos == s.defaults.logos {
 		return s.defaults, nil
 	}
-	css := renderBrandingCSS(new(bytes.Buffer), prepared.palette, logos.visible(), s.impressum, prepared.layers[:]...)
+	css := renderBrandingCSS(new(bytes.Buffer), prepared.palette, logos.visible(), false, prepared.layers[:]...)
 	snapshot := newThemeSnapshot(t, logos, css)
 	if s.embedded && t.Name != "classic" {
 		snapshot.preload = "<" + embeddedRelease().url("themes/"+t.Name+".webp") + ">; rel=preload; as=image"

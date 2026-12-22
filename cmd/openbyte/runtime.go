@@ -54,7 +54,7 @@ func setupRuntimeResources(cfg *config.Config) (http.Handler, *results.Store, er
 	}
 	slog.Info("Results store opened",
 		"path", cfg.DataDir+"/results.db",
-		"max_results", cfg.MaxStoredResults)
+		"default_max_results", cfg.MaxStoredResults)
 
 	router := newRouter(handlers)
 	return router.SetupRoutes(), resultsStore, nil

@@ -62,7 +62,7 @@ func TestDownloadSourceReadyOnReturn(t *testing.T) {
 	if n := source.read.Load(); n != speedtestRandomSize {
 		t.Fatalf("router prepared %d random bytes, want %d", n, speedtestRandomSize)
 	}
-	data := finish(PrepareStoreHandlers(cfg, nil)).speedtest.randomData
+	data := finish(PrepareStoreHandlers(cfg, nil)).live.Load().speedtest.randomData
 	if len(data) != speedtestRandomSize || &data[0] == &h.randomData[0] || source.read.Load() != speedtestRandomSize {
 		t.Fatal("attaching the store must reuse the router's private download source")
 	}
@@ -550,7 +550,7 @@ func TestNewRouterDoesNotBroadenFractionalDurationLimit(t *testing.T) {
 	cfg.MaxTestDuration = 500 * time.Millisecond
 
 	router := NewRouter(cfg, nil)
-	if got := router.speedtest.maxDurationSec; got != 1 {
+	if got := router.live.Load().speedtest.maxDurationSec; got != 1 {
 		t.Fatalf("max duration seconds = %d, want safe 1-second fallback", got)
 	}
 }
@@ -560,7 +560,32 @@ func TestNewRouterUsesExplicitTransferLimit(t *testing.T) {
 	cfg.MaxConcurrentTransfers = 73
 
 	router := NewRouter(cfg, nil)
-	if got := router.speedtest.maxConcurrent; got != 73 {
+	if got := router.live.Load().speedtest.maxConcurrent; got != 73 {
 		t.Fatalf("max concurrent transfers = %d, want 73", got)
+	}
+}
+
+func TestLiveLimitChangesKeepActiveTransfers(t *testing.T) {
+	first := netip.MustParseAddr("192.0.2.1")
+	second := netip.MustParseAddr("192.0.2.2")
+	old := NewSpeedTestHandler(4, 300, 3, nil)
+	for _, download := range []bool{false, true} {
+		if !old.tryAcquireSpeedtestSlot(first, download) {
+			t.Fatal("initial slot")
+		}
+		next := old.withLimits(2, 30, 1)
+		if next.tryAcquireSpeedtestSlot(first, download) || !next.tryAcquireSpeedtestSlot(second, download) {
+			t.Fatal("live per-IP limit did not account for existing transfer")
+		}
+		lowered := next.withLimits(1, 20, 2)
+		next.releaseSpeedtestSlot(second, download)
+		if lowered.tryAcquireSpeedtestSlot(second, download) {
+			t.Fatal("global limit bypassed after reduction")
+		}
+		old.releaseSpeedtestSlot(first, download)
+		if !lowered.tryAcquireSpeedtestSlot(first, download) {
+			t.Fatal("existing slot not released")
+		}
+		lowered.releaseSpeedtestSlot(first, download)
 	}
 }

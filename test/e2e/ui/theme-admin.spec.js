@@ -249,3 +249,86 @@ test("published Nebelwald supports pausing, reduced motion and cached artwork", 
     server.kill();
   }
 });
+
+test("server settings apply independently of draft themes and warn before reducing storage", async ({
+  page, request,
+}, info) => {
+  const token = randomBytes(32).toString("hex");
+  const { server, url } = await startEditor(info, token);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await expect.poll(async () => {
+      try { return (await request.get(url + "/health")).ok(); } catch { return false; }
+    }).toBe(true);
+    await page.goto(url + "/admin");
+    await expect(page.locator("#sections")).toBeHidden();
+    await page.fill("#token", token);
+    await page.click("#login button");
+    await page.click('[data-theme-id="feldberg"]');
+    await page.click("#settingsTab");
+    await expect(page.locator("#serverName")).toBeEnabled();
+    await expect(page.locator("#saveSettings")).toBeDisabled();
+    const original = await page.inputValue("#serverName");
+    await page.fill("#serverName", "Berlin & West");
+    await page.fill("#globalRateLimit", "1");
+    await expect(page.locator("#settingsStatus")).toContainText("per-IP");
+    await expect(page.locator("#saveSettings")).toBeDisabled();
+    await page.locator(".settings-grid > div:has(#globalRateLimit) button").click();
+    await page.fill("#privacyUrl", "javascript:alert(1)");
+    await expect(page.locator("#saveSettings")).toBeDisabled();
+    await page.fill("#privacyUrl", "https://example.org/privacy");
+    await page.fill("#impressumUrl", "https://example.org/imprint");
+    await page.fill("#maxStoredResults", "42");
+    await page.click("#appearanceTab");
+    await expect(page.locator('[data-theme-id="feldberg"]')).toHaveAttribute("aria-pressed", "true");
+    await page.click("#settingsTab");
+    await expect(page.locator("#maxStoredResults")).toHaveValue("42");
+    const ping = async () => (await (await request.get(url + "/api/v1/ping?meta=1")).json()).server_name;
+    let message;
+    page.once("dialog", (dialog) => { message = dialog.message(); return dialog.dismiss(); });
+    await page.click("#saveSettings");
+    expect(message).toContain("42");
+    expect(await ping()).toBe(original);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.click("#saveSettings");
+    await expect(page.locator("#settingsStatus")).toContainText("saved");
+    expect(await ping()).toBe("Berlin & West");
+    expect((await request.get(url + "/privacy", { maxRedirects: 0 })).headers().location).toBe("https://example.org/privacy");
+    expect(await (await request.get(url + "/branding.css")).text()).toContain("footer-impressum");
+    await page.click("#lock");
+    await expect(page.locator("#serverName")).toHaveValue("");
+    await page.fill("#token", token);
+    await page.click("#login button");
+    await expect(page.locator("#published")).toContainText("Classic");
+    await page.click("#settingsTab");
+    await expect(page.locator("#serverName")).toHaveValue("Berlin & West");
+    await page.setViewportSize({ width: 320, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    const endpoint = url + "/api/v1/admin/settings";
+    const headers = { Authorization: "Bearer " + token };
+    const { active } = await (await request.get(endpoint, { headers })).json();
+    const update = await request.put(endpoint, { headers, data: { ...active, serverName: "Hamburg" } });
+    expect(update.ok()).toBe(true);
+    await page.fill("#serverName", "Stale edit");
+    await page.click("#saveSettings");
+    await expect(page.locator("#settingsStatus")).toContainText("changed elsewhere");
+    expect(await ping()).toBe("Hamburg");
+    await page.click("#reloadSettings");
+    await expect(page.locator("#serverName")).toHaveValue("Hamburg");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.click("#resetSettings");
+    await expect(page.locator("#serverName")).toHaveValue(original);
+    expect(await ping()).toBe(original);
+    await page.evaluate(() => localStorage.setItem("openbyte-language", "de"));
+    await page.reload();
+    await page.fill("#token", token);
+    await page.click("#login button");
+    await page.getByRole("button", { name: "Servereinstellungen" }).click();
+    await expect(page.getByLabel("Servername")).toHaveValue(original);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    expect(errors).toEqual([]);
+  } finally {
+    server.kill();
+  }
+});

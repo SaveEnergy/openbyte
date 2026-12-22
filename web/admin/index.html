@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>openByte — Theme studio</title>
+    <title>openByte — Administration</title>
     <link rel="icon" href="/favicon.svg" />
     <link rel="stylesheet" href="/base.css" />
     <link rel="stylesheet" href="/admin/editor.css" />
@@ -12,7 +12,7 @@
   <body>
     <header>
       <a href="/" class="logo">open<span class="logo-accent">Byte</span></a>
-      <span data-copy="studio">Theme studio</span>
+      <span data-copy="studio">Administration</span>
       <button id="lock" hidden data-copy="lock">Lock</button>
     </header>
     <main>
@@ -22,13 +22,17 @@
           <path d="M7 46 24 20l10 15 7-10 16 21M17 31l6 1 4-4 4 2"/>
           <circle cx="41" cy="16" r="4"/>
         </svg>
-        <h1 data-copy="studio">Theme studio</h1>
-        <p data-copy="intro">Manage the appearance of this openByte server.</p>
+        <h1 data-copy="studio">Administration</h1>
+        <p data-copy="intro">Manage the appearance and settings of this openByte server.</p>
         <label for="token" data-copy="token">Admin token</label>
         <input id="token" type="password" required autocomplete="off" spellcheck="false" autocapitalize="off" />
-        <button class="primary" data-copy="unlock">Unlock studio</button>
+        <button class="primary" data-copy="unlock">Unlock admin panel</button>
         <p role="alert" id="loginError"></p>
       </form>
+      <nav id="sections" hidden>
+        <button id="appearanceTab" aria-controls="studio" aria-pressed="true" data-copy="appearance">Appearance</button>
+        <button id="settingsTab" aria-controls="settings" aria-pressed="false" data-copy="settings">Server settings</button>
+      </nav>
       <div id="studio" hidden>
         <div class="headline">
           <h1 data-copy="appearance">Appearance</h1>
@@ -87,12 +91,26 @@
             </div>
           </section>
           <div class="actions">
-            <button type="button" id="reset" data-copy="reset">Reset server</button>
+            <button type="button" id="reset" data-copy="reset">Reset theme</button>
             <p id="status" role="status"></p>
             <button id="save" class="primary" disabled data-copy="save">Publish theme</button>
           </div>
         </form>
       </div>
+      <form id="settings" hidden autocomplete="off">
+        <div class="headline">
+          <h1 data-copy="settings">Server settings</h1>
+          <span id="settingsSource"></span>
+        </div>
+        <p data-copy="settingsIntro">Changes apply to everyone on this server. Each field inherits its deployment default until you change it.</p>
+        <fieldset id="settingsFields"></fieldset>
+        <div class="actions">
+          <button type="button" id="resetSettings" disabled data-copy="resetSettings">Restore defaults</button>
+          <p id="settingsStatus" role="status"></p>
+          <button type="button" id="reloadSettings" hidden>Load latest settings</button>
+          <button class="primary" id="saveSettings" disabled data-copy="saveSettings">Save settings</button>
+        </div>
+      </form>
     </main>
   </body>
 </html>

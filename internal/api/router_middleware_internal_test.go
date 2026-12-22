@@ -188,7 +188,7 @@ func TestRateLimitedAccessLogIP(t *testing.T) {
 		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
 		RateLimitPerIP: 1, GlobalRateLimit: 2,
 	}
-	r := &Router{clientIPResolver: NewClientIPResolver(cfg), limiter: NewRateLimiter(cfg)}
+	r := newLimitedTestRouter(cfg)
 	limited := r.applyRateLimit(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -236,7 +236,7 @@ func TestRateLimitGlobalRefillBoundary(t *testing.T) {
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			cfg := &config.Config{RateLimitPerIP: tc.rate, GlobalRateLimit: tc.rate}
-			r := &Router{limiter: NewRateLimiter(cfg), clientIPResolver: NewClientIPResolver(cfg)}
+			r := newLimitedTestRouter(cfg)
 			h := r.applyRateLimit(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusNoContent)
 			})
@@ -313,7 +313,7 @@ func TestRateLimitDoesNotRetainProxyHeader(t *testing.T) {
 		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
 		RateLimitPerIP: 1, GlobalRateLimit: 10,
 	}
-	r := &Router{clientIPResolver: NewClientIPResolver(cfg), limiter: NewRateLimiter(cfg)}
+	r := newLimitedTestRouter(cfg)
 	check := func(source, ip string) {
 		t.Helper()
 		base, ptr := reflect.ValueOf(chain).Pointer(), reflect.ValueOf(ip).Pointer()
@@ -345,11 +345,11 @@ func TestRateLimitDoesNotRetainProxyHeader(t *testing.T) {
 		}
 		check("log", logged)
 	}
-	denials := r.limiter.denials.Load()
-	if len(r.limiter.ipLimits) != 1 || denials == nil {
+	denials := r.live.Load().limiter.denials.Load()
+	if len(r.live.Load().limiter.ipLimits) != 1 || denials == nil {
 		t.Fatal("expected a client bucket and a cached denial")
 	}
-	for ip := range r.limiter.ipLimits {
+	for ip := range r.live.Load().limiter.ipLimits {
 		check("bucket", ip)
 	}
 	check("denial", denials.first.ip)
@@ -405,7 +405,7 @@ func TestCanonicalClientIPv6(t *testing.T) {
 			if got := resolver.FromRequest(req); got != want {
 				t.Errorf("header %q resolved to %q, want %q", header, got, want)
 			}
-			if got := string(router.appendPingJSON(nil, req)); got != pingPrefix+want+`"}` {
+			if got := string(router.appendPingJSON(nil, req, "")); got != pingPrefix+want+`"}` {
 				t.Errorf("header %q produced ping %q, want IP %q", header, got, want)
 			}
 			if _, literal := resolver.addrFromRequest(req); literal != "" && literal != header {
@@ -530,7 +530,7 @@ func BenchmarkRateLimitedAccessLog(b *testing.B) {
 				TrustProxyHeaders: tc.forwarded != "", TrustedProxyCIDRs: []string{"192.0.2.0/24"},
 				RateLimitPerIP: 100_000_000, GlobalRateLimit: 100_000_000,
 			}
-			r := &Router{clientIPResolver: NewClientIPResolver(cfg), limiter: NewRateLimiter(cfg)}
+			r := newLimitedTestRouter(cfg)
 			served := 0
 			h := r.LoggingMiddleware(r.applyRateLimit(func(w http.ResponseWriter, _ *http.Request) {
 				served++
@@ -556,9 +556,9 @@ func BenchmarkRateLimitRejection(b *testing.B) {
 		TrustProxyHeaders: true, TrustedProxyCIDRs: []string{"192.0.2.0/24"},
 		RateLimitPerIP: 1, GlobalRateLimit: 1,
 	}
-	r := &Router{limiter: NewRateLimiter(cfg), clientIPResolver: NewClientIPResolver(cfg)}
-	r.limiter.globalLastRefill = time.Now().Add(time.Hour)
-	r.limiter.Allow("198.51.100.1")
+	r := newLimitedTestRouter(cfg)
+	r.live.Load().limiter.globalLastRefill = time.Now().Add(time.Hour)
+	r.live.Load().limiter.Allow("198.51.100.1")
 	h := r.applyRateLimit(func(http.ResponseWriter, *http.Request) {
 		b.Fatal("unexpected admission")
 	})
@@ -687,4 +687,10 @@ func TestAccessLogPolicy(t *testing.T) {
 			})
 		})
 	}
+}
+
+func newLimitedTestRouter(cfg *config.Config) *Router {
+	r := &Router{clientIPResolver: NewClientIPResolver(cfg)}
+	r.live.Store(&serverSnapshot{limiter: NewRateLimiter(cfg)})
+	return r
 }
