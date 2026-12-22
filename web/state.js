@@ -34,6 +34,8 @@ export const elements = {};
 export function initElements() {
   elements.idleState = document.getElementById("idleState");
   elements.testingState = document.getElementById("testingState");
+  elements.testingLandscape =
+    elements.testingState?.querySelector(".landscape") || null;
   elements.resultsState = document.getElementById("resultsState");
   elements.startBtn = document.getElementById("startBtn");
   elements.speedNumber = document.getElementById("speedNumber");

@@ -17,6 +17,15 @@ moves both mist layers on the same 50 ms tick. This keeps the original
 blends the scene. The savings depend on display refresh rate and whether
 the browser uses hardware acceleration.
 
+During active measurement, the instrument ring pulse animates `transform`
+and `opacity` instead of SVG `stroke-width`, and the determinate arc skips
+continuous `stroke-dasharray` and `filter` transitions across 100–200 ms
+updates. `ui.js` scopes `--instrument-glow-size` to `#progressRing` and
+`--phase-progress` to `.landscape` and the active phase step rather than
+`#testingState`, isolates `#progressMeter` with `contain: strict`, and
+caches sparkline dimensions, stroke colors and gradients while measuring
+before style writes.
+
 The first stream of each ramp and measurement window starts on a microtask.
 This avoids browser delays on nested zero-length timers. Later streams
 keep their 20 ms stagger, capped at 250 ms from the start of the window.

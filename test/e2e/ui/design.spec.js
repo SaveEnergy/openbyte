@@ -362,4 +362,69 @@ test.describe("brand and localized layout", () => {
     await page.locator("#cancelBtn").click();
     await expect(page.locator("#startBtn")).toBeEnabled();
   });
+
+  test("scopes live progress and glow properties off #testingState and clears on phase transitions", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const result = await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      const testingState = document.getElementById("testingState");
+      const progressRing = document.getElementById("progressRing");
+      const landscape = testingState.querySelector(".landscape");
+      const dlStep = document.getElementById("phaseStepDownload");
+      const ulStep = document.getElementById("phaseStepUpload");
+
+      ui.showState("testing");
+      ui.setActivePhaseStep("download");
+      ui.updateTestType("test.phase.download", "downloading", "↓");
+      ui.updateProgress(62.5);
+      ui.updateSpeed(250, "download");
+
+      const duringDownload = {
+        rootPhase: testingState.style.getPropertyValue("--phase-progress"),
+        rootGlow: testingState.style.getPropertyValue("--instrument-glow-size"),
+        rootOpacity: testingState.style.getPropertyValue("--instrument-opacity"),
+        ringGlow: progressRing.style.getPropertyValue("--instrument-glow-size"),
+        landscapePhase: landscape.style.getPropertyValue("--phase-progress"),
+        dlStepPhase: dlStep.style.getPropertyValue("--phase-progress"),
+      };
+
+      ui.setActivePhaseStep("upload");
+      ui.updateProgress(25);
+      const duringUpload = {
+        dlStepCleared: dlStep.style.getPropertyValue("--phase-progress"),
+        ulStepPhase: ulStep.style.getPropertyValue("--phase-progress"),
+        landscapePhase: landscape.style.getPropertyValue("--phase-progress"),
+      };
+
+      ui.resetProgress();
+      const afterReset = {
+        ringGlow: progressRing.style.getPropertyValue("--instrument-glow-size"),
+        ulStepCleared: ulStep.style.getPropertyValue("--phase-progress"),
+        landscapeCleared: landscape.style.getPropertyValue("--phase-progress"),
+      };
+
+      return { duringDownload, duringUpload, afterReset };
+    });
+
+    expect(result.duringDownload).toEqual({
+      rootPhase: "",
+      rootGlow: "",
+      rootOpacity: "",
+      ringGlow: "45px",
+      landscapePhase: "0.625",
+      dlStepPhase: "0.625",
+    });
+    expect(result.duringUpload).toEqual({
+      dlStepCleared: "",
+      ulStepPhase: "0.250",
+      landscapePhase: "0.250",
+    });
+    expect(result.afterReset).toEqual({
+      ringGlow: "",
+      ulStepCleared: "",
+      landscapeCleared: "",
+    });
+  });
 });

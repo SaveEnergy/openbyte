@@ -258,6 +258,10 @@
   z-index: 1;
 }
 
+#progressMeter {
+  contain: strict;
+}
+
 .instrument-ring {
   position: relative;
   width: 100%;
@@ -316,10 +320,7 @@
   transform-origin: 100px 100px;
   transform: rotate(-90deg);
   filter: drop-shadow(0 0 var(--instrument-glow-size) var(--instrument-color));
-  transition:
-    stroke var(--motion-duration-medium) ease,
-    filter var(--motion-duration-medium) ease,
-    stroke-dasharray var(--motion-duration-base) linear;
+  transition: stroke var(--motion-duration-medium) ease;
   animation: instrumentArcBreathe 1.6s ease-in-out infinite;
 }
 

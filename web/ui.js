@@ -43,41 +43,87 @@ function getToastElements(isError) {
   };
 }
 
+const RING_CIRCUMFERENCE_STR = RING_CIRCUMFERENCE.toFixed(1);
+let lastGlowSize = "";
+let lastPhaseProgress = "";
+let lastMeterValue = -1;
+let lastArcLength = "";
+let lastSpeedText = "";
+let lastSpeedUnit = "";
+let lastSpeedClass = "";
+
 function setInstrumentActivity(speed, direction) {
-  if (!elements.testingState) return;
+  const target = elements.progressRing || elements.testingState;
+  if (!target) return;
 
   const normalized =
     direction === "latency"
       ? Math.max(0.1, Math.min(1, 1 - speed / 180))
       : Math.max(0.08, Math.min(1, Math.log10(speed + 1) / 3));
 
-  const glowSize = 18 + normalized * 34;
-  elements.testingState.style.setProperty(
-    "--instrument-glow-size",
-    `${glowSize.toFixed(0)}px`,
-  );
-  elements.testingState.style.setProperty(
-    "--instrument-opacity",
-    (0.32 + normalized * 0.3).toFixed(2),
-  );
+  const glowSize = `${(18 + normalized * 34).toFixed(0)}px`;
+  if (glowSize !== lastGlowSize) {
+    lastGlowSize = glowSize;
+    target.style.setProperty("--instrument-glow-size", glowSize);
+  }
 }
 
 /* ---- Live sparkline ---- */
 
-const sparkline = { samples: [], direction: "download" };
+const sparkline = {
+  samples: [],
+  direction: "download",
+  canvas: null,
+  ctx: null,
+  ratio: 0,
+  sized: false,
+  color: "",
+  colorKey: "",
+  shade: null,
+  shadeColor: "",
+  shadeHeight: 0,
+  observer: null,
+};
 // In URL mode only, keep the completed download line until upload finishes.
 const showTraces =
   new URLSearchParams(globalThis.location?.search).get("traces") === "1";
 let downloadTrace;
 
+function attachSparklineObserver(canvas) {
+  if (sparkline.canvas === canvas) return;
+  sparkline.observer?.disconnect();
+  sparkline.canvas = canvas;
+  sparkline.ctx = canvas.getContext("2d");
+  sparkline.sized = false;
+  sparkline.color = "";
+  sparkline.colorKey = "";
+  sparkline.shade = null;
+  if (typeof ResizeObserver === "function") {
+    sparkline.observer = new ResizeObserver(() => {
+      sparkline.sized = false;
+    });
+    sparkline.observer.observe(canvas);
+  }
+}
+
 function sparklineColorFor(direction, element) {
+  const root = globalThis.document?.documentElement;
+  const theme = root?.dataset?.theme || "";
+  const key = `${direction}|${theme}`;
+  if (sparkline.color && sparkline.colorKey === key) {
+    return sparkline.color;
+  }
   const property =
     direction === "upload" ? "--upload-color" : "--download-color";
-  return getComputedStyle(element).getPropertyValue(property).trim();
+  const color = getComputedStyle(element).getPropertyValue(property).trim();
+  sparkline.color = color;
+  sparkline.colorKey = key;
+  return color;
 }
 
 function ensureSparklineScale(canvas) {
   const ratio = globalThis.devicePixelRatio || 1;
+  if (sparkline.sized && sparkline.ratio === ratio) return;
   const cssWidth = canvas.clientWidth;
   const cssHeight = canvas.clientHeight;
   if (cssWidth <= 0 || cssHeight <= 0) return;
@@ -87,13 +133,34 @@ function ensureSparklineScale(canvas) {
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
+    sparkline.shade = null;
   }
+  sparkline.ratio = ratio;
+  sparkline.sized = true;
+}
+
+function sparklineShade(ctx, color, height) {
+  if (
+    sparkline.shade &&
+    sparkline.shadeColor === color &&
+    sparkline.shadeHeight === height
+  ) {
+    return sparkline.shade;
+  }
+  const shade = ctx.createLinearGradient(0, 0, 0, height);
+  shade.addColorStop(0, color);
+  shade.addColorStop(1, "transparent");
+  sparkline.shade = shade;
+  sparkline.shadeColor = color;
+  sparkline.shadeHeight = height;
+  return shade;
 }
 
 function drawSparkline() {
   const canvas = elements.speedSparkline;
   if (!canvas || typeof canvas.getContext !== "function") return;
-  const ctx = canvas.getContext("2d");
+  attachSparklineObserver(canvas);
+  const ctx = sparkline.ctx;
   if (!ctx) return;
   ensureSparklineScale(canvas);
 
@@ -103,7 +170,10 @@ function drawSparkline() {
 
   const samples = sparkline.samples;
   if (samples.length < 2) return;
-  const max = Math.max(...samples);
+  let max = 0;
+  for (let i = 0; i < samples.length; i++) {
+    if (samples[i] > max) max = samples[i];
+  }
   if (max <= 0) return;
   const color = sparklineColorFor(sparkline.direction, canvas);
 
@@ -130,10 +200,7 @@ function drawSparkline() {
   ctx.lineTo(padding + (samples.length - 1) * stepX, height);
   ctx.lineTo(padding, height);
   ctx.closePath();
-  const shade = ctx.createLinearGradient(0, 0, 0, height);
-  shade.addColorStop(0, ctx.strokeStyle);
-  shade.addColorStop(1, "transparent");
-  ctx.fillStyle = shade;
+  ctx.fillStyle = sparklineShade(ctx, ctx.strokeStyle, height);
   ctx.globalAlpha = 0.28;
   ctx.fill();
   ctx.globalAlpha = 1;
@@ -146,6 +213,10 @@ function drawSparkline() {
 
 export function resetSparkline() {
   sparkline.samples = [];
+  sparkline.sized = false;
+  sparkline.color = "";
+  sparkline.colorKey = "";
+  sparkline.shade = null;
   drawSparkline();
 }
 
@@ -161,7 +232,11 @@ function recordSparklinePoint(speed, direction) {
 
 /* ---- Phase stepper ---- */
 
+let activePhaseStep = null;
+
 export function resetPhaseSteps() {
+  activePhaseStep?.style.removeProperty("--phase-progress");
+  activePhaseStep = null;
   for (const phase of PHASE_ORDER) {
     const step = elements.phaseSteps?.[phase];
     const value = elements.phaseValues?.[phase];
@@ -173,6 +248,9 @@ export function resetPhaseSteps() {
 export function setActivePhaseStep(activePhase) {
   const activeIndex = PHASE_ORDER.indexOf(activePhase);
   if (activeIndex === -1) return;
+  activePhaseStep?.style.removeProperty("--phase-progress");
+  activePhaseStep = null;
+  lastPhaseProgress = "";
   PHASE_ORDER.forEach((phase, index) => {
     const step = elements.phaseSteps?.[phase];
     if (!step) return;
@@ -180,6 +258,7 @@ export function setActivePhaseStep(activePhase) {
       step.dataset.status = "done";
     } else if (index === activeIndex) {
       step.dataset.status = "active";
+      activePhaseStep = step;
     } else {
       step.dataset.status = "pending";
     }
@@ -199,54 +278,83 @@ export function updateSpeed(speed, direction) {
   if (typeof speed !== "number" || !Number.isFinite(speed) || speed < 0)
     speed = 0;
   if (!elements.speedNumber || !elements.speedUnit) return;
-  setInstrumentActivity(speed, direction);
+  // Measure/draw canvas before mutating styles to avoid forced sync layout.
   recordSparklinePoint(speed, direction);
+  setInstrumentActivity(speed, direction);
 
-  let displaySpeed, unit;
+  let displaySpeed, unit, className;
 
   if (direction === "latency") {
     displaySpeed = formatNumber(speed, { maximumFractionDigits: 0 });
     unit = "ms";
-    elements.speedNumber.className = "speed-number measuring";
+    className = "speed-number measuring";
   } else {
     ({ value: displaySpeed, unit } = formatSpeed(speed));
-    elements.speedNumber.className =
+    className =
       "speed-number " +
       (direction === "download" ? "downloading" : "uploading");
   }
 
-  elements.speedNumber.textContent = displaySpeed;
-  elements.speedUnit.textContent = unit;
+  if (className !== lastSpeedClass) {
+    lastSpeedClass = className;
+    elements.speedNumber.className = className;
+  }
+  if (displaySpeed !== lastSpeedText) {
+    lastSpeedText = displaySpeed;
+    elements.speedNumber.textContent = displaySpeed;
+  }
+  if (unit !== lastSpeedUnit) {
+    lastSpeedUnit = unit;
+    elements.speedUnit.textContent = unit;
+  }
 }
 
 export function updateProgress(progress) {
   const clamped = Math.min(100, Math.max(0, progress));
-  elements.testingState?.style.setProperty("--phase-progress", String(clamped / 100));
+  const phaseProgress = (clamped / 100).toFixed(3);
+  if (phaseProgress !== lastPhaseProgress) {
+    lastPhaseProgress = phaseProgress;
+    elements.testingLandscape?.style.setProperty(
+      "--phase-progress",
+      phaseProgress,
+    );
+    activePhaseStep?.style.setProperty("--phase-progress", phaseProgress);
+  }
 
   if (elements.progressMeter) {
-    elements.progressMeter.value = clamped;
+    const rounded = Math.round(clamped);
+    if (rounded !== lastMeterValue) {
+      lastMeterValue = rounded;
+      elements.progressMeter.value = rounded;
+    }
   }
   if (elements.progressRing) {
-    const arcLength = (clamped / 100) * RING_CIRCUMFERENCE;
-    elements.progressRing.style.strokeDasharray = `${arcLength.toFixed(1)} ${RING_CIRCUMFERENCE.toFixed(1)}`;
+    const arcLength = ((clamped / 100) * RING_CIRCUMFERENCE).toFixed(1);
+    if (arcLength !== lastArcLength) {
+      lastArcLength = arcLength;
+      elements.progressRing.style.strokeDasharray = `${arcLength} ${RING_CIRCUMFERENCE_STR}`;
+    }
   }
 }
 
 export function resetProgress() {
   if (!elements.speedNumber) return;
+  lastGlowSize = "";
+  lastPhaseProgress = "";
+  lastMeterValue = 0;
+  lastArcLength = "0";
+  lastSpeedText = "0";
   if (elements.progressMeter) {
     elements.progressMeter.value = 0;
     elements.progressMeter.textContent = t("test.progressText");
     elements.progressMeter.setAttribute("aria-label", t("test.progressAria"));
   }
   if (elements.progressRing) {
-    elements.progressRing.style.strokeDasharray = `0 ${RING_CIRCUMFERENCE.toFixed(1)}`;
+    elements.progressRing.style.strokeDasharray = `0 ${RING_CIRCUMFERENCE_STR}`;
+    elements.progressRing.style.removeProperty("--instrument-glow-size");
   }
-  if (elements.testingState) {
-    elements.testingState.style.removeProperty("--instrument-glow-size");
-    elements.testingState.style.removeProperty("--instrument-opacity");
-    elements.testingState.style.removeProperty("--phase-progress");
-  }
+  elements.testingLandscape?.style.removeProperty("--phase-progress");
+  activePhaseStep?.style.removeProperty("--phase-progress");
   elements.speedNumber.textContent = "0";
 }
 
@@ -267,10 +375,12 @@ export function updateTestType(key, className, icon) {
   if (phaseChanged) {
     // Only reset the live displays on a real phase transition; ramp windows
     // within a phase re-label without wiping the current reading.
+    lastSpeedText = "0";
     elements.speedNumber.textContent = "0";
     if (elements.speedUnit) {
-      elements.speedUnit.textContent =
-        className === "measuring" ? "ms" : "Mbps";
+      const unit = className === "measuring" ? "ms" : "Mbps";
+      lastSpeedUnit = unit;
+      elements.speedUnit.textContent = unit;
     }
     if (
       showTraces &&
@@ -289,7 +399,9 @@ export function updateTestType(key, className, icon) {
         "instrument-ring-arc " + className,
       );
     }
-    elements.speedNumber.className = "speed-number " + className;
+    const speedClass = "speed-number " + className;
+    lastSpeedClass = speedClass;
+    elements.speedNumber.className = speedClass;
   }
 }
 

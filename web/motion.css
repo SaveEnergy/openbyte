@@ -48,11 +48,11 @@
   0%,
   100% {
     opacity: 0.05;
-    stroke-width: 14;
+    transform: scale(0.975);
   }
   50% {
     opacity: 0.14;
-    stroke-width: 22;
+    transform: scale(1.025);
   }
 }
 
