@@ -7,7 +7,9 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,9 +22,10 @@ import (
 const immutableCache = "public, max-age=31536000, immutable"
 
 type webRootAsset struct {
-	date   webRootDate
-	gzipMu sync.Mutex
-	gzip   atomic.Pointer[gzipFileVersion]
+	localPath string
+	date      webRootDate
+	gzipMu    sync.Mutex
+	gzip      atomic.Pointer[gzipFileVersion]
 }
 
 // Publish immutable bytes and their metadata together after compression succeeds.
@@ -163,14 +166,32 @@ type staticAssetHandler struct {
 	webFiles map[string]*webRootAsset
 }
 
+func (a *webRootAsset) open(root http.FileSystem, name string) (http.File, error) {
+	if a.localPath != "" {
+		return os.Open(a.localPath)
+	}
+	return root.Open(name)
+}
+
 func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
 	release := embeddedRelease()
 	if webFS != nil {
 		// Freeze the allowlist at setup. No request path can add an entry.
 		files := make([]webRootAsset, len(release.files))
 		allowed := make(map[string]*webRootAsset, len(files))
+		dir, disk := webFS.(http.Dir)
 		for name := range release.files {
-			allowed[name] = &files[len(allowed)]
+			asset := &files[len(allowed)]
+			if disk {
+				// Only embedded names reach the filesystem. Cache the path
+				// and keep opening and statting the file on each request.
+				local, err := filepath.Localize(name)
+				if err != nil {
+					continue
+				}
+				asset.localPath = filepath.Join(string(dir), local)
+			}
+			allowed[name] = asset
 		}
 		return &staticAssetHandler{webFS: webFS, webFiles: allowed}
 	}
@@ -274,7 +295,7 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		http.NotFound(w, r)
 		return
 	}
-	f, err := h.webFS.Open(name)
+	f, err := asset.open(h.webFS, name)
 	if err != nil {
 		http.NotFound(w, r)
 		return

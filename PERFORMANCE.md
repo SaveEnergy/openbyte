@@ -345,9 +345,12 @@ files whose compressed responses are already cached.
 `BenchmarkWebRootResponse` includes opening the file and checking its metadata.
 It measures 304 and 412 responses with an empty gzip cache, a cached gzip
 GET, identity GETs with and without a stale date, and a 4 KiB range.
-The server opens and checks the file on every request. Each allowlisted
-`WEB_ROOT` path reuses its formatted HTTP date while the modification
-second stays the same. The date lock covers only formatting and comparison.
+At setup the router builds a native path under `WEB_ROOT` for each
+allowlisted embedded name. This uses a little extra memory per router
+and avoids joining paths on each request. The server still opens and
+checks the file on every request. Each file reuses its formatted HTTP date
+while the modification second stays the same. The date lock covers only
+formatting and comparison.
 Gzip invalidation still checks file size and the full timestamp.
 When `If-Modified-Since` exactly
 matches the current file's HTTP date and no other precondition competes,

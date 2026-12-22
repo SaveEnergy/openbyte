@@ -913,6 +913,12 @@ func TestStaticAssetHandlerRefreshesWebRootGzip(t *testing.T) {
 	if got == nil || got.size != int64(len(third)) || !got.modTime.Equal(newModTime) || !bytes.Equal(got.data, thirdRec.Body.Bytes()) {
 		t.Fatal("cache does not hold the current file version")
 	}
+	if err := os.Remove(assetPath); err != nil {
+		t.Fatal(err)
+	}
+	if rec := serveStaticRequest(h, http.MethodGet, "/openbyte.js", "gzip", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("removed WEB_ROOT file returned %d, want 404", rec.Code)
+	}
 }
 
 func serveStaticRequest(h http.Handler, method, target, acceptEncoding, byteRange string) *httptest.ResponseRecorder {
