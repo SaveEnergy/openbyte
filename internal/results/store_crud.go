@@ -21,20 +21,21 @@ const (
 )
 
 // modernc builds metadata and copies text per column on every lookup.
-// Keep the measurements numeric and created_at typed. Return one string
-// for the grade and addresses, prefixed with the byte lengths of the
-// grade and IPv4. Their API limits (5 and 45) fit in one UTF-8 byte each.
-// This preserves embedded NULs without processing the server name.
+// Keep measurements and created_at typed. Return a lone server name
+// directly unless it starts with NUL. Packed text starts with NUL, then
+// three byte lengths (grade, IPv4, IPv6), those fields and the name.
+// The API limits (5, 45, 45) fit in single-byte UTF-8 characters.
 const (
 	lookupMetrics = `SELECT +download_mbps AS d, +upload_mbps AS u, +latency_ms AS l,
 		+jitter_ms AS j, +loaded_latency_ms AS b, `
 	lookupByID      = `, created_at AS t FROM results WHERE id = ?`
 	lookupResultSQL = lookupMetrics + `
 		CASE WHEN bufferbloat_grade = '' AND ipv4 = '' AND ipv6 = ''
-			THEN '' ELSE concat(
-				char(octet_length(bufferbloat_grade), octet_length(ipv4)),
-				bufferbloat_grade, ipv4, ipv6)
-		END AS g, +server_name AS s` + lookupByID
+			AND (server_name = '' OR unicode(server_name) > 0)
+			THEN server_name ELSE concat(
+				char(0, octet_length(bufferbloat_grade), octet_length(ipv4), octet_length(ipv6)),
+				bufferbloat_grade, ipv4, ipv6, server_name)
+		END AS s` + lookupByID
 	lookupSeparateSQL = lookupMetrics + `bufferbloat_grade AS g, ipv4 AS "4", ipv6 AS "6", server_name AS s` + lookupByID
 )
 
@@ -317,17 +318,19 @@ func (s *Store) lookupResult(ctx context.Context, id string) (*Result, error) {
 	if err != nil || r == nil || s.separateText {
 		return r, err
 	}
-	text := r.BufferbloatGrade
-	if text == "" {
+	text := r.ServerName
+	if text == "" || text[0] != 0 {
 		return r, nil
 	}
-	if len(text) >= 2 && text[0] < 128 && text[1] < 128 {
-		endGrade := 2 + int(text[0])
-		endIPv4 := endGrade + int(text[1])
-		if endIPv4 <= len(text) {
-			r.BufferbloatGrade = text[2:endGrade]
+	if len(text) >= 4 && text[1] < 128 && text[2] < 128 && text[3] < 128 {
+		endGrade := 4 + int(text[1])
+		endIPv4 := endGrade + int(text[2])
+		endIPv6 := endIPv4 + int(text[3])
+		if endIPv6 <= len(text) {
+			r.BufferbloatGrade = text[4:endGrade]
 			r.IPv4 = text[endGrade:endIPv4]
-			r.IPv6 = text[endIPv4:]
+			r.IPv6 = text[endIPv4:endIPv6]
+			r.ServerName = text[endIPv6:]
 			return r, nil
 		}
 	}
@@ -356,7 +359,7 @@ func scanResult(rows *sql.Rows, id string, separateText bool) (*Result, error) {
 			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.IPv4, &r.IPv6, &r.ServerName, &r.CreatedAt)
 	} else {
 		err = rows.Scan(&r.DownloadMbps, &r.UploadMbps, &r.LatencyMs, &r.JitterMs,
-			&r.LoadedLatencyMs, &r.BufferbloatGrade, &r.ServerName, &r.CreatedAt)
+			&r.LoadedLatencyMs, &r.ServerName, &r.CreatedAt)
 	}
 	if err != nil {
 		return nil, err

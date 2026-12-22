@@ -69,9 +69,13 @@ func TestStoreGetPreservesTextBoundaries(t *testing.T) {
 		{BufferbloatGrade: "\x00", IPv4: "a\x00b", IPv6: "\t\n", ServerName: "\x00North\x00"},
 		{BufferbloatGrade: `","`, IPv4: `\u0000`, IPv6: `\`, ServerName: `["a","b","c","d"]`},
 		{ServerName: "invalid \xff with a quote \""},
+		// A name alone can look exactly like a packed grade and addresses.
+		{ServerName: "\x00\x01\x02\x03ABCDEFNorth"},
+		{ServerName: "North\x00West"},
 		{BufferbloatGrade: "å", IPv4: "München", IPv6: "東京", ServerName: "🛰"},
 		{BufferbloatGrade: strings.Repeat("x", 128), IPv4: "after"},
 		{IPv4: strings.Repeat("ü", 64), IPv6: "after"},
+		{IPv6: strings.Repeat("ü", 63) + "x", ServerName: "\x00after"},
 		{IPv6: strings.Repeat("x", 128), ServerName: "after"},
 		{IPv4: strings.Repeat("x", 45), IPv6: strings.Repeat("y", 45), ServerName: strings.Repeat("ü", 100)},
 	} {
