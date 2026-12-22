@@ -318,16 +318,41 @@ func BenchmarkAdminTheme(b *testing.B) {
 	b.Run("get", func(b *testing.B) {
 		req := httptest.NewRequest(http.MethodGet, themeAPI, nil)
 		var w adminBenchWriter
-		s.read(&w, req)
+		r.readTheme(&w, req)
 		want := bytes.Clone(w.buf.Bytes())
 		b.ReportAllocs()
 		for b.Loop() {
 			clear(w.hdr)
 			w.buf.Reset()
-			s.read(&w, req)
+			r.readTheme(&w, req)
 		}
 		if !bytes.Equal(w.buf.Bytes(), want) || !bytes.Contains(want, []byte(`"presets"`)) {
 			b.Fatal("incorrect theme response")
+		}
+	})
+	b.Run("getPreview", func(b *testing.B) {
+		for _, preset := range s.presets[:2] {
+			b.Run(preset.Name, func(b *testing.B) {
+				snap, err := s.render(preset, s.defaults.logos)
+				if err != nil {
+					b.Fatal(err)
+				}
+				s.active.Store(snap)
+				b.Cleanup(func() { s.active.Store(s.defaults) })
+				req := httptest.NewRequest(http.MethodGet, themeAPI+"?preview=1", nil)
+				var w adminBenchWriter
+				r.readTheme(&w, req)
+				want := bytes.Clone(w.buf.Bytes())
+				b.ReportAllocs()
+				for b.Loop() {
+					clear(w.hdr)
+					w.buf.Reset()
+					r.readTheme(&w, req)
+				}
+				if !bytes.Equal(w.buf.Bytes(), want) || !bytes.Contains(want, []byte(`"css":`)) {
+					b.Fatal("incorrect preview theme response")
+				}
+			})
 		}
 	})
 	b.Run("put", func(b *testing.B) {

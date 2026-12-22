@@ -57,7 +57,7 @@ func (r *Router) registerAdmin(mux *http.ServeMux) {
 		"/admin/logos.js":    "admin/logos.js",
 		"/admin/editor.css":  "admin/editor.css",
 	} {
-		mux.HandleFunc("GET "+route, guard(adminFile(file)))
+		mux.HandleFunc("GET "+route, guard(adminFile(file, s.embedded)))
 	}
 	protect := func(next http.HandlerFunc) http.HandlerFunc {
 		return guard(func(w http.ResponseWriter, req *http.Request) {
@@ -85,7 +85,7 @@ func (r *Router) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+settingsAPI, protect(r.adminSettings))
 	mux.HandleFunc("PUT "+settingsAPI, protect(r.adminSettings))
 	mux.HandleFunc("DELETE "+settingsAPI, protect(r.adminSettings))
-	mux.HandleFunc("GET "+themeAPI, protect(s.read))
+	mux.HandleFunc("GET "+themeAPI, protect(r.readTheme))
 	mux.HandleFunc("PUT "+themeAPI, protect(r.updateTheme))
 	mux.HandleFunc("DELETE "+themeAPI, protect(r.updateTheme))
 	mux.HandleFunc("POST "+themeAPI+"/preview", protect(r.updateTheme))
@@ -93,11 +93,15 @@ func (r *Router) registerAdmin(mux *http.ServeMux) {
 
 // Share the static gzip and range handling without registering public paths.
 // The admin guard supplies Cache-Control and checks transport before loading.
-func adminFile(file string) http.HandlerFunc {
+func adminFile(file string, embedded bool) http.HandlerFunc {
 	load := sync.OnceValue(func() *embeddedAsset {
 		data, err := web.ThemeFiles.ReadFile(file)
 		if err != nil {
 			return nil
+		}
+		if embedded && file == "admin/index.html" {
+			data = bytes.Replace(data, []byte(`data-style="/site.css"`),
+				[]byte(`data-style="`+embeddedRelease().url("site.css")+`"`), 1)
 		}
 		asset := newEmbeddedAsset(file, data, "")
 		return &asset
@@ -132,11 +136,38 @@ func adminError(w http.ResponseWriter, message string, status int) {
 	respondJSON(w, errorResponse{Error: message}, status)
 }
 
-func (s *siteThemes) read(w http.ResponseWriter, _ *http.Request) {
-	s.respond(w, s.active.Load())
+func (r *Router) readTheme(w http.ResponseWriter, req *http.Request) {
+	r.respondTheme(w, req, r.themes.active.Load())
 }
 
-func (s *siteThemes) respond(w http.ResponseWriter, active *themeSnapshot) {
+func (r *Router) respondTheme(w http.ResponseWriter, req *http.Request, active *themeSnapshot) {
+	if wantsThemePreview(req) {
+		r.themes.writeState(w, active, true, r.activeThemeCSS(active))
+		return
+	}
+	r.themes.writeState(w, active, false, nil)
+}
+
+func (r *Router) activeThemeCSS(active *themeSnapshot) []byte {
+	css := active.css
+	if r.live.Load().settings.Active.ImpressumURL != "" {
+		css = active.withImpressum()
+	}
+	return css.identity.data
+}
+
+func wantsThemePreview(req *http.Request) bool {
+	switch req.URL.RawQuery {
+	case "":
+		return false
+	case "preview=1":
+		return true
+	default:
+		return req.URL.Query().Get("preview") == "1"
+	}
+}
+
+func (s *siteThemes) writeState(w http.ResponseWriter, active *themeSnapshot, includeCSS bool, css []byte) {
 	// Classic depends on deployment colors. Share the presets only within
 	// this site, and keep each published palette with its own snapshot.
 	s.presetsOnce.Do(func() { s.presetsJSON, _ = json.Marshal(&s.presets) })
@@ -146,9 +177,17 @@ func (s *siteThemes) respond(w http.ResponseWriter, active *themeSnapshot) {
 		return
 	}
 
-	buf := jsonResponseBuffers.Get().(*bytes.Buffer)
-	// Reserve space for the field names, boolean and quoted logo mode.
-	buf.Grow(len(active.themeJSON) + len(s.presetsJSON) + 64)
+	pool := &jsonResponseBuffers
+	maxCap := maxPooledJSONBytes
+	extra := 64
+	if includeCSS {
+		pool = &previewBuffers
+		maxCap = 32 << 10
+		extra += len(css) + len(css)/8 + 32
+	}
+	buf := pool.Get().(*bytes.Buffer)
+	// Reserve space for the field names, boolean, quoted logo mode and optional CSS.
+	buf.Grow(len(active.themeJSON) + len(s.presetsJSON) + extra)
 	data := append(buf.AvailableBuffer(), `{"active":`...)
 	data = append(data, active.themeJSON...)
 	data = append(data, `,"presets":`...)
@@ -157,9 +196,27 @@ func (s *siteThemes) respond(w http.ResponseWriter, active *themeSnapshot) {
 	data = strconv.AppendBool(data, active != s.defaults)
 	data = append(data, `,"logo":`...)
 	data, _ = jsontext.AppendQuote(data, active.logos.mode())
+	if includeCSS {
+		var err error
+		data = append(data, `,"css":`...)
+		data, err = jsontext.AppendQuote(data, css)
+		if err != nil {
+			clear(data)
+			buf.Reset()
+			if buf.Cap() <= maxCap {
+				pool.Put(buf)
+			}
+			adminError(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+	}
 	buf.Write(append(data, '}'))
 	respondEncodedJSON(w, buf.Bytes(), http.StatusOK)
-	releaseJSONBuffer(buf)
+	clear(buf.Bytes())
+	buf.Reset()
+	if buf.Cap() <= maxCap {
+		pool.Put(buf)
+	}
 }
 
 func (r *Router) updateTheme(w http.ResponseWriter, req *http.Request) {
@@ -222,7 +279,7 @@ func (r *Router) updateTheme(w http.ResponseWriter, req *http.Request) {
 	snapshot, err := s.publish(req.Context(), edit)
 	switch err {
 	case nil:
-		s.respond(w, snapshot)
+		r.respondTheme(w, req, snapshot)
 	case errInvalidTheme, errInvalidLogo:
 		adminError(w, err.Error(), http.StatusBadRequest)
 	default:

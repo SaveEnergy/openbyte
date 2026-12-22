@@ -35,6 +35,7 @@ const fields = {
 };
 const title = (name) => name[0].toUpperCase() + name.slice(1);
 let credential;
+let loginController;
 let server;
 let draft;
 let mode = "dark";
@@ -48,7 +49,7 @@ const logos = createLogoEditor((nextMode) => {
   schedulePreview();
 });
 
-const settings = createSettingsEditor((method, body, tag) => request(method, body, "settings", tag), de);
+const settings = createSettingsEditor((method, body, tag) => request(method, body, { resource: "settings", tag }), de);
 function selectSection(showSettings) {
   $("studio").hidden = showSettings;
   $("settings").hidden = !showSettings;
@@ -61,6 +62,7 @@ $("settingsTab").onclick = () => selectSection(true);
 
 function lock() {
   credential = "";
+  loginController?.abort();
   logos.reset();
   if (preview) logos.preview(preview, mode);
   clearTimeout(timer);
@@ -73,15 +75,17 @@ function lock() {
 $("lock").onclick = () => { lock(); $("token").focus(); };
 window.addEventListener("pagehide", lock);
 
-async function request(method, data, resource = "theme", tag) {
-  const path = "/api/v1/admin/" + resource + (method === "POST" ? "/preview" : "");
+async function request(method, data, { resource = "theme", tag, signal, preview } = {}) {
+  const path = "/api/v1/admin/" + resource
+    + (method === "POST" ? "/preview" : "")
+    + (preview ? "?preview=1" : "");
   const body = resource === "theme" && method === "PUT" ? logos.body(data) : JSON.stringify(data);
   const headers = { Authorization: "Bearer " + credential };
   if (tag) headers["If-Match"] = tag;
   if (typeof body === "string") headers["Content-Type"] = "application/json";
   const res = await fetch(path, {
     method, mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-store",
-    headers, body,
+    headers, body, signal,
   });
   if (!res.ok) {
     const message = (await res.json().catch(() => null))?.error;
@@ -102,19 +106,42 @@ function problem(error) {
   return de ? "Anfrage fehlgeschlagen. Bitte erneut versuchen." : "Request failed. Please try again.";
 }
 
+async function fetchLayout(signal) {
+  const response = await fetch("/", { mode: "same-origin", credentials: "omit", redirect: "error", signal });
+  if (!response.ok) throw new Error();
+  return response.text();
+}
+
+function preloadPreviewStyle() {
+  const frame = $("preview");
+  const href = frame.dataset.style;
+  if (!href || !frame.contentDocument) return null;
+  const link = frame.contentDocument.createElement("link");
+  link.rel = "stylesheet";
+  link.href = href;
+  frame.contentDocument.head.append(link);
+  return link;
+}
+
 // Use the public layout and styles in a scriptless, inert frame. No worker,
 // address probes, history entries, or real shared results are created.
-async function preparePreview() {
-  if (sheet) return;
-  const response = await fetch("/", { credentials: "omit", redirect: "error" });
-  if (!response.ok) throw new Error();
-  const source = new DOMParser().parseFromString(await response.text(), "text/html");
+function preparePreview(html, preloaded) {
+  if (!html) throw new Error();
+  const source = new DOMParser().parseFromString(html, "text/html");
   const frame = $("preview");
   preview = frame.contentDocument;
   preview.documentElement.lang = document.documentElement.lang;
+  let reused = false;
   for (const link of source.querySelectorAll('link[rel="stylesheet"]')) {
-    if (link.getAttribute("href") !== "/branding.css") preview.head.append(link);
+    const href = link.getAttribute("href");
+    if (href === "/branding.css") continue;
+    if (preloaded && preloaded.getAttribute("href") === href) {
+      reused = true;
+      continue;
+    }
+    preview.head.append(link);
   }
+  if (preloaded && !reused) preloaded.remove();
   const app = preview.importNode(source.querySelector(".app"), true);
   app.inert = true;
   for (const el of app.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
@@ -190,6 +217,14 @@ function status(message, error = false) {
   $("status").classList.toggle("error", error);
 }
 
+function applyPreview(css) {
+  sheet.replaceSync(css);
+  showPreview();
+  const changed = logos.changed() || Object.keys(draft).some((key) => draft[key] !== server.active[key]);
+  $("save").disabled = !changed || logos.checking();
+  if (changed) status(de ? "Unveröffentlichte Änderungen" : "Unpublished changes");
+}
+
 function schedulePreview({ message = "", debounce = false } = {}) {
   const id = ++revision;
   clearTimeout(timer);
@@ -202,22 +237,25 @@ function schedulePreview({ message = "", debounce = false } = {}) {
     try {
       const css = await request("POST", draft);
       if (id !== revision) return;
-      sheet.replaceSync(css);
-      showPreview();
-      const changed = logos.changed() || Object.keys(draft).some((key) => draft[key] !== server.active[key]);
-      $("save").disabled = !changed || logos.checking();
-      if (changed) status(de ? "Unveröffentlichte Änderungen" : "Unpublished changes");
+      applyPreview(css);
     } catch (error) {
       if (id === revision) status(problem(error), true);
     }
   }
 }
 
-function selectTheme(theme, message) {
+function selectTheme(theme, message, css) {
   draft = { ...theme };
   press("[data-theme-id]", "themeId", draft.name);
   for (const key of Object.keys(fields)) {
     $(key).value = $(key + "Picker").value = draft[key];
+  }
+  if (typeof css === "string") {
+    ++revision;
+    clearTimeout(timer);
+    status(message || "");
+    applyPreview(css);
+    return;
   }
   schedulePreview({ message });
 }
@@ -265,28 +303,44 @@ function populate(data, message) {
     button.onclick = () => selectTheme(server.active.name === preset.name ? server.active : preset);
     $("themes").append(button);
   }
-  selectTheme(server.active, message);
+  selectTheme(server.active, message, data.css);
 }
 
 $("login").onsubmit = async (e) => {
   e.preventDefault();
+  if (loginController) return;
   $("loginError").textContent = "";
   credential = $("token").value.trim();
   $("token").value = "";
   const submit = $("login").querySelector("button");
   submit.disabled = true;
+  loginController = new AbortController();
+  const { signal } = loginController;
+  const style = sheet ? null : preloadPreviewStyle();
   try {
-    const data = await request("GET");
-    await preparePreview();
-    if (!credential) return;
+    // Fetch only public markup and stylesheet in parallel with auth.
+    // Authentication errors take precedence over layout failures, and
+    // only an unlocked editor parses or displays the preview.
+    const [data, html] = await Promise.all([
+      request("GET", undefined, { preview: true, signal }),
+      sheet ? null : fetchLayout(signal).catch(() => null),
+    ]);
+    if (!credential || signal.aborted) {
+      style?.remove();
+      return;
+    }
+    if (!sheet) preparePreview(html, style);
     $("login").hidden = true;
     $("sections").hidden = $("lock").hidden = false;
     selectSection(false);
     populate(data);
   } catch (error) {
+    style?.remove();
     credential = "";
-    if (!$("loginError").textContent) $("loginError").textContent = problem(error);
+    if (!signal.aborted) $("loginError").textContent = problem(error);
+    loginController.abort();
   } finally {
+    loginController = null;
     submit.disabled = false;
   }
 };
@@ -305,7 +359,7 @@ async function publish(reset) {
   $("controls").disabled = $("save").disabled = $("reset").disabled = true;
   status(de ? "Wird gespeichert…" : "Saving…");
   try {
-    const data = await request(reset ? "DELETE" : "PUT", reset ? undefined : draft);
+    const data = await request(reset ? "DELETE" : "PUT", reset ? undefined : draft, { preview: true });
     if (id !== revision) return;
     // Refresh the preview even when the new image uses the same public URL.
     preview.querySelector(".brand-logo").removeAttribute("src");

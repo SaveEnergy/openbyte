@@ -262,6 +262,8 @@ paths:
       tags: [Theme]
       security:
         - ThemeAdmin: []
+      parameters:
+        - $ref: "#/components/parameters/ThemePreview"
       responses:
         "200":
           $ref: "#/components/responses/ThemeState"
@@ -277,6 +279,8 @@ paths:
       tags: [Theme]
       security:
         - ThemeAdmin: []
+      parameters:
+        - $ref: "#/components/parameters/ThemePreview"
       requestBody:
         required: true
         description: |
@@ -340,6 +344,8 @@ paths:
       tags: [Theme]
       security:
         - ThemeAdmin: []
+      parameters:
+        - $ref: "#/components/parameters/ThemePreview"
       responses:
         "200":
           $ref: "#/components/responses/ThemeState"
@@ -393,6 +399,13 @@ components:
       description: Pass the latest settings ETag to prevent overwriting concurrent edits.
       schema:
         type: string
+    ThemePreview:
+      name: preview
+      in: query
+      description: Include the rendered active stylesheet as `css` when set to `1`.
+      schema:
+        type: string
+        enum: ["1"]
   securitySchemes:
     ThemeAdmin:
       type: http
@@ -450,6 +463,9 @@ components:
                 type: boolean
               logo:
                 $ref: "#/components/schemas/LogoMode"
+              css:
+                type: string
+                description: Rendered active branding stylesheet, included only when `preview=1` is requested.
     Unauthorized:
       description: Missing or invalid bearer token
       content:

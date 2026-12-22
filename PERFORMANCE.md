@@ -147,10 +147,16 @@ the bytes in memory.
 Admin responses retain `Cache-Control: no-store`. Range requests use the
 original bytes.
 
-The admin editor requests a preview as soon as it loads a theme, switches
-presets or finishes checking a logo. Only typing and color picker changes
-wait for 140 ms of inactivity. Selecting a preset cancels a pending color
-update, and the editor ignores responses for older drafts.
+On token submission, the admin editor requests `/api/v1/admin/theme?preview=1`
+in parallel with the public home layout and its stylesheet (using the versioned
+`site.css` URL on embedded routers and `/site.css` under `WEB_ROOT`).
+Authentication failures cancel the layout fetch and discard the preloaded
+stylesheet link before unlocking or parsing markup. Publications and resets
+also pass `preview=1` to reuse the active snapshot's rendered CSS without a
+follow-up preview POST. Switching presets or finishing a logo check still
+requests an immediate preview POST; only typing and color picker changes wait
+for 140 ms of inactivity. Selecting a preset cancels a pending color update,
+and the editor ignores responses for older drafts.
 
 Theme previews and publications reuse the four fixed scene stylesheets.
 The first use of each embedded theme stylesheet resolves artwork URLs
@@ -170,12 +176,14 @@ authentication. Its in-memory writer accepts read deadlines to avoid timing
 unsupported-operation errors. `BenchmarkThemeRender` measures publication
 before compression or storage. Both alternate two colors per theme.
 
-`BenchmarkAdminTheme` measures repeated editor reads and color changes
-after authentication. Saves include the SQLite transaction. The first
-editor response encodes the presets for that site and the active palette
-for that theme snapshot. Later reads reuse both. A new publication can
-reuse the preset list even when the palette changes. The server assembles
-each response in a private buffer and clears it before reuse.
+`BenchmarkAdminTheme` measures repeated editor reads (with and without
+`preview=1`) and color changes after authentication. Saves include the SQLite
+transaction. The first editor response encodes the presets for that site and
+the active palette for that theme snapshot. Later reads reuse both, and
+`preview=1` appends the snapshot's rendered CSS using the 32 KiB preview buffer
+pool. A new publication can reuse the preset list even when the palette
+changes. The server assembles each response in a private buffer and clears it
+before reuse.
 
 `BenchmarkAdminSettings` measures repeated reads and conditional saves after
 authentication. Saves alternate two server names with the previous response's

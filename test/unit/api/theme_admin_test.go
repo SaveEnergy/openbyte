@@ -415,6 +415,100 @@ func TestWebRootKeepsThemeArtworkUnversioned(t *testing.T) {
 	if themeRequest(h, "GET", "/branding.css", "", "").Body.String() != css {
 		t.Fatal("embedded artwork leaked into WEB_ROOT")
 	}
+	if !strings.Contains(themeRequest(h, "GET", "/admin", "", "").Body.String(), `data-style="/site.css"`) {
+		t.Fatal("WEB_ROOT admin page must keep unversioned site.css reference")
+	}
+	embeddedAdmin := themeRequest(embedded, "GET", "/admin", "", "").Body.String()
+	home := themeRequest(embedded, "GET", "/", "", "").Body.String()
+	_, after, ok := strings.Cut(embeddedAdmin, `data-style="`)
+	styleURL, _, cut := strings.Cut(after, `"`)
+	if !ok || !cut || !strings.HasPrefix(styleURL, "/assets/") || !strings.HasSuffix(styleURL, "/site.css") ||
+		!strings.Contains(home, `href="`+styleURL+`"`) {
+		t.Fatalf("embedded admin data-style %q does not match home stylesheet", styleURL)
+	}
+}
+
+func TestThemeStatePreviewParameter(t *testing.T) {
+	cfg := adminConfig()
+	cfg.ImpressumURL = "https://legal.example"
+	h := api.NewRouter(cfg, newTestResultsStore(t)).SetupRoutes()
+	css := func() string { return themeRequest(h, "GET", "/branding.css", "", "").Body.String() }
+	parse := func(rec *httptest.ResponseRecorder) (results.Theme, *string) {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
+		}
+		var body struct {
+			Active results.Theme `json:"active"`
+			CSS    *string       `json:"css"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode theme state: %v", err)
+		}
+		return body.Active, body.CSS
+	}
+
+	if _, got := parse(themeRequest(h, "GET", adminPath+"?preview=0", testToken, "")); got != nil {
+		t.Fatal("preview=0 must omit css")
+	}
+	for _, query := range []string{"?preview=1", "?other=1&preview=1"} {
+		_, got := parse(themeRequest(h, "GET", adminPath+query, testToken, ""))
+		if got == nil || *got != css() || !strings.Contains(*got, ".footer-impressum") {
+			t.Fatalf("GET %s css mismatch", query)
+		}
+	}
+
+	const dusk = `{"name":"nebelwald","primaryDark":"#ffda95","primaryLight":"#805310","secondaryDark":"#a4f1d8","secondaryLight":"#146454"}`
+	active, got := parse(themeRequest(h, "PUT", adminPath+"?preview=1", testToken, dusk))
+	if active.Name != "nebelwald" || got == nil || *got != css() || !strings.Contains(*got, "nebelwald.webp") {
+		t.Fatal("PUT ?preview=1 css did not match published branding.css")
+	}
+
+	// Clearing Impressum via live settings updates subsequent preview=1 reads.
+	settings := themeRequest(h, "GET", settingsPath, testToken, "")
+	var current struct {
+		Active map[string]any `json:"active"`
+	}
+	if err := json.Unmarshal(settings.Body.Bytes(), &current); err != nil {
+		t.Fatal(err)
+	}
+	current.Active["impressumUrl"] = ""
+	raw, _ := json.Marshal(current.Active)
+	if rec := themeRequest(h, "PUT", settingsPath, testToken, string(raw)); rec.Code != http.StatusOK {
+		t.Fatalf("clear impressum: %d %s", rec.Code, rec.Body.String())
+	}
+	_, got = parse(themeRequest(h, "GET", adminPath+"?preview=1", testToken, ""))
+	if got == nil || *got != css() || strings.Contains(*got, ".footer-impressum") {
+		t.Fatal("GET ?preview=1 kept stale impressum rule")
+	}
+
+	active, got = parse(themeRequest(h, "DELETE", adminPath+"?preview=1", testToken, ""))
+	if active.Name != "classic" || got == nil || *got != "" {
+		t.Fatalf("DELETE ?preview=1 returned %q for default Classic", func() string {
+			if got == nil {
+				return "<nil>"
+			}
+			return *got
+		}())
+	}
+
+	// Concurrent PUT/GET with ?preview=1 must return CSS from the same snapshot as active.
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			name := []string{"feldberg", "nebelwald"}[i%2]
+			body := `{"name":"` + name + `","primaryDark":"#ffcd7a","primaryLight":"#9c381e","secondaryDark":"#a4eadb","secondaryLight":"#165654"}`
+			putActive, putCSS := parse(themeRequest(h, "PUT", adminPath+"?preview=1", testToken, body))
+			if putActive.Name != name || putCSS == nil || !strings.Contains(*putCSS, name+".webp") {
+				t.Errorf("PUT ?preview=1 snapshot mismatch for %s", name)
+			}
+			getActive, getCSS := parse(themeRequest(h, "GET", adminPath+"?preview=1", testToken, ""))
+			if getCSS == nil || (getActive.Name != "classic" && !strings.Contains(*getCSS, getActive.Name+".webp")) {
+				t.Errorf("GET ?preview=1 snapshot mismatch for %s", getActive.Name)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestPublishedThemeGzipAndArtCache(t *testing.T) {

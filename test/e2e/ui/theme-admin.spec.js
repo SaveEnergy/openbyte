@@ -41,16 +41,22 @@ test("previews, publishes and resets site themes without affecting other visitor
     const original = await css();
     const studioTransfers = [];
     const scripts = [];
+    const loginPreviews = [];
+    const siteStyles = [];
     page.on("request", (r) => {
       if (r.resourceType() === "script") scripts.push(r.url());
+      if (r.url().endsWith("/site.css")) siteStyles.push(r.url());
+      if (r.url().endsWith("/admin/theme/preview")) loginPreviews.push(r.url());
       if (/\/api\/v1\/(upload|download|results|ping)/.test(r.url())) studioTransfers.push(r.url());
     });
     await page.clock.install();
     await page.goto(url + "/admin");
     expect(scripts).toEqual([url + "/admin/editor.js"]);
+    expect(siteStyles).toEqual([]);
     await page.fill("#token", "incorrect");
     await page.click("#login button");
     await expect(page.locator("#loginError")).toContainText("Invalid");
+    expect(await page.evaluate(() => document.getElementById("preview").contentDocument.head.children.length)).toBe(0);
     // Login and preset selection must work while the color debounce clock is stopped.
     await page.clock.pauseAt(new Date(Date.now() + 60_000));
     await page.fill("#token", token);
@@ -61,6 +67,8 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(preview.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(page.locator("#published")).toContainText("Classic");
     await expect(page.locator("#reset")).toBeDisabled();
+    expect(loginPreviews).toEqual([]);
+    expect(await page.evaluate(() => document.getElementById("preview").contentDocument.querySelectorAll('link[rel="stylesheet"]').length)).toBe(1);
     const previews = [];
     page.on("request", (r) => {
       if (r.url().endsWith("/admin/theme/preview")) previews.push(r.postDataJSON().primaryDark);
