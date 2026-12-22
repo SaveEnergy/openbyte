@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -388,16 +389,50 @@ func TestBusyRetryWaitHonorsCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if err := waitForBusyRetry(ctx, time.Now().Add(time.Hour), 0); !errors.Is(err, context.Canceled) {
-		t.Fatalf("waitForBusyRetry error = %v, want context canceled", err)
+	if err := new(busyBackoff).wait(ctx, time.Now().Add(time.Hour)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("busy wait error = %v, want context canceled", err)
 	}
 }
 
 func TestBusyRetryWaitReportsExpiredBudget(t *testing.T) {
-	err := waitForBusyRetry(context.Background(), time.Now().Add(-time.Nanosecond), 0)
+	err := new(busyBackoff).wait(context.Background(), time.Now().Add(-time.Nanosecond))
 	if !errors.Is(err, errBusyRetryBudget) {
-		t.Fatalf("waitForBusyRetry error = %v, want busy retry budget exhausted", err)
+		t.Fatalf("busy wait error = %v, want busy retry budget exhausted", err)
 	}
+}
+
+func TestBusyRetryRecoversBeforeShortDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+		defer cancel()
+		err := retryBusy(ctx, start.Add(busyRetryBudget), func() error {
+			if time.Since(start) < 4*time.Millisecond {
+				return errors.New("database is locked")
+			}
+			return ctx.Err()
+		})
+		if err != nil {
+			t.Fatalf("short lock outlasted request: %v", err)
+		}
+	})
+}
+
+func TestBusyRetryClampsReusedTimerToBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		busy := errors.New("database is locked")
+		start := time.Now()
+		const budget = 10 * time.Millisecond
+		err := retryBusy(t.Context(), start.Add(budget), func() error {
+			if time.Since(start) >= budget {
+				t.Fatal("retried after budget expired")
+			}
+			return busy
+		})
+		if !errors.Is(err, ErrStoreRetryable) || !errors.Is(err, busy) || time.Since(start) != budget {
+			t.Fatalf("retry ended after %v with %v", time.Since(start), err)
+		}
+	})
 }
 
 func TestInsertResultReportsRetryableWhenBusyBudgetExpires(t *testing.T) {

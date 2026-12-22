@@ -412,6 +412,11 @@ revisions. Older URLs use `no-store` so tabs opened before a rollout can
 still load their worker without caching new bytes under an old URL.
 `BenchmarkStoreSaveBurst` times eight simultaneous measurement-only saves
 to a file-backed database, including the wait for the last share ID.
+`BenchmarkStoreSaveCompetingWriters` splits the same burst across four
+independent stores sharing one file. When another writer holds the SQLite
+lock, retries start after 1 ms and back off to 250 ms. Short waits add
+retry attempts under sustained contention. Each operation reuses its own
+timer and keeps the original 20-second budget and request cancellation.
 New SQLite databases opened with plain file paths use 2 KiB pages.
 SQLite writes whole pages to the WAL for each small insert, so smaller
 pages reduce the bytes written per share. Large logo replacements can

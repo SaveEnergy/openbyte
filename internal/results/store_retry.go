@@ -9,8 +9,7 @@ import (
 )
 
 const (
-	busyRetryInitialBackoff = 25 * time.Millisecond
-	busyRetryMaxBackoff     = 250 * time.Millisecond
+	busyRetryMaxBackoff = 250 * time.Millisecond
 	// Preserve the previous tolerance of four SQLite attempts at five seconds each.
 	busyRetryBudget = 20 * time.Second
 )
@@ -20,12 +19,13 @@ var errBusyRetryBudget = errors.New("busy retry budget exhausted")
 // retryBusy owns the retry policy for reads, writes, and maintenance. The caller
 // supplies the deadline so ID collisions cannot restart a save's busy budget.
 func retryBusy(ctx context.Context, deadline time.Time, operation func() error) error {
-	for attempt := 0; ; attempt++ {
+	var backoff busyBackoff
+	for {
 		err := operation()
 		if err == nil || !isBusyError(err) {
 			return err
 		}
-		if waitErr := waitForBusyRetry(ctx, deadline, attempt); waitErr != nil {
+		if waitErr := backoff.wait(ctx, deadline); waitErr != nil {
 			if errors.Is(waitErr, errBusyRetryBudget) {
 				return fmt.Errorf("%w: %w", ErrStoreRetryable, err)
 			}
@@ -79,7 +79,12 @@ func execWithBusyRetry(ctx context.Context, execer execContexter, query string, 
 	return res, nil
 }
 
-func waitForBusyRetry(ctx context.Context, deadline time.Time, busyAttempt int) error {
+type busyBackoff struct {
+	timer   *time.Timer
+	attempt int
+}
+
+func (b *busyBackoff) wait(ctx context.Context, deadline time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -89,18 +94,24 @@ func waitForBusyRetry(ctx context.Context, deadline time.Time, busyAttempt int) 
 		return errBusyRetryBudget
 	}
 
-	delay := busyRetryDelay(busyAttempt)
+	delay := busyRetryDelay(b.attempt)
+	b.attempt++
 	budgetExpires := delay >= remaining
 	if budgetExpires {
 		delay = remaining
 	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
+	if b.timer == nil {
+		b.timer = time.NewTimer(delay)
+	} else {
+		// A subsequent wait is possible only after consuming the prior tick.
+		b.timer.Reset(delay)
+	}
 
 	select {
 	case <-ctx.Done():
+		b.timer.Stop()
 		return ctx.Err()
-	case <-timer.C:
+	case <-b.timer.C:
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -112,8 +123,11 @@ func waitForBusyRetry(ctx context.Context, deadline time.Time, busyAttempt int) 
 }
 
 func busyRetryDelay(busyAttempt int) time.Duration {
-	if busyAttempt >= 4 {
+	// Retry short WAL conflicts early. Split the old 25, 50, 100 and
+	// 200 ms waits so a longer lock still reaches the cap after 375 ms.
+	delaysMS := [...]uint8{1, 2, 4, 6, 12, 25, 25, 50, 50, 100, 100}
+	if busyAttempt >= len(delaysMS) {
 		return busyRetryMaxBackoff
 	}
-	return busyRetryInitialBackoff << busyAttempt
+	return time.Duration(delaysMS[busyAttempt]) * time.Millisecond
 }
