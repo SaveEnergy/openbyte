@@ -222,13 +222,18 @@ func (values *resultHeaders) set(h http.Header) {
 
 func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	// Keep small HTTP/2 results on the streaming path. Copying a typical
-	// browser payload into a second buffer costs more than it saves.
-	// The length is only a hint. MaxBytesReader still enforces the limit.
+	// Use the body limit as the read hint for streams without a length.
+	// A single Read can return a fragment. Never wait to fill the buffer.
+	size := r.ContentLength
+	if size < 0 {
+		size = limit
+	}
+	// The buffer must fit the entire limit, including any drained bytes.
+	// Copying small, known-size HTTP/2 results costs more than it saves.
 	const smallHTTP2Body = 256
-	sized := r.ProtoMajor == 1 || (r.ProtoMajor == 2 && r.ContentLength > smallHTTP2Body)
-	if sized && r.ContentLength > 0 && r.ContentLength <= min(limit, maxResultBodyBytes) {
-		return decodeSizedObject(w, r, dst, int(r.ContentLength))
+	if size > 0 && size <= limit && limit <= maxResultBodyBytes &&
+		(r.ProtoMajor == 1 || (r.ProtoMajor == 2 && size > smallHTTP2Body)) {
+		return decodeBufferedObject(w, r, dst, int(size))
 	}
 	err := decodeObject(r.Body, dst)
 	if err != nil {
@@ -270,7 +275,7 @@ var objectBlocks = sync.Pool{New: func() any { return new(objectBlock) }}
 
 // Try one read without waiting for more fragments. HTTP/1 can report
 // EOF with the last bytes. HTTP/2 typically reports it on the next read.
-func decodeSizedObject(w http.ResponseWriter, r *http.Request, dst any, size int) error {
+func decodeBufferedObject(w http.ResponseWriter, r *http.Request, dst any, size int) error {
 	block := objectBlocks.Get().(*objectBlock)
 	n, readErr := r.Body.Read(block.data[:size])
 	block.buf = *bytes.NewBuffer(block.data[:n])
@@ -295,10 +300,7 @@ func decodeSizedObject(w http.ResponseWriter, r *http.Request, dst any, size int
 		return nil
 	}
 	if readErr != io.EOF && unfinishedField(decoder, err) {
-		if n == size && readErr == nil {
-			return block.rejectField(w, r, err)
-		}
-		err = finishValue(decoder, err)
+		return block.rejectField(w, r, err)
 	}
 	httpbody.DrainAndClose(w, r)
 	return err
@@ -316,9 +318,9 @@ func (b *objectBlock) rejectField(w http.ResponseWriter, r *http.Request, err er
 	return finishValue(&b.stream, err)
 }
 
-// Preserve unexpected bytes beyond the length hint so the decoder can
-// finish the first value even if the drain reaches the limit. The prefix
-// and tail share a buffer bounded by the same MaxBytesReader.
+// Save bytes drained after the first read so the decoder can finish
+// the first value if the drain hits the limit. MaxBytesReader bounds
+// the prefix and tail together, even when the length is unknown.
 type objectTail struct {
 	io.ReadCloser
 	buf   *bytes.Buffer

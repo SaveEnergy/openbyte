@@ -51,6 +51,16 @@ func TestDecodeResultFixedLengthBody(t *testing.T) {
 	if _, ok := errors.AsType[*http.MaxBytesError](err); !ok {
 		t.Fatalf("expected size error, got %v", err)
 	}
+
+	// A larger route limit must bypass the fixed buffer even when the
+	// length hint is small. Draining the rest would exceed its capacity.
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(oversized))
+	req.ContentLength = int64(len(prefix))
+	w := &deadlineResponseWriter{header: make(http.Header)}
+	err = decodeSingleObject(w, req, &saveResultRequest{}, int64(len(oversized)))
+	if err == nil || !w.readDeadline.IsZero() {
+		t.Fatalf("expected a drained invalid field, got %v, deadline %v", err, w.readDeadline)
+	}
 }
 
 func TestValidResultID(t *testing.T) {

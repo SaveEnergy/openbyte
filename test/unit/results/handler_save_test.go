@@ -89,11 +89,25 @@ func TestHandlerSaveDoesNotInheritFields(t *testing.T) {
 	}
 }
 
-func TestHandlerSaveHTTP2FieldErrorAtLengthHint(t *testing.T) {
+type fieldErrorBody struct {
+	*trackingBody
+	rec            *deadlineRecorder
+	unboundedReads int
+}
+
+func (b *fieldErrorBody) Read(p []byte) (int, error) {
+	if deadlines := b.rec.readDeadlines; len(deadlines) == 0 || deadlines[len(deadlines)-1].IsZero() {
+		b.unboundedReads++
+	}
+	return b.Reader.Read(p[:min(len(p), 1024)])
+}
+
+func TestHandlerSaveHTTP2FieldError(t *testing.T) {
 	h := newResultsAPI(tempStore(t, 100))
-	// When a read ends inside an unknown field, an inaccurate length
-	// hint must not hide an overflow or change which JSON value caused it.
+	// The first fragment identifies an unknown field. Later fragments
+	// can still establish which JSON value exceeded the size limit.
 	prefix := `{"extra":"` + strings.Repeat("x", 512)
+	fragment := strings.Repeat("x", 700) + `"}`
 	large := strings.Repeat("a", 4096)
 	for _, tt := range []struct {
 		name, tail   string
@@ -103,16 +117,26 @@ func TestHandlerSaveHTTP2FieldErrorAtLengthHint(t *testing.T) {
 		{"separate EOF", `"}`, len(prefix) + 2, 400, "invalid request body"},
 		{"oversized first value", large + `"}`, len(prefix), 413, "request body too large"},
 		{"oversized second value", `"}{"x":"` + large + `"}`, len(prefix), 400, "invalid request body"},
+		{"split before declared end", fragment, len(prefix) + len(fragment), 400, "invalid request body"},
+		{"unknown length", fragment, -1, 400, "invalid request body"},
+		{"unknown length oversized first", large + `"}`, -1, 413, "request body too large"},
+		{"unknown length oversized second", fragment + `{"x":"` + large + `"}`, -1, 400, "invalid request body"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			body := &trackingBody{Reader: strings.NewReader(prefix + tt.tail)}
+			rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			body := &fieldErrorBody{
+				trackingBody: &trackingBody{Reader: strings.NewReader(prefix + tt.tail)},
+				rec:          rec,
+			}
 			req := saveRequest("")
 			req.Proto, req.ProtoMajor, req.ProtoMinor = "HTTP/2.0", 2, 0
 			req.Body = body
 			req.ContentLength = int64(tt.hint)
-			rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 			h.ServeHTTP(rec, req)
 			checkError(t, rec.ResponseRecorder, tt.status, tt.message)
+			if body.unboundedReads != 1 {
+				t.Fatalf("got %d reads without a deadline, want only the first", body.unboundedReads)
+			}
 			if !body.closed || rec.Header().Get("Connection") != "" {
 				t.Fatal("expected only the HTTP/2 request body to close")
 			}
