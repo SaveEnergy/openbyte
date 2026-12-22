@@ -8,7 +8,9 @@ import (
 )
 
 const (
-	sqliteMaxOpenConns = 3
+	// Four direct readers can run without queueing for a connection.
+	// Larger pools add page caches and slowed saves in mixed workloads.
+	sqliteMaxOpenConns = 4
 	sqliteBusyTimeout  = 0 // Go owns busy retries so request cancellation stays responsive.
 )
 

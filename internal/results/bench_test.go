@@ -128,6 +128,7 @@ func BenchmarkStoreGetParallel(b *testing.B) {
 		}
 	}
 	b.ReportAllocs()
+	waits := s.db.Stats().WaitCount
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		i := 0
@@ -140,4 +141,6 @@ func BenchmarkStoreGetParallel(b *testing.B) {
 			i = (i + 1) % len(ids)
 		}
 	})
+	b.StopTimer()
+	b.ReportMetric(float64(s.db.Stats().WaitCount-waits)/float64(b.N), "waits/op")
 }
