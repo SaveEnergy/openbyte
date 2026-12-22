@@ -322,10 +322,12 @@ export function updateProgress(progress) {
   }
 
   if (elements.progressMeter) {
-    const rounded = Math.round(clamped);
-    if (rounded !== lastMeterValue) {
-      lastMeterValue = rounded;
-      elements.progressMeter.value = rounded;
+    // Step the visually-hidden <progress> in 5% increments so Blink's
+    // internal progress-bar layout doesn't fire on every 1% tick.
+    const stepped = clamped >= 100 ? 100 : Math.floor(clamped / 5) * 5;
+    if (stepped !== lastMeterValue) {
+      lastMeterValue = stepped;
+      elements.progressMeter.value = stepped;
     }
   }
   if (elements.progressRing) {

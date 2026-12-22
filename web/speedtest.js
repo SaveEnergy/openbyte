@@ -184,9 +184,16 @@ async function runTest(direction, signal) {
   let ewmaSpeed = 0;
   const ewmaAlpha = TEST_CONFIG.EWMA_ALPHA;
 
+  let pendingSpeed = null;
   const progressModel = createDirectionProgressModel();
   const progressTick = setInterval(() => {
     if (signal.aborted) return;
+    // Coalesce live speed and progress DOM writes into one frame so Blink
+    // runs a single style/layout/paint pass instead of two out-of-phase passes.
+    if (pendingSpeed !== null) {
+      updateSpeed(pendingSpeed, direction);
+      pendingSpeed = null;
+    }
     updateProgress(directionProgressPercent(progressModel));
   }, TEST_CONFIG.PROGRESS_TICK_MS);
 
@@ -208,7 +215,7 @@ async function runTest(direction, signal) {
           ewmaSpeed === 0
             ? instantSpeed
             : ewmaAlpha * instantSpeed + (1 - ewmaAlpha) * ewmaSpeed;
-        updateSpeed(Math.max(0, ewmaSpeed), direction);
+        pendingSpeed = Math.max(0, ewmaSpeed);
       }
 
       lastUpdate = now;
@@ -247,6 +254,10 @@ async function runTest(direction, signal) {
   }
 
   if (state.isRunning) {
+    if (pendingSpeed !== null) {
+      updateSpeed(pendingSpeed, direction);
+      pendingSpeed = null;
+    }
     updateProgress(100);
   }
 

@@ -371,6 +371,7 @@ test.describe("brand and localized layout", () => {
       const ui = await import(new URL("ui.js", document.scripts[0].src));
       const testingState = document.getElementById("testingState");
       const progressRing = document.getElementById("progressRing");
+      const progressMeter = document.getElementById("progressMeter");
       const landscape = testingState.querySelector(".landscape");
       const dlStep = document.getElementById("phaseStepDownload");
       const ulStep = document.getElementById("phaseStepUpload");
@@ -378,6 +379,8 @@ test.describe("brand and localized layout", () => {
       ui.showState("testing");
       ui.setActivePhaseStep("download");
       ui.updateTestType("test.phase.download", "downloading", "↓");
+      ui.updateProgress(3);
+      const meterAt3 = progressMeter.value;
       ui.updateProgress(62.5);
       ui.updateSpeed(250, "download");
 
@@ -388,6 +391,8 @@ test.describe("brand and localized layout", () => {
         ringGlow: progressRing.style.getPropertyValue("--instrument-glow-size"),
         landscapePhase: landscape.style.getPropertyValue("--phase-progress"),
         dlStepPhase: dlStep.style.getPropertyValue("--phase-progress"),
+        meterAt3,
+        meterAt62: progressMeter.value,
       };
 
       ui.setActivePhaseStep("upload");
@@ -396,13 +401,18 @@ test.describe("brand and localized layout", () => {
         dlStepCleared: dlStep.style.getPropertyValue("--phase-progress"),
         ulStepPhase: ulStep.style.getPropertyValue("--phase-progress"),
         landscapePhase: landscape.style.getPropertyValue("--phase-progress"),
+        meterAt25: progressMeter.value,
       };
 
+      ui.updateProgress(100);
+      const meterAt100 = progressMeter.value;
       ui.resetProgress();
       const afterReset = {
         ringGlow: progressRing.style.getPropertyValue("--instrument-glow-size"),
         ulStepCleared: ulStep.style.getPropertyValue("--phase-progress"),
         landscapeCleared: landscape.style.getPropertyValue("--phase-progress"),
+        meterAt100,
+        meterAfterReset: progressMeter.value,
       };
 
       return { duringDownload, duringUpload, afterReset };
@@ -415,16 +425,21 @@ test.describe("brand and localized layout", () => {
       ringGlow: "45px",
       landscapePhase: "0.625",
       dlStepPhase: "0.625",
+      meterAt3: 0,
+      meterAt62: 60,
     });
     expect(result.duringUpload).toEqual({
       dlStepCleared: "",
       ulStepPhase: "0.250",
       landscapePhase: "0.250",
+      meterAt25: 25,
     });
     expect(result.afterReset).toEqual({
       ringGlow: "",
       ulStepCleared: "",
       landscapeCleared: "",
+      meterAt100: 100,
+      meterAfterReset: 0,
     });
   });
 });

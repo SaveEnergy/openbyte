@@ -106,6 +106,20 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(visitor.locator("html")).toHaveAttribute("data-theme", "light");
     await visitor.click("#startBtn");
     await expect(visitor.locator("#testingState .landscape")).toBeVisible();
+    const gondola = await visitor.evaluate(() => {
+      const land = document.querySelector("#testingState .landscape");
+      const cs = getComputedStyle(land, "::after");
+      return {
+        left: cs.left,
+        transition: cs.transitionProperty,
+        containerType: getComputedStyle(land).containerType,
+      };
+    });
+    expect(gondola).toEqual({
+      left: "0px",
+      transition: "transform",
+      containerType: "size",
+    });
     await expect(visitor.locator("#restartBtn")).toBeFocused();
     for (const id of ["#downloadResult", "#uploadResult", "#restartBtn"]) {
       await expect(visitor.locator(id)).toBeInViewport({ ratio: 1 });

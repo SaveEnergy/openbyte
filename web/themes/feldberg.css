@@ -7,6 +7,8 @@ body:not(.results-view) .app:has(#idleState) .main { max-width: none; padding: 0
   width: calc(100% + 2rem);
   height: clamp(12rem, 37vh, 27rem);
   background: url("/themes/feldberg.webp") center 66% / cover;
+  container-type: size;
+  contain: strict;
   --route: .32;
 }
 #testingState .landscape { height: clamp(10rem, 30vh, 22rem); }
@@ -23,15 +25,15 @@ body:not(.results-view) .app:has(#idleState) .main { max-width: none; padding: 0
   width: clamp(2.5rem, 6vw, 4.5rem);
   aspect-ratio: 72 / 88;
   background: url("/themes/gondola.svg") center / contain no-repeat;
-  left: calc(var(--route) * 100%);
-  top: calc(12% + var(--route) * 40%);
-  transform: translate(-50%, -5%);
+  left: 0;
+  top: 12%;
+  transform: translate3d(calc(var(--route) * 100cqw - 50%), calc(var(--route) * 40cqh - 5%), 0);
 }
 @media (prefers-reduced-motion: no-preference) {
   #testingState .landscape { --route: .08; }
   #testingState[data-phase="downloading"] .landscape { --route: calc(.08 + .84 * var(--phase-progress, 0)); }
   #testingState[data-phase="uploading"] .landscape { --route: calc(.92 - .84 * var(--phase-progress, 0)); }
-  #testingState .landscape::after { transition: top .1s linear, left .1s linear; }
+  #testingState .landscape::after { transition: transform .1s linear; will-change: transform; }
 }
 #idleState .start-btn {
   width: 15rem;

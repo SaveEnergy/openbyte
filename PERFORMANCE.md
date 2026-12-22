@@ -18,13 +18,18 @@ blends the scene. The savings depend on display refresh rate and whether
 the browser uses hardware acceleration.
 
 During active measurement, the instrument ring pulse animates `transform`
-and `opacity` instead of SVG `stroke-width`, and the determinate arc skips
+and `opacity` instead of SVG `stroke-width`, the determinate arc skips
 continuous `stroke-dasharray` and `filter` transitions across 100–200 ms
-updates. `ui.js` scopes `--instrument-glow-size` to `#progressRing` and
-`--phase-progress` to `.landscape` and the active phase step rather than
-`#testingState`, isolates `#progressMeter` with `contain: strict`, and
-caches sparkline dimensions, stroke colors and gradients while measuring
-before style writes.
+updates, and Feldberg moves its gondola along the cable with a
+`translate3d()` transform inside a size-contained `.landscape` rather than
+transitioning `top` and `left`. `speedtest.js` coalesces live speed and
+progress updates into the same 100 ms tick, while `ui.js` scopes
+`--instrument-glow-size` to `#progressRing` and `--phase-progress` to
+`.landscape` and the active phase step rather than `#testingState`, steps
+the visually-hidden `#progressMeter` in 5% increments (with
+`contain: strict`) to avoid forced shadow-DOM progress layouts on every 1%
+tick, and caches sparkline dimensions, stroke colors and gradients while
+measuring before style writes.
 
 The first stream of each ramp and measurement window starts on a microtask.
 This avoids browser delays on nested zero-length timers. Later streams
