@@ -20,7 +20,7 @@ import (
 const out = "bin/web"
 
 func main() {
-	for _, dir := range []string{"themes", "fonts"} {
+	for _, dir := range []string{"themes", "fonts", "admin"} {
 		if err := os.MkdirAll(filepath.Join(out, dir), 0755); err != nil {
 			log.Fatal(err)
 		}
@@ -43,7 +43,7 @@ func main() {
 
 	// Minify state separately so direct imports and the page share one instance.
 	// The worker runs in a separate realm and needs no external imports.
-	for _, entry := range []string{"openbyte.js", "state.js", "results.js", "privacy.js", "speedtest-worker.js"} {
+	for _, entry := range []string{"openbyte.js", "state.js", "results.js", "privacy.js", "speedtest-worker.js", "admin/editor.js"} {
 		options := api.BuildOptions{
 			EntryPoints:       []string{filepath.Join("web", entry)},
 			Bundle:            true,
@@ -56,8 +56,10 @@ func main() {
 		}
 		// Direct imports have no catalog selection and keep every key.
 		switch entry {
-		case "openbyte.js":
-			options.External = []string{"./state.js"}
+		case "openbyte.js", "admin/editor.js":
+			if entry == "openbyte.js" {
+				options.External = []string{"./state.js"}
+			}
 			options.Define = map[string]string{"import.meta.catalog": `"speedtest"`}
 		case "results.js":
 			options.Define = map[string]string{"import.meta.catalog": `"results"`}
@@ -69,6 +71,11 @@ func main() {
 			log.Fatalf("could not bundle %s", entry)
 		}
 		data := result.OutputFiles[0].Contents
+		// The editor belongs to web.ThemeFiles. Keep it out of public revisions.
+		if entry == "admin/editor.js" {
+			write(entry, data)
+			continue
+		}
 		// These pages need only their own bundle. The home page, state and
 		// the worker must still resolve under the same revision.
 		if entry == "results.js" || entry == "privacy.js" {
@@ -79,7 +86,7 @@ func main() {
 
 	// Keep site.css intact until Prepare expands the imports in cascade order.
 	styles := api.Build(api.BuildOptions{
-		EntryPoints:      []string{"web/*.css", "web/themes/*.css"},
+		EntryPoints:      []string{"web/*.css", "web/themes/*.css", "web/admin/*.css"},
 		Outbase:          "web",
 		Outdir:           out,
 		MinifyWhitespace: true,

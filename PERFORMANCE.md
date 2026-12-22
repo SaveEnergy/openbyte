@@ -115,11 +115,12 @@ The builder hashes the results and privacy bundles individually. Updating
 just the results script leaves the home page scripts cached.
 
 The release build selects translation groups with `import.meta.catalog`.
-All three pages include the common controls in English and German. Home and
-shared results also include the metric labels and explanations. Only home
-needs the test phases and worker errors. Shared-link messages and the privacy
-notice stay in their respective bundles. Keep the conditions on
-`import.meta.catalog` inline so esbuild can remove unused groups.
+All three public pages include the common controls in English and German.
+Home and shared results also include the metric labels and explanations.
+The speed test group includes the test phases and worker errors.
+Shared-link messages and the privacy notice stay in their respective
+bundles. Keep the conditions on `import.meta.catalog` inline so esbuild
+can remove unused groups.
 Direct imports, plain Go builds and development keep the complete catalogs.
 
 Only mark a bundle as standalone in `scripts/build-web` if it resolves no
@@ -137,6 +138,14 @@ double-quoted URLs such as `url("fonts/dm-sans-latin.woff2")` and
 `url("/themes/nebelwald.webp")` without query strings. The server matches
 these references to the preloads even when esbuild removes the quotes.
 `WEB_ROOT` uses the original paths directly.
+
+Release builds bundle the admin editor and the speed test translations
+used by its preview into one script. The editor stays in `web.ThemeFiles`,
+outside the public asset manifest. The server compresses the static admin
+HTML, CSS and JavaScript on the first gzip request for each file and reuses
+the bytes in memory.
+Admin responses retain `Cache-Control: no-store`. Range requests use the
+original bytes.
 
 The admin editor requests a preview as soon as it loads a theme, switches
 presets or finishes checking a logo. Only typing and color picker changes

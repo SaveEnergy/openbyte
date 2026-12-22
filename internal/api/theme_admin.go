@@ -57,9 +57,7 @@ func (r *Router) registerAdmin(mux *http.ServeMux) {
 		"/admin/logos.js":    "admin/logos.js",
 		"/admin/editor.css":  "admin/editor.css",
 	} {
-		mux.HandleFunc("GET "+route, guard(func(w http.ResponseWriter, req *http.Request) {
-			http.ServeFileFS(w, req, web.ThemeFiles, file)
-		}))
+		mux.HandleFunc("GET "+route, guard(adminFile(file)))
 	}
 	protect := func(next http.HandlerFunc) http.HandlerFunc {
 		return guard(func(w http.ResponseWriter, req *http.Request) {
@@ -91,6 +89,27 @@ func (r *Router) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("PUT "+themeAPI, protect(r.updateTheme))
 	mux.HandleFunc("DELETE "+themeAPI, protect(r.updateTheme))
 	mux.HandleFunc("POST "+themeAPI+"/preview", protect(r.updateTheme))
+}
+
+// Share the static gzip and range handling without registering public paths.
+// The admin guard supplies Cache-Control and checks transport before loading.
+func adminFile(file string) http.HandlerFunc {
+	load := sync.OnceValue(func() *embeddedAsset {
+		data, err := web.ThemeFiles.ReadFile(file)
+		if err != nil {
+			return nil
+		}
+		asset := newEmbeddedAsset(file, data, "")
+		return &asset
+	})
+	return func(w http.ResponseWriter, req *http.Request) {
+		asset := load()
+		if asset == nil {
+			http.NotFound(w, req)
+			return
+		}
+		asset.serve(w, req, file, "")
+	}
 }
 
 func (r *Router) secureAdminRequest(req *http.Request) bool {

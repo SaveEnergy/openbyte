@@ -1,8 +1,8 @@
-import "/theme.js";
+import "../theme.js";
 import { createSettingsEditor } from "./settings.js";
 import { createLogoEditor } from "./logos.js";
-import { t } from "/i18n.js";
-import { formatLatency, formatSpeed } from "/presentation.js";
+import { t } from "../i18n.js";
+import { formatLatency, formatSpeed } from "../presentation.js";
 
 const $ = (id) => document.getElementById(id);
 const de = document.documentElement.lang === "de";

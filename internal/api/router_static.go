@@ -152,6 +152,14 @@ type embeddedAsset struct {
 	contentType string
 }
 
+func newEmbeddedAsset(name string, data []byte, revision string) embeddedAsset {
+	return embeddedAsset{
+		content:     newCachedContent(data, compressibleAsset(name)),
+		revision:    revision,
+		contentType: mime.TypeByExtension(path.Ext(name)),
+	}
+}
+
 // Cache one immutable date string per WEB_ROOT file at HTTP precision.
 // Never hold the lock during file or response I/O.
 type webRootDate struct {
@@ -226,11 +234,7 @@ func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
 	}
 	assets := make(map[string]embeddedAsset, len(release.files))
 	for name, data := range release.files {
-		assets[name] = embeddedAsset{
-			content:     newCachedContent(data, compressibleAsset(name)),
-			revision:    release.revisions[name],
-			contentType: mime.TypeByExtension(path.Ext(name)),
-		}
+		assets[name] = newEmbeddedAsset(name, data, release.revisions[name])
 	}
 	return &staticAssetHandler{embedded: assets}
 }

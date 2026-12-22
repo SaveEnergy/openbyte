@@ -8,7 +8,8 @@ const path = require("node:path");
 // A published theme is server-wide. Never switch the server used by other tests.
 async function startEditor(info, token) {
   const binary = info.outputPath(process.platform === "win32" ? "openbyte.exe" : "openbyte");
-  execFileSync("go", ["build", "-o", binary, "./cmd/openbyte"]);
+  // Use the same release assets Playwright prepared for the public server.
+  execFileSync("go", ["build", "-overlay=bin/web/overlay.json", "-o", binary, "./cmd/openbyte"]);
   const listener = createServer().listen(0, "127.0.0.1");
   await once(listener, "listening");
   const port = String(listener.address().port);
@@ -39,11 +40,14 @@ test("previews, publishes and resets site themes without affecting other visitor
     const css = async () => (await request.get(url + "/branding.css")).text();
     const original = await css();
     const studioTransfers = [];
+    const scripts = [];
     page.on("request", (r) => {
+      if (r.resourceType() === "script") scripts.push(r.url());
       if (/\/api\/v1\/(upload|download|results|ping)/.test(r.url())) studioTransfers.push(r.url());
     });
     await page.clock.install();
     await page.goto(url + "/admin");
+    expect(scripts).toEqual([url + "/admin/editor.js"]);
     await page.fill("#token", "incorrect");
     await page.click("#login button");
     await expect(page.locator("#loginError")).toContainText("Invalid");

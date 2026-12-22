@@ -99,6 +99,43 @@ func TestThemeEditorRequiresSecureTransport(t *testing.T) {
 	}
 }
 
+func TestThemeEditorStaticEncoding(t *testing.T) {
+	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
+	for _, path := range []string{"/admin", "/admin/editor.css", "/admin/editor.js"} {
+		get := func(byteRange string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest("GET", adminOrigin+path, nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			if byteRange != "" {
+				req.Header.Set("Range", byteRange)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Content-Security-Policy") == "" {
+				t.Fatalf("%s lost admin headers: %v", path, rec.Header())
+			}
+			return rec
+		}
+		compressed := get("")
+		if compressed.Code != 200 || compressed.Header().Get("Content-Encoding") != "gzip" || compressed.Header().Get("Vary") != "Accept-Encoding" {
+			t.Fatalf("%s gzip response: %d %v", path, compressed.Code, compressed.Header())
+		}
+		z, err := gzip.NewReader(compressed.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := io.ReadAll(z)
+		z.Close()
+		plain := themeRequest(h, "GET", path, "", "").Body.String()
+		if err != nil || len(plain) < 10 || string(decoded) != plain {
+			t.Fatalf("%s gzip body mismatch: %v", path, err)
+		}
+		partial := get("bytes=0-9")
+		if partial.Code != 206 || partial.Header().Get("Content-Encoding") != "" || partial.Body.String() != plain[:10] {
+			t.Fatalf("%s range response: %d %v", path, partial.Code, partial.Header())
+		}
+	}
+}
+
 func TestThemeGuardHeadersAreIndependent(t *testing.T) {
 	h := api.NewRouter(adminConfig(), newTestResultsStore(t)).SetupRoutes()
 	first := themeRequest(h, "GET", adminPath, "", "").Header()
