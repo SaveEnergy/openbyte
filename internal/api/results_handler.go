@@ -199,9 +199,8 @@ func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit i
 	return err
 }
 
-// ReadValue validates the entire first value before field decoding. Keep
-// encoding/json's field matching and merge rules, but skip its second syntax
-// check and stop on the first invalid field.
+// Keep encoding/json's field matching and merge rules, but decode fields
+// directly from the bounded stream without a preliminary syntax pass.
 var objectOptions = jsonv2.JoinOptions(
 	json.DefaultOptionsV1(),
 	jsonv2.RejectUnknownMembers(true),
@@ -220,13 +219,16 @@ func decodeObject(reader io.Reader, dst any) error {
 		objectDecoders.Put(decoder)
 	}()
 
-	// An oversized first value must still report the size limit even if
-	// its first field is unknown.
-	value, err := decoder.ReadValue()
-	if err != nil {
-		return err
-	}
-	if err := jsonv2.Unmarshal(value, dst, objectOptions); err != nil {
+	if err := jsonv2.UnmarshalDecode(decoder, dst); err != nil {
+		// A field error can leave the first value unfinished. Read only
+		// its remaining tokens so an oversized value still reports 413.
+		if _, ok := err.(*jsonv2.SemanticError); ok {
+			for decoder.StackDepth() > 0 {
+				if _, readErr := decoder.ReadToken(); readErr != nil {
+					return readErr
+				}
+			}
+		}
 		return err
 	}
 	if _, err := decoder.ReadValue(); !errors.Is(err, io.EOF) {

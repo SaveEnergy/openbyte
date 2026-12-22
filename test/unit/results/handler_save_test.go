@@ -37,6 +37,8 @@ func TestHandlerSaveValidation(t *testing.T) {
 		{"long server name", `{"server_name":"` + strings.Repeat("x", 201) + `"}`, http.StatusBadRequest},
 		{"oversized object", `{"server_name":"` + strings.Repeat("x", 5000) + `"}`, http.StatusRequestEntityTooLarge},
 		{"unknown field before limit", `{"extra":0,"server_name":"` + strings.Repeat("x", 4096) + `"}`, http.StatusRequestEntityTooLarge},
+		{"wrong type with oversized nested value", `{"jitter_ms":[{"x":"` + strings.Repeat("x", 4096) + `"}]}`, http.StatusRequestEntityTooLarge},
+		{"unknown field before oversized second value", `{"extra":0}{"x":"` + strings.Repeat("x", 4096) + `"}`, http.StatusBadRequest},
 		{"oversized second object", `{}{"server_name":"` + strings.Repeat("x", 4096) + `"}`, http.StatusRequestEntityTooLarge},
 		{"oversized trailing whitespace", `{}` + strings.Repeat(" ", 4095), http.StatusRequestEntityTooLarge},
 	} {

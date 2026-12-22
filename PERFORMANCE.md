@@ -429,9 +429,9 @@ it into the JSON and share URL. The body and headers share one allocation
 private to that response.
 `BenchmarkDecodeResult` measures a browser result and the same JSON padded
 to the 4,096-byte limit. Result and theme requests reuse the JSON decoder's
-input buffer. The decoder reads a complete value before checking its fields
-so the body limit still applies when an unknown field appears early. Only
-whitespace may follow the first value.
+input buffer and decode fields in one pass. After a field error, the decoder
+finishes reading the first value so an oversized request still reaches the
+body limit. Only whitespace may follow a valid first value.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
 `BenchmarkStoreCleanupOverCapacity` restores 2,000 older rows outside the
