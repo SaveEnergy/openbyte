@@ -79,8 +79,17 @@ func (s *Store) insertResultWithRetry(
 	busyDeadline time.Time,
 	queued bool,
 ) error {
-	err := retryBusy(ctx, busyDeadline, func() error {
-		req := resultInsert{ctx: ctx, id: id, result: r, now: now, observed: s.insertBusy.Load()}
+	var backoff busyBackoff
+	err := backoff.retry(ctx, busyDeadline, func() error {
+		observed := s.insertBusy.Load()
+		// A timer can fire well before this goroutine runs. If another
+		// insert already found the lock during that interval, skip the
+		// queue and stagger the next retry with the other waiters.
+		backoff.shared = observed.covers(backoff.retryAt)
+		if backoff.shared {
+			return observed
+		}
+		req := resultInsert{ctx: ctx, id: id, result: r, now: now, observed: observed}
 		// Count both paths so new arrivals join queued inserts
 		// instead of racing them for the write slot.
 		active := s.activeInserts.Add(1)
@@ -141,6 +150,12 @@ type insertConflict struct {
 	error
 	ready      chan struct{}
 	concurrent bool
+	at         time.Time
+}
+
+func (busy *insertConflict) covers(retryAt time.Time) bool {
+	// First attempts and wakeups after a successful insert have no timer.
+	return busy != nil && !retryAt.IsZero() && busy.at.After(retryAt)
 }
 
 func (s *Store) insertWithSlot(req resultInsert) error {
@@ -153,7 +168,7 @@ func (s *Store) insertWithSlot(req resultInsert) error {
 		}
 		err := s.insertResult(req.ctx, req.id, req.result, req.now)
 		if e, ok := err.(*sqlite.Error); ok && e.Code() == sqlite3.SQLITE_BUSY {
-			next := &insertConflict{error: e, concurrent: s.activeInserts.Load() > 1}
+			next := &insertConflict{error: e, concurrent: s.activeInserts.Load() > 1, at: time.Now()}
 			if busy == nil {
 				next.ready = make(chan struct{})
 			} else {

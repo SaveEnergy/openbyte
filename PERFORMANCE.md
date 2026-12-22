@@ -417,14 +417,15 @@ independent stores sharing one file. When another writer holds the SQLite
 lock, the initial retry delay is 1 ms and backs off to 250 ms. Short waits add
 retry attempts under sustained contention. Each operation reuses its own
 timer and keeps the original 20-second budget and request cancellation.
-When one insert encounters `SQLITE_BUSY`, other result inserts that were
-already waiting in the same store can use that conflict for their current
-attempt. A fresh attempt checks SQLite again. When inserts overlap, early
-retries spread across the second half of each delay to reduce simultaneous
-attempts. The 250 ms cap and final budget wait stay fixed. The first successful
-insert wakes retrying callers, each of which still writes its own row. This saves
-work during bursts, but a lock released just after a failed attempt can
-leave callers waiting until the next retry.
+When one insert encounters `SQLITE_BUSY`, other result inserts already
+queued in the same store can use that conflict for their current attempt.
+This also applies when a retry timer has fired but the caller has yet to
+run. A conflict observed before the timer fired cannot suppress that retry.
+Overlapping inserts spread early retries across the second half of each
+delay. The 250 ms cap and final budget wait stay fixed. The first successful
+insert wakes retrying callers, each of which still writes its own row.
+This saves work during bursts, but a lock released just after a failed
+attempt can leave callers waiting until the next retry.
 New SQLite databases opened with plain file paths use 2 KiB pages.
 SQLite writes whole pages to the WAL for each small insert, so smaller
 pages reduce the bytes written per share. Large logo replacements can

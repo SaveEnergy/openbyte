@@ -17,10 +17,13 @@ const (
 
 var errBusyRetryBudget = errors.New("busy retry budget exhausted")
 
-// retryBusy owns the retry policy for reads, writes, and maintenance. The caller
-// supplies the deadline so ID collisions cannot restart a save's busy budget.
 func retryBusy(ctx context.Context, deadline time.Time, operation func() error) error {
-	var backoff busyBackoff
+	return new(busyBackoff).retry(ctx, deadline, operation)
+}
+
+// The caller supplies the deadline so ID collisions cannot restart a save's
+// busy budget. Inserts also use the timer's timestamp to share conflicts.
+func (b *busyBackoff) retry(ctx context.Context, deadline time.Time, operation func() error) error {
 	for {
 		err := operation()
 		if err == nil {
@@ -32,7 +35,7 @@ func retryBusy(ctx context.Context, deadline time.Time, operation func() error) 
 		} else if !isBusyError(err) {
 			return err
 		}
-		if waitErr := backoff.wait(ctx, deadline, busy); waitErr != nil {
+		if waitErr := b.wait(ctx, deadline, busy); waitErr != nil {
 			if errors.Is(waitErr, errBusyRetryBudget) {
 				return fmt.Errorf("%w: %w", ErrStoreRetryable, err)
 			}
@@ -89,6 +92,8 @@ func execWithBusyRetry(ctx context.Context, execer execContexter, query string, 
 type busyBackoff struct {
 	timer   *time.Timer
 	attempt int
+	retryAt time.Time
+	shared  bool
 }
 
 func (b *busyBackoff) wait(ctx context.Context, deadline time.Time, busy *insertConflict) error {
@@ -112,7 +117,7 @@ func (b *busyBackoff) wait(ctx context.Context, deadline time.Time, busy *insert
 		ready = busy.ready
 		// Spread overlapping retries across the second half of the wait.
 		// Keep the full interval for sustained locks and the final budget.
-		if busy.concurrent && !budgetExpires && delay < busyRetryMaxBackoff {
+		if (busy.concurrent || b.shared) && !budgetExpires && delay < busyRetryMaxBackoff {
 			delay -= rand.N(delay / 2)
 		}
 	}
@@ -129,8 +134,9 @@ func (b *busyBackoff) wait(ctx context.Context, deadline time.Time, busy *insert
 		return ctx.Err()
 	case <-ready:
 		b.timer.Stop()
+		b.retryAt = time.Time{}
 		budgetExpires = !time.Now().Before(deadline)
-	case <-b.timer.C:
+	case b.retryAt = <-b.timer.C:
 	}
 	if err := ctx.Err(); err != nil {
 		return err

@@ -459,6 +459,36 @@ func TestBusyRetryWakesOnInsertAndKeepsBudget(t *testing.T) {
 	})
 }
 
+func TestBusyRetrySharesOnlyConflictsAfterTimerFires(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var b busyBackoff
+		busy := &insertConflict{ready: make(chan struct{}), at: time.Now()}
+		deadline := time.Now().Add(busyRetryBudget)
+		if busy.covers(b.retryAt) {
+			t.Fatal("first attempt reused a conflict")
+		}
+		if err := b.wait(t.Context(), deadline, busy); err != nil {
+			t.Fatal(err)
+		}
+		if !b.retryAt.Equal(time.Now()) || busy.covers(b.retryAt) {
+			t.Fatal("a conflict during backoff suppressed the next attempt")
+		}
+		// Another writer runs after the tick but before we join the queue.
+		time.Sleep(time.Microsecond)
+		next := &insertConflict{ready: busy.ready, at: time.Now()}
+		if !next.covers(b.retryAt) {
+			t.Fatal("missed a conflict while the retry was runnable")
+		}
+		close(next.ready)
+		if err := b.wait(t.Context(), deadline, next); err != nil {
+			t.Fatal(err)
+		}
+		if !b.retryAt.IsZero() {
+			t.Fatal("successful write left a stale retry timestamp")
+		}
+	})
+}
+
 func TestBusyRetrySpreadsOnlyEarlyConcurrentInserts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, concurrent := range []bool{false, true} {
