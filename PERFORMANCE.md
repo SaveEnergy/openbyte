@@ -579,7 +579,9 @@ that timer immediately. Only timers stopped before expiry return to the pool,
 after clearing the body reference. An expired timer stays with its callback
 until it finishes.
 `BenchmarkUploadServerDeadline` exercises the server path with a 4 KiB
-body and a writer that accepts the deadline. `BenchmarkUploadHandler`
+body, a fresh cancellation context per request and a writer that accepts
+the deadline. The upload loop checks `Context.Err()` before every read
+so polling alone does not allocate a `Done` channel. `BenchmarkUploadHandler`
 uses a plain response recorder and exercises the fallback.
 
 ## Profiling

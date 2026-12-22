@@ -56,13 +56,12 @@ func (buf *uploadBuffer) readUploadBody(
 	deadline time.Time,
 	fallback func(),
 ) (totalBytes int64, readFailed bool) {
-	done := r.Context().Done()
+	// Poll before every read without creating a Done channel for each upload.
+	ctx := r.Context()
 	refreshAt := initialRefreshThreshold
 	for {
-		select {
-		case <-done:
+		if ctx.Err() != nil {
 			return totalBytes, false
-		default:
 		}
 		remaining := time.Until(deadline)
 		if remaining < 0 {

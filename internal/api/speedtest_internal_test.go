@@ -383,6 +383,27 @@ func TestServerUploadUsesReadDeadline(t *testing.T) {
 	}
 }
 
+func TestUploadCancellationDuringRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		body, writer := io.Pipe()
+		defer body.Close()
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, testPathAPIUpload, body)
+		go func() {
+			// Cancel during the first read. A second read would see the error.
+			synctest.Wait()
+			cancel()
+			_, _ = writer.Write([]byte("chunk"))
+			_ = writer.CloseWithError(io.ErrUnexpectedEOF)
+		}()
+		n, failed := new(uploadBuffer).readUploadBody(req, nil, time.Now().Add(time.Minute), nil)
+		if failed || n != 5 {
+			t.Fatalf("read %d bytes, failed=%v, want only the in-flight chunk", n, failed)
+		}
+	})
+}
+
 type observedUploadReader struct {
 	io.Reader
 	chunk, largest int

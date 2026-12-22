@@ -66,19 +66,21 @@ func BenchmarkUploadHandler(b *testing.B) {
 	}
 }
 
-// Exercise the server deadline path without socket I/O. A plain response
-// recorder, as used in BenchmarkUploadHandler, needs the fallback timer.
+// Exercise the server deadline path without socket I/O. Give every upload
+// its own cancellation context so per-request allocations remain visible.
 func BenchmarkUploadServerDeadline(b *testing.B) {
 	h := NewSpeedTestHandler(200, 300, 64, nil)
 	ctx := context.WithValue(b.Context(), http.ServerContextKey, &http.Server{})
 	data := make([]byte, 4096)
 	body := bytes.NewReader(data)
-	req := httptest.NewRequestWithContext(ctx, http.MethodPost, testPathAPIUpload, body)
+	req := httptest.NewRequest(http.MethodPost, testPathAPIUpload, body)
 	b.ReportAllocs()
 	for b.Loop() {
 		body.Reset(data)
 		w := &uploadDeadlineWriter{httptest.NewRecorder(), 1}
-		h.Upload(w, req)
+		requestCtx, cancel := context.WithCancel(ctx)
+		h.Upload(w, req.WithContext(requestCtx))
+		cancel()
 		if w.Code != http.StatusOK || w.accept != 0 || body.Len() != 0 {
 			b.Fatal("upload did not complete with a read deadline")
 		}
