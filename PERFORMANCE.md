@@ -441,12 +441,13 @@ to the 4,096-byte limit. Result and theme requests reuse the JSON decoder's
 input buffer and decode fields in one pass. Result saves copy the decoded
 fields by value and clear the temporary storage before reuse, including
 after a partial decode. For fixed-length HTTP/1 requests within the size
-limit, one bounded read can supply the entire body. When that read also
-reports EOF, a field error ends decoding immediately. Otherwise the
-streaming decoder finishes the first value after a field error so an
-oversized request still reaches the body limit. Only whitespace may
-follow a valid first value. Each pooled HTTP/1 buffer holds up to 4 KiB
-and clears the bytes it used before reuse.
+limit and HTTP/2 requests between 257 bytes and that limit, one bounded
+read can supply the entire body. Smaller HTTP/2 requests stream directly.
+After a field error, EOF or a successful bounded drain confirms the body
+fits. If the drain fails, the decoder can replay unexpected bytes beyond
+the length hint and check whether the first value exceeded the limit.
+Only whitespace may follow a valid first value. Pooled input buffers
+hold up to 4 KiB and clear the bytes they used before reuse.
 `BenchmarkStoreCleanupAtCapacity` measures a full retention pass on a
 file-backed database containing 10,000 recent results with no excess rows.
 `BenchmarkStoreCleanupOverCapacity` restores 2,000 older rows outside the

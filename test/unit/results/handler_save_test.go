@@ -89,6 +89,37 @@ func TestHandlerSaveDoesNotInheritFields(t *testing.T) {
 	}
 }
 
+func TestHandlerSaveHTTP2FieldErrorAtLengthHint(t *testing.T) {
+	h := newResultsAPI(tempStore(t, 100))
+	// When a read ends inside an unknown field, an inaccurate length
+	// hint must not hide an overflow or change which JSON value caused it.
+	prefix := `{"extra":"` + strings.Repeat("x", 512)
+	large := strings.Repeat("a", 4096)
+	for _, tt := range []struct {
+		name, tail   string
+		hint, status int
+		message      string
+	}{
+		{"separate EOF", `"}`, len(prefix) + 2, 400, "invalid request body"},
+		{"oversized first value", large + `"}`, len(prefix), 413, "request body too large"},
+		{"oversized second value", `"}{"x":"` + large + `"}`, len(prefix), 400, "invalid request body"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := &trackingBody{Reader: strings.NewReader(prefix + tt.tail)}
+			req := saveRequest("")
+			req.Proto, req.ProtoMajor, req.ProtoMinor = "HTTP/2.0", 2, 0
+			req.Body = body
+			req.ContentLength = int64(tt.hint)
+			rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			h.ServeHTTP(rec, req)
+			checkError(t, rec.ResponseRecorder, tt.status, tt.message)
+			if !body.closed || rec.Header().Get("Connection") != "" {
+				t.Fatal("expected only the HTTP/2 request body to close")
+			}
+		})
+	}
+}
+
 func TestSaveReturnsInternalErrorWhenStoreFails(t *testing.T) {
 	store := tempStore(t, 100)
 	store.Close()

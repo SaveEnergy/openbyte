@@ -222,14 +222,15 @@ func (values *resultHeaders) set(h http.Header) {
 
 func decodeSingleObject(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	// A fixed-length HTTP/1 body can report EOF with its last bytes.
-	// Use the length only as a read hint. MaxBytesReader still enforces the limit.
-	var err error
-	if r.ProtoMajor == 1 && r.ContentLength > 0 && r.ContentLength <= min(limit, maxResultBodyBytes) {
-		err = decodeSizedObject(r.Body, dst, int(r.ContentLength))
-	} else {
-		err = decodeObject(r.Body, dst)
+	// Keep small HTTP/2 results on the streaming path. Copying a typical
+	// browser payload into a second buffer costs more than it saves.
+	// The length is only a hint. MaxBytesReader still enforces the limit.
+	const smallHTTP2Body = 256
+	sized := r.ProtoMajor == 1 || (r.ProtoMajor == 2 && r.ContentLength > smallHTTP2Body)
+	if sized && r.ContentLength > 0 && r.ContentLength <= min(limit, maxResultBodyBytes) {
+		return decodeSizedObject(w, r, dst, int(r.ContentLength))
 	}
+	err := decodeObject(r.Body, dst)
 	if err != nil {
 		httpbody.DrainAndClose(w, r)
 	}
@@ -245,40 +246,94 @@ var objectOptions = jsonv2.JoinOptions(
 )
 
 type objectBlock struct {
-	data    [maxResultBodyBytes]byte
-	buf     bytes.Buffer
-	rest    io.Reader
+	data [maxResultBodyBytes]byte
+	buf  bytes.Buffer
+	rest io.Reader
+	tail objectTail
+	// Switching a decoder from bytes.Buffer to a stream discards its
+	// scratch space. Keep the two input modes separate across requests.
 	decoder jsontext.Decoder
+	stream  jsontext.Decoder
 }
 
 func (b *objectBlock) Read(p []byte) (int, error) {
 	if b.buf.Len() > 0 {
 		return b.buf.Read(p)
 	}
+	if b.tail.err != nil {
+		return 0, b.tail.err
+	}
 	return b.rest.Read(p)
 }
 
 var objectBlocks = sync.Pool{New: func() any { return new(objectBlock) }}
 
-// Try one read without waiting for more fragments. Only EOF from the
-// bounded body proves that no later bytes can change a field error to 413.
-func decodeSizedObject(body io.Reader, dst any, size int) error {
+// Try one read without waiting for more fragments. HTTP/1 can report
+// EOF with the last bytes. HTTP/2 typically reports it on the next read.
+func decodeSizedObject(w http.ResponseWriter, r *http.Request, dst any, size int) error {
 	block := objectBlocks.Get().(*objectBlock)
-	n, err := body.Read(block.data[:size])
-	block.buf = *bytes.NewBuffer(block.data[:n:n])
+	n, readErr := r.Body.Read(block.data[:size])
+	block.buf = *bytes.NewBuffer(block.data[:n])
 	defer func() {
 		block.rest = nil
-		clear(block.data[:n])
+		clear(block.data[:n+block.tail.extra])
+		block.tail = objectTail{}
 		objectBlocks.Put(block)
 	}()
-	if err != io.EOF {
-		// Replay the prefix. MaxBytesReader preserves any non-EOF read error.
-		block.rest = body
-		return decodeObject(block, dst)
+
+	decoder := &block.decoder
+	if readErr == io.EOF {
+		decoder.Reset(&block.buf, objectOptions)
+	} else {
+		block.rest = r.Body
+		decoder = &block.stream
+		decoder.Reset(block, objectOptions)
 	}
-	block.decoder.Reset(&block.buf, objectOptions)
-	defer block.decoder.Reset(http.NoBody)
-	return decodeJSON(&block.decoder, dst, true)
+	defer decoder.Reset(http.NoBody)
+	err := decodeJSON(decoder, dst)
+	if err == nil {
+		return nil
+	}
+	if readErr != io.EOF && unfinishedField(decoder, err) {
+		if n == size && readErr == nil {
+			return block.rejectField(w, r, err)
+		}
+		err = finishValue(decoder, err)
+	}
+	httpbody.DrainAndClose(w, r)
+	return err
+}
+
+// Once a field is invalid, a successful bounded drain proves the entire
+// body fits. Only a failed drain can still change the error to 413.
+func (b *objectBlock) rejectField(w http.ResponseWriter, r *http.Request, err error) error {
+	b.tail = objectTail{ReadCloser: r.Body, buf: &b.buf}
+	r.Body = &b.tail
+	defer func() { r.Body = b.tail.ReadCloser }()
+	if httpbody.DrainAndClose(w, r) {
+		return err
+	}
+	return finishValue(&b.stream, err)
+}
+
+// Preserve unexpected bytes beyond the length hint so the decoder can
+// finish the first value even if the drain reaches the limit. The prefix
+// and tail share a buffer bounded by the same MaxBytesReader.
+type objectTail struct {
+	io.ReadCloser
+	buf   *bytes.Buffer
+	extra int
+	err   error
+}
+
+func (t *objectTail) Read(p []byte) (int, error) {
+	n, err := t.ReadCloser.Read(p)
+	if n > 0 {
+		t.buf.Write(p[:n])
+		t.extra += n
+	}
+	t.err = err
+	return n, err
 }
 
 var objectDecoders = sync.Pool{New: func() any { return new(jsontext.Decoder) }}
@@ -293,20 +348,31 @@ func decodeObject(reader io.Reader, dst any) error {
 		objectDecoders.Put(decoder)
 	}()
 
-	return decodeJSON(decoder, dst, false)
+	err := decodeJSON(decoder, dst)
+	if unfinishedField(decoder, err) {
+		return finishValue(decoder, err)
+	}
+	return err
 }
 
-func decodeJSON(decoder *jsontext.Decoder, dst any, complete bool) error {
-	if err := jsonv2.UnmarshalDecode(decoder, dst); err != nil {
-		// A field error can leave the first value unfinished. Read only
-		// its remaining tokens so an oversized value still reports 413.
-		if _, ok := err.(*jsonv2.SemanticError); ok && !complete {
-			for decoder.StackDepth() > 0 {
-				if _, readErr := decoder.ReadToken(); readErr != nil {
-					return readErr
-				}
-			}
+func unfinishedField(decoder *jsontext.Decoder, err error) bool {
+	_, ok := err.(*jsonv2.SemanticError)
+	return ok && decoder.StackDepth() > 0
+}
+
+// Finish only the first value so an oversized second value cannot
+// override an earlier field error.
+func finishValue(decoder *jsontext.Decoder, err error) error {
+	for decoder.StackDepth() > 0 {
+		if _, readErr := decoder.ReadToken(); readErr != nil {
+			return readErr
 		}
+	}
+	return err
+}
+
+func decodeJSON(decoder *jsontext.Decoder, dst any) error {
+	if err := jsonv2.UnmarshalDecode(decoder, dst); err != nil {
 		return err
 	}
 	if _, err := decoder.ReadValue(); !errors.Is(err, io.EOF) {
