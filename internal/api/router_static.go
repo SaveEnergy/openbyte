@@ -7,7 +7,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -166,11 +165,32 @@ type staticAssetHandler struct {
 	webFiles map[string]*webRootAsset
 }
 
-func (a *webRootAsset) open(root http.FileSystem, name string) (http.File, error) {
+// A request owns the same open file from the metadata check through the
+// last read. A cache hit or a validator may avoid reading it altogether.
+type webRootFile struct {
+	local   webRootFD
+	file    http.File
+	size    int64
+	modTime time.Time
+}
+
+func (a *webRootAsset) open(root http.FileSystem, name string) (webRootFile, error) {
 	if a.localPath != "" {
-		return os.Open(a.localPath)
+		return openLocalWebRoot(a.localPath)
 	}
-	return root.Open(name)
+	return statWebRootFile(root.Open(name))
+}
+
+func statWebRootFile(file http.File, err error) (webRootFile, error) {
+	if err != nil {
+		return webRootFile{}, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return webRootFile{}, err
+	}
+	return webRootFile{file: file, size: info.Size(), modTime: info.ModTime()}, nil
 }
 
 func newStaticAllowlistHandler(webFS http.FileSystem) *staticAssetHandler {
@@ -300,13 +320,8 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 		http.NotFound(w, r)
 		return
 	}
-	defer f.Close()
-	stat, err := f.Stat()
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	modTime := stat.ModTime()
+	defer f.close()
+	modTime := f.modTime
 	vary := compressibleAsset(name)
 	if vary {
 		w.Header().Add("Vary", "Accept-Encoding")
@@ -327,7 +342,7 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 			// contains a list whose outcome is still unknown.
 			if status != http.StatusOK || none == "*" ||
 				tags == http.StatusNotModified || tags == http.StatusPreconditionFailed {
-				http.ServeContent(w, r, name, modTime, f)
+				http.ServeContent(w, r, name, modTime, f.body())
 				return
 			}
 			checkTags = tags == 0
@@ -341,12 +356,15 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 			w.WriteHeader(status)
 			return
 		}
-		version, err := asset.loadGzip(f, stat.Size(), modTime)
+		version := asset.gzip.Load()
+		if !version.matches(f.size, modTime) {
+			version, err = asset.loadGzip(f.body(), f.size, modTime)
+		}
 		if err == nil {
 			version.serve(w, r, name, modTime, checkTags)
 			return
 		}
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
+		if _, err := f.body().Seek(0, io.SeekStart); err != nil {
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
@@ -354,12 +372,12 @@ func (h *staticAssetHandler) serveAsset(w http.ResponseWriter, r *http.Request, 
 	// Preserve native file copies (including HTTP/1.1 sendfile). Writers
 	// without ReadFrom, such as HTTP/2, would allocate a buffer per body.
 	if _, ok := w.(io.ReaderFrom); ok || r.Method == http.MethodHead {
-		http.ServeContent(w, r, name, modTime, f)
+		http.ServeContent(w, r, name, modTime, f.body())
 		return
 	}
 	reply := webRootResponses.Get().(*webRootResponse)
 	reply.ResponseWriter = w
-	http.ServeContent(reply, r, name, modTime, f)
+	http.ServeContent(reply, r, name, modTime, f.body())
 	reply.ResponseWriter = nil
 	webRootResponses.Put(reply)
 }
@@ -877,10 +895,6 @@ func (v *gzipFileVersion) matches(size int64, modTime time.Time) bool {
 }
 
 func (asset *webRootAsset) loadGzip(f io.Reader, size int64, modTime time.Time) (*gzipFileVersion, error) {
-	if v := asset.gzip.Load(); v.matches(size, modTime) {
-		return v, nil
-	}
-
 	// Only misses for the same file wait. A concurrent reader may have
 	// already compressed this version while we waited for the lock.
 	asset.gzipMu.Lock()
