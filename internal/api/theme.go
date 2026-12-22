@@ -198,7 +198,6 @@ func (s *siteThemes) publish(ctx context.Context, edit *themeEdit) (*themeSnapsh
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	snapshot := s.defaults
-	var override *results.SavedTheme
 	if edit != nil {
 		logos, err := s.resolveLogos(s.active.Load().logos, edit.Logo, edit.light, edit.dark)
 		if err != nil {
@@ -208,19 +207,31 @@ func (s *siteThemes) publish(ctx context.Context, edit *themeEdit) (*themeSnapsh
 		if err != nil {
 			return nil, errInvalidTheme
 		}
-		if snapshot != s.defaults {
-			override = &results.SavedTheme{Theme: snapshot.theme}
-			if edit.Logo != "" && logos != s.defaults.logos {
-				logos.light.retainForStorage()
-				logos.dark.retainForStorage()
-				override.LogoMode = logos.mode()
-				override.LogoLight, override.LogoDark = logos.light.data, logos.dark.data
-			}
-		}
 	}
-	if err := s.store.SaveTheme(ctx, override, edit == nil || edit.Logo != ""); err != nil {
+	if err := s.save(ctx, snapshot, edit == nil || edit.Logo != ""); err != nil {
 		return nil, err
 	}
 	s.active.Store(snapshot)
 	return snapshot, nil
+}
+
+func (s *siteThemes) save(ctx context.Context, snapshot *themeSnapshot, replaceLogo bool) error {
+	if snapshot == s.defaults {
+		return s.store.SaveTheme(ctx, nil, replaceLogo)
+	}
+	logos := snapshot.logos
+	if !replaceLogo || logos == s.defaults.logos {
+		return s.store.SaveTheme(ctx, &results.SavedTheme{Theme: snapshot.theme}, replaceLogo)
+	}
+
+	// Persist the complete pair, including any deployment image that a
+	// partial edit kept. SaveTheme reads both images synchronously.
+	return logos.light.withBytes(func(light []byte) error {
+		return logos.dark.withBytes(func(dark []byte) error {
+			return s.store.SaveTheme(ctx, &results.SavedTheme{
+				Theme: snapshot.theme, LogoMode: logos.mode(),
+				LogoLight: light, LogoDark: dark,
+			}, true)
+		})
+	})
 }

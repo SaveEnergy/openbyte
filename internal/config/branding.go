@@ -48,7 +48,7 @@ type BrandLogo struct {
 	ContentType string
 }
 
-// LogoSnapshot shares validated image data without exposing a mutable slice.
+// LogoSnapshot shares validated image data across server components.
 type LogoSnapshot struct {
 	data        []byte
 	ContentType string
@@ -58,6 +58,12 @@ func (s LogoSnapshot) Len() int { return len(s.data) }
 
 // Equal compares the complete image without exposing the snapshot's bytes.
 func (s LogoSnapshot) Equal(data []byte) bool { return bytes.Equal(s.data, data) }
+
+// WithBytes lends the validated image to a synchronous consumer. As with
+// io.Writer.Write, consume must neither modify the bytes nor retain them.
+func (s LogoSnapshot) WithBytes(consume func([]byte) error) error {
+	return consume(s.data[:len(s.data):len(s.data)])
+}
 
 // Clone returns an independently writable copy of the validated logo.
 func (s LogoSnapshot) Clone() BrandLogo {

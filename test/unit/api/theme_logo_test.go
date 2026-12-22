@@ -185,6 +185,56 @@ func TestThemeLogoPublication(t *testing.T) {
 	check("dark", "image/png", original.Bytes())
 }
 
+func TestRetainedDeploymentPair(t *testing.T) {
+	cfg, store := adminConfig(), newTestResultsStore(t)
+	makeLogo := func(path string, width int) []byte {
+		t.Helper()
+		var data bytes.Buffer
+		if err := png.Encode(&data, image.NewNRGBA(image.Rect(0, 0, width, 2))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return data.Bytes()
+	}
+	cfg.BrandLogoPathLight = filepath.Join(t.TempDir(), "light.png")
+	cfg.BrandLogoPathDark = filepath.Join(t.TempDir(), "dark.png")
+	light := makeLogo(cfg.BrandLogoPathLight, 4)
+	dark := makeLogo(cfg.BrandLogoPathDark, 8)
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	pair := logoTheme + `,"logo":"pair"}`
+	h := api.NewRouter(cfg, store).SetupRoutes()
+	if rec := themeRequest(h, "PUT", adminPath, testToken, pair); rec.Code != 200 {
+		t.Fatalf("retain pair: %d", rec.Code)
+	}
+	check := func(wantLight []byte) {
+		t.Helper()
+		saved, err := store.LoadTheme(t.Context())
+		if err != nil || saved == nil || saved.LogoMode != "pair" ||
+			!bytes.Equal(saved.LogoLight, wantLight) || !bytes.Equal(saved.LogoDark, dark) {
+			t.Fatalf("wrong persisted pair, error %v", err)
+		}
+	}
+	check(light)
+	h = api.NewRouter(cfg, store).SetupRoutes()
+	// A partial save uses the active snapshot even if a different writer
+	// removed the stored pair and the deployment file has since changed.
+	if err := store.SaveTheme(t.Context(), nil, true); err != nil {
+		t.Fatal(err)
+	}
+	replacement := makeLogo(cfg.BrandLogoPathDark, 16)
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if status := submitLogo(t, h, testToken, pair, logoPart{"light", replacement}); status != 200 {
+		t.Fatalf("replace light logo: %d", status)
+	}
+	check(replacement)
+}
+
 func TestInvalidLogoNeverPublishesPartialChanges(t *testing.T) {
 	store := newTestResultsStore(t)
 	h := api.NewRouter(adminConfig(), store).SetupRoutes()

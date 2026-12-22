@@ -143,9 +143,10 @@ The router shares validated deployment images through read-only snapshots.
 Configuration getters that return writable bytes still make independent
 copies. On startup the store compares saved images with those snapshots
 while scanning the SQLite row. A match keeps the snapshot and avoids a
-second copy of the image. When an admin later edits the other image, the
-server copies the retained snapshot once to persist it with the override.
-Later edits reuse the saved bytes.
+second copy of the image. A partial logo edit still persists both images
+so the override survives removal of the deployment files. The store reads
+each retained snapshot directly during the save, without a separate Go
+copy for the override.
 
 SQLite prepares palette and logo writes on first use. Both still commit in
 one transaction. Logo-only edits can leave the palette page untouched.

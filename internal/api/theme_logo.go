@@ -58,16 +58,15 @@ func (l *themeLogo) deploymentMatcher() func([]byte) bool {
 	return l.deployment.Equal
 }
 
-// A partial edit must persist the retained file too. Copy it once into the
-// new override so later edits can use the same bytes as other saved images.
-func (l *themeLogo) retainForStorage() {
+// A retained deployment image only needs to be borrowed for the save.
+func (l *themeLogo) withBytes(consume func([]byte) error) error {
 	if l.deployment != nil {
-		*l = newThemeLogo(l.deployment.Clone())
+		return l.deployment.WithBytes(consume)
 	}
+	return consume(l.data)
 }
 
-// Reuse a full decode only for an exact match. For a deployment image,
-// keep the override's own bytes so the next edit needn't clone the file.
+// Reuse the validated image only for an exact match.
 func (l *themeLogo) reuseValidation(data []byte) bool {
 	if len(data) == 0 {
 		return false
@@ -75,11 +74,7 @@ func (l *themeLogo) reuseValidation(data []byte) bool {
 	if l.deployment == nil {
 		return bytes.Equal(l.data, data)
 	}
-	if !l.deployment.Equal(data) {
-		return false
-	}
-	l.data, l.deployment = data, nil
-	return true
+	return l.deployment.Equal(data)
 }
 
 // A missing dark variant uses the same logo for both modes.
