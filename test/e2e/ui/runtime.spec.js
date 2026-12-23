@@ -50,7 +50,7 @@ test.describe("browser speed-test runtime", () => {
       };
       let renders = 0;
       const observer = new MutationObserver((changes) => { renders += changes.length; });
-      observer.observe(document.getElementById("speedNumber"), { childList: true });
+      observer.observe(document.getElementById("liveLatency"), { childList: true });
       const result = await measureLatency(state.abortController.signal);
       observer.disconnect();
       return { pings, renders, ...result };
@@ -223,11 +223,11 @@ test.describe("browser speed-test runtime", () => {
     await page.locator("#startBtn").click();
     await expect(page.locator("#testingState")).toBeVisible();
 
-    const animationName = await page.locator(".instrument-ring-arc").evaluate(
+    const animationName = await page.locator("#progressMeter").evaluate(
       (element) => getComputedStyle(element).animationName,
     );
     expect(animationName).toBe("none");
-    await expect(page.locator(".instrument-ring-bg")).toHaveCSS("animation-name", "none");
+    await expect(page.locator("#testType")).toHaveCSS("animation-name", "none");
     await page.locator("#cancelBtn").click();
   });
 });
@@ -237,8 +237,13 @@ test("the address toggle masks both families without blocking live discovery", a
   await page.route("**/api/v1/ping*", (route) => route.fulfill({ json: { client_ip: ip } }));
   await page.goto("/");
   await expect(page.locator("#idleNetworkIPv4")).toHaveText(ip);
+  const toggle = page.locator("#addressToggle");
+  await expect(toggle).toHaveText("Hide");
   await page.getByRole("button", { name: "Hide IP addresses" }).click();
   const addresses = page.locator("#idleNetworkInfo");
+  await expect(addresses).toBeHidden();
+  await expect(toggle).toHaveText("Show");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(addresses).not.toContainText(ip);
   ip = "2001:db8::2";
   await page.evaluate(async () => {
@@ -250,6 +255,9 @@ test("the address toggle masks both families without blocking live discovery", a
   await page.reload();
   await expect(page.locator("#startBtn")).toBeEnabled();
   await expect(addresses).not.toContainText(ip);
+  await expect(addresses).toBeHidden();
   await page.getByRole("button", { name: "Show IP addresses" }).click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(addresses).toBeVisible();
   await expect(page.locator("#idleNetworkIPv6")).toHaveText(ip);
 });

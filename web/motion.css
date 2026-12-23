@@ -32,52 +32,6 @@
   }
 }
 
-@keyframes instrumentOrbit {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes instrumentGridDrift {
-  to {
-    transform: rotate(-360deg);
-  }
-}
-
-@keyframes instrumentPulse {
-  0%,
-  100% {
-    opacity: 0.05;
-    transform: scale(0.975);
-  }
-  50% {
-    opacity: 0.14;
-    transform: scale(1.025);
-  }
-}
-
-@keyframes instrumentArcBreathe {
-  0%,
-  100% {
-    opacity: 0.64;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes instrumentStatusPulse {
-  0%,
-  100% {
-    transform: scale(0.86);
-    opacity: 0.65;
-  }
-  50% {
-    transform: scale(1.12);
-    opacity: 1;
-  }
-}
-
 /* Keep touch feedback even where motion is disabled. */
 .app :is(.preferences-trigger, .start-btn:enabled, .cancel-btn, .restart-btn, .share-btn:enabled):active {
   opacity: 0.76;
@@ -99,10 +53,6 @@
     /* A nonzero duration would also animate layout changes for one frame. */
     transition: none !important;
     animation: none !important;
-  }
-
-  .instrument-ring-arc {
-    opacity: 0.9;
   }
 }
 

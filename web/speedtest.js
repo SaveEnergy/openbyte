@@ -4,7 +4,7 @@ import { API_BASE, state, TEST_CONFIG } from "./state.js";
 import {
   updateProgress,
   updateSpeed,
-  updateTestType,
+  setTestPhase,
 } from "./ui.js";
 import { resolveAdaptiveConfig } from "./speedtest-adaptive.js";
 import { createCodedError, fetchWithTimeout, sleep } from "./utils.js";
@@ -77,11 +77,7 @@ function nextFrame() {
 
 export async function runDirectionPhase(signal, direction) {
   state.phase = direction;
-  updateTestType(
-    `test.phase.${direction}`,
-    direction === "download" ? "downloading" : "uploading",
-    direction === "download" ? "↓" : "↑",
-  );
+  setTestPhase(direction);
   await nextFrame();
   return runTest(direction, signal);
 }

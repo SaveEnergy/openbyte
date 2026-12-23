@@ -8,7 +8,7 @@ import {
   formatLatencyChange,
   renderLatencyTracks,
   formatLoadedLatencyAdvisory,
-  formatSpeed,
+  renderSpeed,
   formatSpeedText,
 } from "./presentation.js";
 import { computeBufferbloatGrade } from "./utils.js";
@@ -110,17 +110,8 @@ function renderResultsContent() {
     return;
   }
 
-  const download = formatSpeed(state.downloadResult);
-  elements.downloadResult.textContent = download.value;
-
-  const downloadUnit = document.querySelector(".result-primary .result-unit");
-  const uploadUnit = document.querySelector(".result-secondary .result-unit");
-  if (downloadUnit) downloadUnit.textContent = download.unit;
-
-  const upload = formatSpeed(state.uploadResult);
-  elements.uploadResult.textContent = upload.value;
-  if (uploadUnit) uploadUnit.textContent = upload.unit;
-
+  renderSpeed(elements.downloadResult, state.downloadResult);
+  renderSpeed(elements.uploadResult, state.uploadResult);
   elements.latencyResult.textContent = formatLatency(state.latencyResult);
   elements.jitterResult.textContent = formatJitter(state.jitterResult);
 

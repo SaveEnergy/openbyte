@@ -1,7 +1,7 @@
 /** Optional recent-results history stored locally on this device. */
 
 import { formatDateTime, t } from "./i18n.js";
-import { formatLatency, formatSpeedText, latencyDelta, speedDelta } from "./presentation.js";
+import { formatLatency, formatSpeedText, latencyDelta, renderSpeed, speedDelta } from "./presentation.js";
 import { isHistoryEnabled } from "./preferences.js";
 import { elements, state } from "./state.js";
 import { computeBufferbloatGrade } from "./utils.js";
@@ -161,7 +161,7 @@ function renderPicker(options, previous) {
   older.disabled = index === options.length - 1;
   newer.disabled = index === 0;
   time.textContent = formatDateTime(previous.ts, {
-    year: new Date(previous.ts).getFullYear() === new Date(state.completedAt).getFullYear() ? undefined : "numeric",
+    year: new Date(previous.ts).getFullYear() === new Date(state.completedAt ?? Date.now()).getFullYear() ? undefined : "numeric",
     month: "short", day: "numeric",
     hour: "numeric", minute: "2-digit", second: "2-digit",
   });
@@ -289,11 +289,44 @@ function renderDays(list, entries, current, previous, live) {
   list.replaceChildren(fragment);
 }
 
+function renderLastTest(entry) {
+  if (!elements.idleHistory) return;
+  elements.idleHistory.hidden = !entry;
+  renderSpeed(document.getElementById("lastDownload"), entry?.down);
+  renderSpeed(document.getElementById("lastUpload"), entry?.up);
+  const time = document.getElementById("lastTestTime");
+  if (!time) return;
+  if (!entry) {
+    time.removeAttribute("datetime");
+    time.textContent = "";
+    return;
+  }
+  const date = new Date(entry.ts);
+  time.dateTime = date.toISOString();
+  time.textContent = formatDateTime(date, {
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+}
+
 export function renderHistory({ collapse = false } = {}) {
   const { historyList: list, historySection: section } = elements;
   if (!list || !section) return;
   const entries = loadHistory();
+  renderLastTest(entries[0]);
+  // Keep the picker in place while measuring. The new run will occupy one
+  // history slot, and only completed runs can supply deltas.
+  if (state.isRunning && state.phase !== "results") {
+    const options = entries.slice(0, MAX_STORED_ENTRIES - 1);
+    const previous = options.find(entry => entry.ts === state.compareAt) || options[0];
+    state.compareAt = previous?.ts ?? null;
+    renderPicker(options, previous);
+    for (const note of elements.testingState?.querySelectorAll(".comparison") ?? []) note.remove();
+    return;
+  }
   const live = state.phase === "results";
+  const summary = section.querySelector("summary");
+  if (summary) summary.textContent = t(live ? "history.heading" : "history.all");
   const current = live ? currentEntry() : entries[0];
   const options = entries.filter((entry) => entry.ts !== current.ts);
   // A test completed in another tab must not silently become the baseline.

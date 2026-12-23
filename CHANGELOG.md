@@ -25,21 +25,24 @@ in Git history and pull requests, not release notes.
   The theme editor previews phone, tablet and desktop layouts and all test phases.
 - Each theme has a distinct result card. Save the PNG or share the image
   directly on supported devices. IP addresses remain opt-in for images and links.
-- Opening the result card keeps Test again and Share in place. At larger
+- Opening Share keeps Test again and Share in place. At larger
   text sizes, speed readings use the full width when graphs are off.
 - The **Recent tests** list groups up to ten saved runs by local date and
   shows their times and speed trends. Pick an earlier test to compare or
-  remove a single entry. Comparisons show the selected test’s timestamp
-  above the readings and hide unchanged values.
+  remove a single entry. The comparison picker stays available during the run.
+  Differences appear at completion and hide unchanged values.
 - Preferences sync across tabs. Changing language keeps the completed result
-  and waits for an active test to finish. The eye button hides public IP
-  addresses on the start screen for the current tab.
+  and waits for an active test to finish.
+- The start screen shows server readiness and, when history is enabled,
+  the last saved test. **Hide** and **Show** collapse and expand the public
+  IP addresses for the current tab.
 - New results distinguish zero jitter from unavailable measurements. Previous
   ambiguous zeros display as unavailable. Shared links show their creation time.
 - The English and German privacy pages describe how openByte handles data
   from the first address check through sharing and cleanup.
-- Classic shows overall progress from ping through upload, marks completed
-  phases and adds touch feedback that respects reduced motion.
+- All themes keep download and upload in place through completion. A single
+  line and percentage follow the run from ping through upload. Compact
+  layouts prioritize Cancel over the live graph.
 - Live and shared results align idle and loaded latency bars and put the
   change beside the latency heading.
 - Shared results omit public IP addresses by default. You can include

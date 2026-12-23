@@ -341,11 +341,11 @@ test.describe("visual branding", () => {
         };
       });
 
+      expect(dimensions.box.height).toBeGreaterThanOrEqual(64);
       expect(dimensions.box.width).toBeGreaterThanOrEqual(240);
       expect(dimensions.box.width).toBeLessThanOrEqual(320);
       expect(dimensions).toMatchObject({
-        box: { height: 40 },
-        backing: { width: dimensions.box.width * 2, height: 80 },
+        backing: { width: dimensions.box.width * 2, height: dimensions.box.height * 2 },
         inline: { width: "", height: "" },
         ratio: 2,
       });

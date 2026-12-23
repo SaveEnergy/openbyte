@@ -64,14 +64,16 @@ function normalizeServerName(name) {
 export function renderNetworkState(status) {
   const online = status === "ready";
   state.serverOnline = online;
-  if (elements.serverText) elements.serverText.textContent = t(`server.${status}`);
+  const label = t(`server.${status}`);
+  if (elements.serverText) elements.serverText.textContent = label;
+  // A repeated readiness check shouldn't reannounce the same status.
+  if (elements.startStatus && elements.startStatus.textContent !== label) {
+    elements.startStatus.textContent = label;
+  }
+  if (elements.retryHint) elements.retryHint.hidden = status !== "offline";
   elements.serverDot?.classList.toggle("connected", online);
   elements.serverDot?.classList.toggle("error", status === "offline");
   if (elements.startBtn) elements.startBtn.disabled = !online;
-  if (elements.startBtnHint) {
-    const hint = status === "connecting" ? "test.connecting" : "test.offlineHint";
-    elements.startBtnHint.textContent = online ? "" : t(hint);
-  }
   updateNetworkDisplay();
 }
 
@@ -93,7 +95,11 @@ export function initAddressToggle() {
   } catch {
     // The control still works for the life of this document.
   }
+  const label = document.getElementById("addressToggleLabel");
   function sync() {
+    if (label) label.textContent = t(state.addressesHidden ? "network.show" : "network.hide");
+    elements.idleNetworkInfo?.classList.toggle("hidden", state.addressesHidden);
+    button.setAttribute("aria-expanded", String(!state.addressesHidden));
     button.classList.toggle("masked", state.addressesHidden);
     button.setAttribute("aria-label", t(state.addressesHidden ? "network.showIPs" : "network.hideIPs"));
     updateNetworkDisplay();

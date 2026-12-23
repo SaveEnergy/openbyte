@@ -10,15 +10,12 @@
   --marks: url("/themes/bloom-marks.svg");
 }
 .app .preferences-trigger { border-radius: 35%; }
-.app .start-btn, .app .instrument-cluster {
+.app .start-btn {
   --petals: #ffb8d5;
   --frame: 0%;
   border-radius: 0;
 }
-#testingState[data-phase="measuring"] .instrument-cluster { --petals: #92e3c2; --frame: 33.3333%; }
-#testingState[data-phase="downloading"] .instrument-cluster { --petals: #ffda55; --frame: 66.6667%; }
-#testingState[data-phase="uploading"] .instrument-cluster { --petals: #d1b5ff; --frame: 100%; }
-.app #startBtn::before, .app .instrument-cluster::before {
+.app #startBtn::before {
   content: "";
   position: absolute;
   display: block;
@@ -28,64 +25,38 @@
   opacity: 1;
   z-index: 0;
 }
-.app #startBtn::after, .app .instrument-cluster::after {
+.app #startBtn::after {
   content: "";
   position: absolute;
   inset: 0 -7%;
   background: var(--marks) center / contain no-repeat;
   pointer-events: none;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .app .instrument-cluster::before { transition: background-color .32s ease,rotate .5s cubic-bezier(.2,1.55,.45,1); }
-  #testingState[data-phase="downloading"] .instrument-cluster::before { rotate: 20deg; }
-  #testingState[data-phase="uploading"] .instrument-cluster::before { rotate: 40deg; }
-}
 .app .start-btn:focus-visible { border-radius: 50%; }
-.app #startBtn .start-btn-text, .app #testingState[data-phase] :is(.speed-number,.speed-unit,.test-type) { color: #36152b; }
-.app .speed-number { font-weight: 700; font-size: min(4.5rem,calc(var(--dial) * .216)); letter-spacing: -.075em; }
-.app .instrument-ring { display: none; }
-.app .theme-progress {
-  display: block;
-  position: absolute;
-  bottom: -23px;
-  height: 16px;
-  width: 96%;
-  pointer-events: none;
-  background: linear-gradient(var(--rule),var(--rule)) right center / calc(100% - var(--overall, 0%)) 4px no-repeat;
-}
-.app .theme-progress::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  mask: url("/themes/wave.svg") left center / 26px 16px repeat-x;
-  background: var(--brand-primary);
-  clip-path: inset(0 calc(100% - var(--overall, 0%)) 0 0);
-}
-.app #testingState .phase-steps { border: none; padding: 0; gap: 6px; }
-.app .phase-step:not([data-status="active"]), .app :is(#resultsState,#resultView) .results-main .result-card {
+.app #startBtn .start-btn-text { color: #36152b; }
+#progressMeter { height: 12px; mask: url("/themes/wave.svg") left center / 22px 12px repeat-x; }
+.app :is(#resultsState,#testingState,#resultView) .results-main .result-card {
   background: var(--lavender);
   border-radius: 24px 8px 8px 24px;
   padding: clamp(10px,2.1dvh,18px) clamp(10px, 3.8cqw, 24px);
   align-items: flex-start;
 }
-.app .phase-step:not([data-status="active"]):last-child,
-.app .phase-step:not([data-status="active"]):nth-child(2):has(+ [data-status="active"]),
-.app :is(#resultsState,#resultView) .results-main .result-secondary {
+.app :is(#resultsState,#testingState,#resultView) .results-main .result-secondary {
   background: var(--peach);
   border-radius: 8px 24px 24px 8px;
 }
 .app .result-card .result-value { font-size: clamp(1.7rem,8.5cqw,3.8rem); }
 .app .result-card .result-label { color: var(--ink); }
 .app .results-main { gap: 6px; }
-.app #idleState .public-ip { border: 0; background: var(--panel); padding: 1rem 1.15rem; border-radius: 24px; }
-.app .cancel-btn { width: min(100%, 28rem); color: var(--on-brand); background: var(--brand-primary); }
+.app #idleState .public-ip { border: 0; background: var(--panel); padding: .375rem 1.15rem 1rem; border-radius: 24px; }
+.app .cancel-btn { color: var(--on-brand); background: var(--brand-primary); }
 .app :is(#resultView,#resultsState) .results-actions :is(.share-btn,.restart-btn) { border-radius: 16px; }
-@media (min-height: 561px), (max-width: 539px) {
-  .app .speed-sparkline { margin-top: 34px; }
-}
 @media (min-width: 540px) and (max-height: 560px) {
-  .app #testingState .phase-step { padding: 8px; }
-  .app :is(#resultsState,#resultView) .results-main .result-card { padding: 6px 12px; }
+  .app :is(#resultsState,#testingState,#resultView) .results-main .result-card { padding: 6px 12px; }
+}
+
+@container aligned (max-width: 16em) {
+  .app :is(#resultsState,#testingState) .results-main .result-card { padding-block: 4px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

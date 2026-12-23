@@ -2,7 +2,7 @@ import "../theme.js";
 import { createSettingsEditor } from "./settings.js";
 import { createLogoEditor } from "./logos.js";
 import { t } from "../i18n.js";
-import { formatLatency, formatLatencyChange, formatSpeed, renderIPv6, renderLatencyTracks } from "../presentation.js";
+import { formatLatency, formatLatencyChange, positionReadings, renderProgress, renderSpeed, renderIPv6, renderLatencyTracks } from "../presentation.js";
 
 const $ = (id) => document.getElementById(id);
 const de = document.documentElement.lang === "de";
@@ -150,15 +150,14 @@ function preparePreview(html, preloaded) {
   preview.adoptedStyleSheets = [sheet];
   const set = (id, value) => { preview.getElementById(id).textContent = value; };
   app.querySelector(".server-dot").classList.add("connected");
-  app.querySelector(".server-text").textContent = "openByte · Frankfurt am Main";
+  app.querySelector(".server-text").textContent = t("server.ready");
+  set("serverName", "openByte · Frankfurt am Main");
   app.querySelector("#startBtn").disabled = false;
-  app.querySelector(".start-btn-hint").remove();
+  set("startStatus", t("server.ready"));
   for (const prefix of ["idleNetwork", "network"]) {
     set(prefix + "IPv4", "203.0.113.128");
     renderIPv6(preview.getElementById(prefix + "IPv6"), "2001:0db8:3400:1f82:41bc:cc39:8af1:7c56");
   }
-  set("downloadResult", formatSpeed(486.2).value);
-  set("uploadResult", formatSpeed(84.6).value);
   set("latencyResult", formatLatency(12.4));
   set("jitterResult", formatLatency(1.6));
   set("loadedLatencyResult", formatLatency(21.2));
@@ -166,7 +165,6 @@ function preparePreview(html, preloaded) {
   renderLatencyTracks(12.4, 21.2, preview);
   set("bufferbloatResult", "A");
   app.querySelector("#shareBtn").classList.remove("hidden");
-  app.querySelector("#testingState .theme-progress").style.setProperty("--phase-progress", ".63");
   // Canvas shows fallback content in a scriptless frame. Use a static sample.
   const svg = preview.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "speed-sparkline");
@@ -219,30 +217,19 @@ function showPreview() {
   preview.documentElement.dataset.theme = mode;
   logos.preview(preview, mode);
   const state = ["idle", "results"].includes(step) ? step : "testing";
-  preview.body.classList.toggle("results-view", state === "results");
+  preview.body.classList.toggle("results-view", state !== "idle");
+  positionReadings(preview, state === "testing");
+  renderSpeed(preview.getElementById("downloadResult"), step === "ping" ? null : 486.2);
+  renderSpeed(preview.getElementById("uploadResult"), step === "upload" || step === "results" ? 84.6 : null);
   for (const section of preview.querySelectorAll(".speed-section")) {
     section.classList.toggle("hidden", section.id !== state + "State");
   }
   preview.defaultView.scrollTo(0, 0);
   if (state !== "testing") return;
-  const ping = step === "ping";
-  const upload = step === "upload";
-  const phase = ping ? "measuring" : step + "ing";
-  const overall = ping ? 10 * .63 : (upload ? 55 : 10) + 45 * .63;
-  preview.querySelector(".theme-progress").style.setProperty("--overall", overall + "%");
-  preview.getElementById("progressRing").style.strokeDasharray = (overall / 100 * 565.5) + " 565.5";
-  preview.getElementById("testingState").dataset.phase = phase;
-  const number = preview.getElementById("speedNumber");
-  number.textContent = ping ? "12" : formatSpeed(upload ? 84.6 : 486.2).value;
-  preview.getElementById("speedUnit").textContent = ping ? "ms" : "Mbps";
-  preview.getElementById("progressMeter").value = overall;
-  preview.getElementById("phaseStepPing").dataset.status = ping ? "active" : "done";
-  preview.getElementById("phaseValuePing").textContent = ping ? "" : formatLatency(12.4);
-  number.className = "speed-number " + phase;
-  preview.getElementById("testType").textContent = (ping ? "↔ " : upload ? "↑ " : "↓ ") + t("test.phase." + step);
-  preview.getElementById("phaseStepDownload").dataset.status = ping ? "pending" : upload ? "done" : "active";
-  preview.getElementById("phaseStepUpload").dataset.status = upload ? "active" : "pending";
-  preview.getElementById("phaseValueDownload").textContent = upload ? formatSpeed(486.2).value + " Mbps" : "";
+  preview.getElementById("testingState").dataset.phase = step;
+  preview.getElementById("liveLatency").textContent = formatLatency(12.4);
+  preview.getElementById("testType").textContent = t("test.live." + step);
+  renderProgress(preview.getElementById("progressMeter"), preview.getElementById("progressPercent"), step, 63);
 }
 
 function status(message, error = false) {

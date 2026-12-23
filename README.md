@@ -41,9 +41,15 @@ docker compose -f docker/docker-compose.yaml up -d
 ```
 
 Open [localhost:8080](http://localhost:8080). The page checks your public
-IP addresses on load. The eye button hides them on the start screen in this
-tab while discovery continues. Press **GO** to start a test. For local image
-builds and Traefik, see the [Docker guide](DEPLOYMENT.md#docker).
+IP addresses on load. **Hide** and **Show** control their visibility in the
+current tab while discovery continues. When the server is **Ready**, press
+**GO** to start a test. For local image builds and Traefik, see the
+[Docker guide](DEPLOYMENT.md#docker).
+
+During a test, download and upload fill in where the finished speeds appear.
+The line and percentage track the whole run. Short windows and large text
+can hide the live graph to leave room for **Cancel**. Cancelling discards
+the incomplete test.
 
 **Test again** starts another run immediately. Open the test with `/?traces=1`
 to keep the live download and upload graphs on the results screen. Both use
@@ -58,12 +64,15 @@ The two address choices have separate links. Existing links remain unchanged.
 **Shared at** shows when a link was created.
 
 Turn on **Save recent results on this device** in Preferences to keep up to
-ten tests. **Recent tests** groups them by local date, shows the time down
-to the second and plots speed trends. On the results screen, choose a time
-above the speeds or use the arrows to compare with a different test. Wide
-windows show history beside the measurements. The comparison uses displayed
-precision and hides unchanged values. Delete individual tests in the list
-or turn off history to clear all saved tests and comparisons across open tabs.
+ten tests. The start screen shows the last saved test with its time and speeds.
+Open **All tests** there or **Recent tests** on the results screen to see tests
+grouped by local date, times down to the second and speed trends. During a run
+or on the results screen, choose an earlier test with the time picker or
+arrows. Differences appear when the test finishes. Wide windows show history
+beside the measurements. The comparison uses displayed precision and hides
+unchanged values.
+Delete individual tests in the list or turn off history to clear all saved
+tests and comparisons across open tabs.
 
 Language and appearance choices also sync across tabs. Language changes wait
 for an active test to finish. The tab restores the completed measurements

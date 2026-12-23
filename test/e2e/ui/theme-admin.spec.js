@@ -74,10 +74,11 @@ test("previews, publishes and resets site themes without affecting other visitor
         [frame.innerWidth, frame.innerHeight])).toEqual([w, h]);
     }
     await page.click('[data-step="ping"]');
-    await expect(preview.locator("#phaseStepPing")).toHaveAttribute("data-status", "active");
-    await expect(preview.locator("#phaseStepDownload")).toHaveAttribute("data-status", "pending");
-    await expect(preview.locator("#speedUnit")).toHaveText("ms");
-    await expect(preview.locator("#testType")).toContainText("Ping");
+    await expect(preview.locator("#testingState")).toHaveAttribute("data-phase", "ping");
+    await expect(preview.locator("#downloadResult")).toHaveText("—");
+    await expect(preview.locator("#liveLatency")).toHaveText("12.4 ms");
+    await expect(preview.locator("#progressPercent")).toHaveText("6%");
+    await expect(preview.locator("#testType")).toHaveText("Measuring ping");
     await page.click('[data-step="idle"]');
     await expect(page.locator("#published")).toContainText("Classic");
     await expect(page.locator("#reset")).toBeDisabled();
@@ -101,8 +102,8 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(page.locator("#save")).toBeDisabled();
     await page.fill("#primaryDark", "#fce29b");
     await page.click('[data-step="download"]');
-    await expect(preview.locator("#speedUnit")).toHaveText("Mbps");
-    await expect(preview.locator("#phaseStepPing")).toHaveAttribute("data-status", "done");
+    await expect(preview.locator(".result-primary .result-unit")).toHaveText("Mbps");
+    await expect(preview.locator("#liveLatency")).toHaveText("12.4 ms");
     await expect(preview.locator("#testType")).toHaveCSS("color", "rgb(252, 226, 155)");
     await page.click('[data-mode="light"]');
     await expect(preview.locator("#testType")).toHaveCSS("color", "rgb(17, 91, 156)");
@@ -123,8 +124,8 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(visitor.locator(".current-intro")).toBeVisible();
     await expect(visitor.locator("html")).toHaveAttribute("data-theme", "light");
     await visitor.click("#startBtn");
-    await expect(visitor.locator("#testingState .theme-progress")).toBeVisible();
-    await expect.poll(() => visitor.locator(".instrument-cluster").evaluate((node) =>
+    await expect(visitor.locator("#testingState #progressMeter")).toBeVisible();
+    await expect.poll(() => visitor.locator("#testingState .results-main").evaluate((node) =>
       getComputedStyle(node, "::after").backgroundImage)).toContain("current.webp");
     await expect(visitor.locator("#restartBtn")).toBeFocused();
     for (const id of ["#downloadResult", "#uploadResult", "#restartBtn"]) {
@@ -309,28 +310,26 @@ test("optional themes use their own cached artwork, real progress and reduced mo
         expect(artwork[0].name).toContain("/themes/" + data.name + ".webp");
         expect(artwork[0].name).toMatch(/\/assets\/[a-f0-9]{24}\/themes\//);
         if (width !== 320) expect(artwork[0].transferSize).toBe(0);
-        const instrument = await page.evaluate(async (theme) => {
+        const live = await page.evaluate(async () => {
           const ui = await import(new URL("ui.js", document.scripts[0].src));
+          ui.resetProgress();
           ui.showState("testing");
-          ui.setPhaseStepValue("ping", "12,0 ms");
-          ui.setActivePhaseStep("download");
-          ui.updateTestType("test.phase.download", "downloading", "↓");
+          ui.setTestPhase("download");
           ui.updateProgress(60);
           ui.updateSpeed(486.2, "download");
-          const el = document.querySelector(".instrument-cluster");
-          const art = document.querySelector(".theme-progress");
+          const meter = document.querySelector("#progressMeter");
           return {
             width: document.documentElement.scrollWidth,
-            total: art.style.getPropertyValue("--overall"),
-            phase: art.style.getPropertyValue("--phase-progress"),
-            motion: getComputedStyle(el, theme === "current" ? "::after" : "::before")
-              .transitionDuration,
-            mask: getComputedStyle(el, "::before").maskImage,
+            total: meter.value,
+            motion: getComputedStyle(meter).transitionDuration,
+            mask: getComputedStyle(meter).maskImage,
           };
-        }, data.name);
-        expect(instrument).toMatchObject({ width, total: "37.00%", phase: "0.600", motion: "0s" });
-        if (data.name === "bloom") expect(instrument.mask).toContain("bloom.webp");
-        await expect(page.locator("#speedNumber")).toHaveText("486,2");
+        });
+        expect(live).toMatchObject({ width, total: 37, motion: "0s" });
+        if (data.name === "bloom") expect(live.mask).toContain("wave.svg");
+        await expect(page.locator("#downloadResult")).toHaveText("486,2");
+        await expect(page.locator("#uploadResult")).toHaveText("—");
+        await expect(page.locator("#progressPercent")).toHaveText(/37\s*%/);
         await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
         await page.locator("#cancelBtn").click();
         await expect(page.locator("#startBtn")).toBeVisible();

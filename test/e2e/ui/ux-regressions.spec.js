@@ -22,7 +22,7 @@ test.describe("openByte UI regressions", () => {
     await expect(hint).toContainText("retrying");
     await expect(hint).toBeVisible();
     await expect(page.locator("#startBtn")).toHaveAccessibleDescription(
-      "Server unavailable. Automatically retrying…",
+      "Offline Automatically retrying…",
     );
 
     await page.evaluate(() => {
@@ -38,7 +38,9 @@ test.describe("openByte UI regressions", () => {
       const { checkServer } = await import(new URL("network.js", document.scripts[0].src));
       await checkServer();
     });
-    await expect(hint).toBeHidden();
+    await expect(page.locator("#startStatus")).toHaveText("Ready");
+    await expect(page.locator("#retryHint")).toBeHidden();
+    await expect(page.locator("#startBtn")).toHaveAccessibleDescription("Ready");
     await expect(page.locator("#errorToast")).toBeHidden();
     await expect(page.locator("#startBtn")).toHaveAccessibleName("GO — Start speed test");
   });

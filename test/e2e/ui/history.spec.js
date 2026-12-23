@@ -40,6 +40,39 @@ test("deltas follow the precision of the displayed measurements", async ({ page 
   expect(changes).toEqual(["", "+0.1 Mbps", "", "−0.01 Gbps", "−0.1 kbps", "", "+0.1 ms"]);
 });
 
+test("GO stays centered in place as the last saved test changes or disappears", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto("/");
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await page.evaluate(() => document.fonts.ready);
+  const go = page.locator("#startBtn");
+  const original = await go.boundingBox();
+  expect(original.x + original.width / 2).toBeCloseTo(195, 1);
+  await expect(page.locator("#idleHistory")).toBeHidden();
+  await page.locator(".preferences-trigger").click();
+  await page.locator("#historyPreference").check();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#idleHistory")).toBeHidden();
+  await page.evaluate(() => {
+    localStorage.setItem("openbyte-history", JSON.stringify([
+      { ts: Date.now(), down: 1210, up: 0.8 },
+      { ts: Date.now() - 60000, down: 29, up: 11 },
+    ]));
+  });
+  await page.reload();
+  await expect(page.locator("#idleHistory")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await go.boundingBox()).toEqual(original);
+  await expect(page.locator(".last-speeds dd")).toHaveText(["1.21 Gbps", "800.0 kbps"]);
+  await page.getByText("All tests", { exact: true }).click();
+  page.on("dialog", dialog => dialog.accept());
+  await page.locator(".history-remove").first().click();
+  await expect(page.locator(".last-speeds dd")).toHaveText(["29.0 Mbps", "11.0 Mbps"]);
+  await page.locator(".history-remove").click();
+  await expect(page.locator("#idleHistory")).toBeHidden();
+  await expect(page.locator("#lastTestTime")).toBeEmpty();
+});
+
 test("history plots ten tests, compares with a chosen run and deletes only that run", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await seedHistory(page);
@@ -81,6 +114,8 @@ test.describe("local history dates", () => {
     await page.goto("/");
     const history = page.locator("#historyList");
     const open = page.locator("#historySection summary");
+    await expect(page.locator("#lastTestTime")).toHaveAttribute("datetime", "2026-01-01T23:15:42.000Z");
+    await expect(page.locator("#lastTestTime")).toContainText("12:15 AM");
     await open.click();
     await expect(history.getByRole("heading")).toHaveText(["January 2, 2026", "January 1, 2026"]);
     await expect(history.getByRole("list", { name: "January 2, 2026" }).locator("time"))
@@ -89,6 +124,10 @@ test.describe("local history dates", () => {
     await page.locator(".preferences-trigger").click();
     await page.locator("#languageSelect").selectOption("de");
     await expect(page.locator("html")).toHaveAttribute("lang", "de");
+    await expect(page.locator("#lastTestHeading")).toHaveText("Letzter Test");
+    await expect(page.locator("#lastTestTime")).toContainText("00:15");
+    await expect(page.locator("#lastDownload")).toHaveText("450,0");
+    await expect(open).toHaveText("Alle Tests");
     await open.click();
     await expect(history.getByRole("heading")).toHaveText(["2. Januar 2026", "1. Januar 2026"]);
     await expect(history.locator("time")).toHaveText(["00:15:42", "00:15:08", "23:58:00"]);
@@ -212,6 +251,8 @@ test("storage events update other tabs and opt-out removes history, graphs and d
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator('[name=themeMode][value=dark]')).toBeChecked();
   await other.locator("#historyPreference").uncheck();
+  await expect(other.locator("#idleHistory")).toBeHidden();
+  await expect(page.locator("#lastTestTime")).toBeEmpty();
   await expect(page.locator("#historyPreference")).not.toBeChecked();
   await expect(page.locator("#historySection")).toBeHidden();
   await expect(page.locator("#comparisonPicker")).toBeHidden();

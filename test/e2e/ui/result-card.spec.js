@@ -152,7 +152,9 @@ test("compares only completed tests on this device and removes changes on opt-ou
   });
   await page.goto("/?maxStreams=1&measureDuration=1&rampDuration=1");
   await page.locator("#startBtn").click();
-  await expect(page.locator("#comparisonPicker")).toBeVisible({ timeout: 60000 });
+  await expect(page.locator("#testingState #comparisonPicker")).toBeVisible();
+  await expect(page.locator("#testingState .comparison")).toHaveCount(0);
+  await expect(page.locator("#resultsState #comparisonPicker")).toBeVisible({ timeout: 60000 });
   const expected = await page.evaluate(async () => {
     const { speedDelta } = await import(new URL("presentation.js", document.scripts[0].src));
     const [current, previous] = JSON.parse(localStorage.getItem("openbyte-history"));

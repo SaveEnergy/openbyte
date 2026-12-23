@@ -40,15 +40,12 @@ export const elements = {};
 export function initElements() {
   elements.idleState = document.getElementById("idleState");
   elements.testingState = document.getElementById("testingState");
-  elements.themeProgress =
-    elements.testingState?.querySelector(".theme-progress") || null;
   elements.resultsState = document.getElementById("resultsState");
   elements.startBtn = document.getElementById("startBtn");
-  elements.speedNumber = document.getElementById("speedNumber");
-  elements.speedUnit = document.getElementById("speedUnit");
+  elements.liveLatency = document.getElementById("liveLatency");
+  elements.progressPercent = document.getElementById("progressPercent");
   elements.testType = document.getElementById("testType");
   elements.progressMeter = document.getElementById("progressMeter");
-  elements.progressRing = document.getElementById("progressRing");
   elements.downloadResult = document.getElementById("downloadResult");
   elements.uploadResult = document.getElementById("uploadResult");
   elements.latencyResult = document.getElementById("latencyResult");
@@ -81,23 +78,15 @@ export function initElements() {
   elements.includeIPs = document.getElementById("includeIPs");
   elements.shareNotice = document.getElementById("shareNotice");
   elements.speedSparkline = document.getElementById("speedSparkline");
-  elements.phaseSteps = {
-    ping: document.getElementById("phaseStepPing"),
-    download: document.getElementById("phaseStepDownload"),
-    upload: document.getElementById("phaseStepUpload"),
-  };
-  elements.phaseValues = {
-    ping: document.getElementById("phaseValuePing"),
-    download: document.getElementById("phaseValueDownload"),
-    upload: document.getElementById("phaseValueUpload"),
-  };
   elements.resultsAdvisory = document.getElementById("resultsAdvisory");
   elements.resultsAnnouncement = document.getElementById(
     "resultsAnnouncement",
   );
   elements.historySection = document.getElementById("historySection");
   elements.historyList = document.getElementById("historyList");
-  elements.startBtnHint = document.querySelector(".start-btn-hint");
+  elements.startStatus = document.getElementById("startStatus");
+  elements.retryHint = document.getElementById("retryHint");
+  elements.idleHistory = document.getElementById("idleHistory");
 }
 
 export const TEST_CONFIG = {

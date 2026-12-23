@@ -72,8 +72,9 @@ Measurement pings return only the client IP.
   address choice. On browsers that can share PNG files, Share image sends
   the current preview to the native share sheet without a results API call.
   Comparisons and trend lines stay in the local UI.
-- The Classic and Orbit rings, Bloom wave and accessible meter cover the whole
-  run. Ping takes the first 10%, download the next 45% and upload the final
+- The live and completed views reuse the same speed elements. The public UI
+  and the admin preview share one progress calculation for the native meter
+  and percentage across all four designs. Ping takes the first 10%, download the next 45% and upload the final
   45%. Each transfer uses its own adaptive ramp and measurement progress estimate.
 - The unlinked admin panel uses separate embedded files outside the public
   allowlist. It previews server-rendered CSS against an inert, scriptless
@@ -81,8 +82,8 @@ Measurement pings return only the client IP.
   precedence over Classic, the deployment default. Classic uses any configured
   brand colors and logos and requests no theme artwork. Each optional
   design reuses the same controls, measurement worker and responsive layout.
-  Orbit uses a glass dial, Bloom selects a petal mask by phase, and
-  Current fills three bars using the individual phase progress. The
+  Orbit uses a glass dial, Bloom shapes the meter as a wave, and Current
+  carries the ribbon into the live and completed readings. The
   optional card color travels in a URL fragment. It has no effect
   on the result payload or the choice to include IP addresses.
   The server resolves retired preset names to Classic on load, retaining

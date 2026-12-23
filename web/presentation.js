@@ -35,6 +35,34 @@ export function formatSpeed(speed) {
   return speedIn(safe, speedUnit(safe));
 }
 
+// Keep the numbers and units in the same elements throughout the run.
+export function positionReadings(doc, testing) {
+  const headline = doc.querySelector(".result-headline");
+  const slot = doc.querySelector(testing ? "#testingState .readings" : "#resultsState .readings");
+  if (headline && slot && headline.parentElement !== slot) slot.prepend(headline);
+}
+
+export function renderSpeed(number, speed) {
+  if (!number) return;
+  const { value, unit } = speed == null ? { value: "—", unit: "" } : formatSpeed(speed);
+  if (number.textContent !== value) number.textContent = value;
+  const label = number.nextElementSibling;
+  if (label?.classList.contains("result-unit") && label.textContent !== unit) label.textContent = unit;
+}
+
+const phaseBounds = { ping: [0, 10], download: [10, 55], upload: [55, 100] };
+
+export function renderProgress(meter, label, phase, percent) {
+  const [start, end] = phaseBounds[phase];
+  const overall = start + (end - start) * Math.max(0, Math.min(100, percent)) / 100;
+  const previous = meter?.value;
+  if (meter && previous !== overall) meter.value = overall;
+  if (Math.floor(previous) === Math.floor(overall) && overall !== 0) return;
+  // Only a completed upload should ever read 100%.
+  const text = formatNumber(Math.floor(overall) / 100, { style: "percent" });
+  if (label && label.textContent !== text) label.textContent = text;
+}
+
 // Round the two readings individually, using the same decimal rounding as
 // the UI. A fixed numeric locale avoids parsing localized display strings.
 const rounding = new Map();

@@ -209,20 +209,21 @@ test.describe("brand and localized layout", () => {
     await expect(skip).toBeInViewport({ ratio: 1 });
   });
 
-  test("Classic keeps live readings inside the ring and Cancel easy to reach", async ({ page }) => {
+  test("Classic keeps long live readings within their columns and Cancel in reach", async ({ page }) => {
     await page.goto("/");
     await page.evaluate(async () => {
       const ui = await import(new URL("ui.js", document.scripts[0].src));
       ui.showState("testing");
+      ui.setTestPhase("download");
       ui.updateSpeed(123450, "download");
       await document.fonts.ready;
     });
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 720 });
-      const ring = await page.locator(".instrument-ring").boundingBox();
-      const digits = await page.locator("#speedNumber").boundingBox();
-      // Leave space on both sides of the longest live reading.
-      expect(digits.width).toBeLessThan(0.73 * ring.width);
+      const card = await page.locator("#testingState .result-primary").boundingBox();
+      const digits = await page.locator("#downloadResult").boundingBox();
+      expect(digits.width).toBeLessThanOrEqual(card.width);
+      await expect(page.locator(".result-primary .result-unit")).toHaveText("Gbps");
       const cancel = await page.locator("#cancelBtn").boundingBox();
       expect(cancel.height).toBeGreaterThanOrEqual(44);
       await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
@@ -316,7 +317,7 @@ test.describe("brand and localized layout", () => {
     });
   });
 
-  test("anchors the dial and keeps actions in view in portrait and landscape", async ({ page }) => {
+  test("anchors both speeds through completion in portrait and landscape", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await expect(page.locator("#startBtn")).toBeEnabled();
@@ -332,28 +333,23 @@ test.describe("brand and localized layout", () => {
       await expect(page.locator("#startBtn")).toBeFocused();
       const start = await page.locator("#startBtn").boundingBox();
       const label = await page.locator(".start-btn-text").boundingBox();
-      const addresses = await page.locator(".public-ip").boundingBox();
       expect(label.y + label.height / 2).toBeCloseTo(start.y + start.height / 2, 0);
       await page.evaluate(async () => {
         const ui = await import(new URL("ui.js", document.scripts[0].src));
         ui.showState("testing");
-        ui.updateTestType("test.phase.upload", "uploading", "↑");
-        ui.setPhaseStepValue("download", "486,2 Mbps");
-        ui.updateSpeed(86.4, "upload");
+        ui.setTestPhase("upload");
+        ui.updateSpeed(320, "download");
+        ui.updateSpeed(48, "upload");
       });
       await expect(page.locator("#cancelBtn")).toBeFocused();
       await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
-      const ring = await page.locator(".instrument-ring").boundingBox();
-      expect(Math.abs(start.x - ring.x)).toBeLessThan(1);
-      expect(Math.abs(start.y - ring.y)).toBeLessThan(1);
-      expect(start.width).toBeCloseTo(ring.width, 0);
-      for (const id of ["#speedSparkline", "#phaseSteps"]) {
-        const row = await page.locator(id).boundingBox();
-        expect(row.x).toBeCloseTo(addresses.x, 0);
-        expect(row.width).toBeCloseTo(addresses.width, 0);
-      }
-
+      const positions = () => page.locator(".results-main .result-value").evaluateAll(nodes =>
+        nodes.map(n => [n.getBoundingClientRect().x, n.getBoundingClientRect().y]));
+      const live = await positions();
+      expect(live).toHaveLength(2);
+      if (height <= 430) await expect(page.locator("#speedSparkline")).toBeHidden();
       await showSyntheticResult(page);
+      expect(await positions()).toEqual(live);
       await expect(page.locator("#restartBtn")).toBeFocused();
       await expect(page.locator("#includeIPs")).toBeHidden();
       for (const id of ["#restartBtn", "#shareBtn"]) {
@@ -364,15 +360,60 @@ test.describe("brand and localized layout", () => {
     }
   });
 
+  test("large text keeps Cancel in reach and an active comparison anchored", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await page.evaluate(async () => {
+      document.documentElement.style.fontSize = "200%";
+      localStorage.setItem("openbyte-history-enabled", "true");
+      localStorage.setItem("openbyte-history", JSON.stringify([
+        { ts: Date.now() - 60000, down: 300, up: 42, latency: 21 },
+        { ts: Date.now() - 90000, down: 290, up: 38, latency: 20 },
+      ]));
+      await document.fonts.ready;
+    });
+    for (const [width, height] of [[320, 568], [568, 320], [740, 360]]) {
+      await page.setViewportSize({ width, height });
+      const result = await page.evaluate(async () => {
+        const { state } = await import(new URL("state.js", document.scripts[0].src));
+        const ui = await import(new URL("ui.js", document.scripts[0].src));
+        Object.assign(state, { phase: "latency", isRunning: true, completedAt: null, compareAt: null });
+        ui.resetProgress();
+        ui.setTestPhase("ping");
+        ui.showState("testing");
+        const box = id => document.getElementById(id).getBoundingClientRect();
+        const positions = () => ["downloadResult", "uploadResult"].map(id => box(id).y + scrollY);
+        const clean = !document.querySelector("#testingState .comparison");
+        document.getElementById("compareOlder").click();
+        const bottoms = [box("cancelBtn").bottom + scrollY];
+        for (const [phase, speed] of [["download", 320], ["upload", 48]]) {
+          ui.setTestPhase(phase);
+          ui.updateProgress(75);
+          ui.updateSpeed(speed, phase);
+          bottoms.push(box("cancelBtn").bottom + scrollY);
+        }
+        const before = positions();
+        Object.assign(state, { phase: "results", isRunning: false, downloadResult: 320,
+          uploadResult: 48, latencyResult: 10, jitterResult: 1.5 });
+        ui.showResults();
+        return { before, after: positions(), clean, bottom: Math.max(...bottoms) };
+      });
+      expect(result.clean).toBe(true);
+      expect(result.bottom).toBeLessThanOrEqual(height);
+      expect(result.after).toEqual(result.before);
+      await expect(page.locator(".result-primary .comparison")).toHaveText("+30,0 Mbps");
+    }
+  });
+
   test("opt-in result graphs give matching speeds the same height", async ({ page }) => {
     await page.goto("/?traces=1");
     await page.evaluate(async () => {
       const ui = await import(new URL("ui.js", document.scripts[0].src));
       ui.showState("testing");
-      ui.updateTestType("test.phase.download", "downloading", "↓");
+      ui.setTestPhase("download");
       ui.updateSpeed(40, "download");
       ui.updateSpeed(320, "download");
-      ui.updateTestType("test.phase.upload", "uploading", "↑");
+      ui.setTestPhase("upload");
       ui.updateSpeed(40, "upload");
       ui.updateSpeed(48, "upload");
     });
@@ -435,88 +476,36 @@ test.describe("brand and localized layout", () => {
     await expect(page.locator("#startBtn")).toBeEnabled();
   });
 
-  test("scopes live progress and glow properties off #testingState and clears on phase transitions", async ({
-    page,
-  }) => {
+  test("one progress line spans every phase and reset clears both readings", async ({ page }) => {
     await page.goto("/");
-    const result = await page.evaluate(async () => {
+    const values = await page.evaluate(async () => {
       const ui = await import(new URL("ui.js", document.scripts[0].src));
-      const testingState = document.getElementById("testingState");
-      const progressRing = document.getElementById("progressRing");
-      const progressMeter = document.getElementById("progressMeter");
-      const progressArt = testingState.querySelector(".theme-progress");
-      const dlStep = document.getElementById("phaseStepDownload");
-      const ulStep = document.getElementById("phaseStepUpload");
-
+      const read = id => document.getElementById(id).textContent;
+      const snapshot = () => [document.getElementById("progressMeter").value,
+        read("progressPercent"), read("downloadResult"), read("uploadResult")];
       ui.showState("testing");
-      ui.setActivePhaseStep("download");
-      ui.updateTestType("test.phase.download", "downloading", "↓");
-      const pendingText = document.getElementById("speedNumber").textContent;
-      ui.updateProgress(3);
-      const meterAt3 = progressMeter.value;
-      ui.updateProgress(62.5);
-      ui.updateSpeed(250, "download");
-
-      const duringDownload = {
-        rootPhase: testingState.style.getPropertyValue("--phase-progress"),
-        rootGlow: testingState.style.getPropertyValue("--instrument-glow-size"),
-        rootOpacity: testingState.style.getPropertyValue("--instrument-opacity"),
-        ringGlow: progressRing.style.getPropertyValue("--instrument-glow-size"),
-        ringAnimation: getComputedStyle(progressRing).animationName,
-        artPhase: progressArt.style.getPropertyValue("--phase-progress"),
-        dlStepPhase: dlStep.style.getPropertyValue("--phase-progress"),
-        pendingText,
-        meterAt3,
-        meterAt62: progressMeter.value,
-      };
-
-      ui.setActivePhaseStep("upload");
-      ui.updateProgress(25);
-      const duringUpload = {
-        dlStepCleared: dlStep.style.getPropertyValue("--phase-progress"),
-        ulStepPhase: ulStep.style.getPropertyValue("--phase-progress"),
-        artPhase: progressArt.style.getPropertyValue("--phase-progress"),
-        meterAt25: progressMeter.value,
-      };
-
-      ui.updateProgress(100);
-      const meterAt100 = progressMeter.value;
       ui.resetProgress();
-      const afterReset = {
-        ringGlow: progressRing.style.getPropertyValue("--instrument-glow-size"),
-        ulStepCleared: ulStep.style.getPropertyValue("--phase-progress"),
-        artCleared: progressArt.style.getPropertyValue("--phase-progress"),
-        meterAt100,
-        meterAfterReset: progressMeter.value,
-      };
-
-      return { duringDownload, duringUpload, afterReset };
+      ui.setTestPhase("ping");
+      ui.updateProgress(50);
+      const ping = snapshot();
+      ui.setTestPhase("download");
+      ui.updateProgress(60);
+      ui.updateSpeed(250, "download");
+      const down = snapshot();
+      ui.setTestPhase("upload");
+      const up = snapshot();
+      ui.updateProgress(99);
+      ui.updateSpeed(100, "upload");
+      const finishing = snapshot();
+      ui.updateProgress(100);
+      const complete = snapshot();
+      ui.resetProgress();
+      return [ping, down, up, finishing, complete, snapshot()];
     });
-
-    expect(result.duringDownload).toEqual({
-      rootPhase: "",
-      rootGlow: "",
-      rootOpacity: "",
-      ringGlow: "45px",
-      ringAnimation: "none",
-      artPhase: "0.625",
-      dlStepPhase: "0.625",
-      pendingText: "—",
-      meterAt3: 10,
-      meterAt62: 35,
-    });
-    expect(result.duringUpload).toEqual({
-      dlStepCleared: "",
-      ulStepPhase: "0.250",
-      artPhase: "0.250",
-      meterAt25: 65,
-    });
-    expect(result.afterReset).toEqual({
-      ringGlow: "",
-      ulStepCleared: "",
-      artCleared: "",
-      meterAt100: 100,
-      meterAfterReset: 0,
-    });
+    expect(values).toEqual([
+      [5, "5\u00a0%", "—", "—"], [37, "37\u00a0%", "250,0", "—"],
+      [55, "55\u00a0%", "250,0", "—"], [99.55, "99\u00a0%", "250,0", "100,0"],
+      [100, "100\u00a0%", "250,0", "100,0"], [0, "0\u00a0%", "—", "—"],
+    ]);
   });
 });

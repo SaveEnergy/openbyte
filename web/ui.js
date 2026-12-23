@@ -2,17 +2,9 @@
 
 import { elements, TEST_CONFIG } from "./state.js";
 import { formatNumber, t } from "./i18n.js";
-import { formatSpeed } from "./presentation.js";
+import { positionReadings, renderProgress, renderSpeed } from "./presentation.js";
 import { enterResults } from "./ui-results.js";
 import { renderHistory } from "./history.js";
-
-/** Circumference of the progress ring arc (r=90 in the 200x200 viewBox). */
-const RING_CIRCUMFERENCE = 2 * Math.PI * 90;
-
-const PHASE_ORDER = ["ping", "download", "upload"];
-// The meter and ring span the run. Theme indicators can also track each phase.
-const PHASE_BOUNDS = [0, 10, 55, 100];
-let phaseIndex = 0;
 
 function focusStateAction(stateName) {
   const targets = {
@@ -42,31 +34,6 @@ function focusStateAction(stateName) {
 }
 
 let successTimer;
-
-const RING_CIRCUMFERENCE_STR = RING_CIRCUMFERENCE.toFixed(1);
-let lastGlowSize = "";
-let lastPhaseProgress = "";
-let lastMeterValue = -1;
-let lastArcLength = "";
-let lastSpeedText = "";
-let lastSpeedUnit = "";
-let lastSpeedClass = "";
-
-function setInstrumentActivity(speed, direction) {
-  const target = elements.progressRing || elements.testingState;
-  if (!target) return;
-
-  const normalized =
-    direction === "latency"
-      ? Math.max(0.1, Math.min(1, 1 - speed / 180))
-      : Math.max(0.08, Math.min(1, Math.log10(speed + 1) / 3));
-
-  const glowSize = `${(18 + normalized * 34).toFixed(0)}px`;
-  if (glowSize !== lastGlowSize) {
-    lastGlowSize = glowSize;
-    target.style.setProperty("--instrument-glow-size", glowSize);
-  }
-}
 
 /* ---- Live sparkline ---- */
 
@@ -230,196 +197,48 @@ function recordSparklinePoint(speed, direction) {
   drawSparkline();
 }
 
-/* ---- Phase stepper ---- */
+/* ---- Live measurements ---- */
 
-let activePhaseStep = null;
-
-export function resetPhaseSteps() {
-  activePhaseStep?.style.removeProperty("--phase-progress");
-  activePhaseStep = null;
-  for (const phase of PHASE_ORDER) {
-    const step = elements.phaseSteps?.[phase];
-    const value = elements.phaseValues?.[phase];
-    if (step) {
-      step.dataset.status = "pending";
-      step.removeAttribute("aria-current");
-    }
-    if (value) value.textContent = "";
-  }
-}
-
-export function setActivePhaseStep(activePhase) {
-  const activeIndex = PHASE_ORDER.indexOf(activePhase);
-  if (activeIndex === -1) return;
-  phaseIndex = activeIndex;
-  activePhaseStep?.style.removeProperty("--phase-progress");
-  activePhaseStep = null;
-  lastPhaseProgress = "";
-  PHASE_ORDER.forEach((phase, index) => {
-    const step = elements.phaseSteps?.[phase];
-    if (!step) return;
-    step.removeAttribute("aria-current");
-    if (index < activeIndex) {
-      step.dataset.status = "done";
-    } else if (index === activeIndex) {
-      step.dataset.status = "active";
-      step.setAttribute("aria-current", "step");
-      activePhaseStep = step;
-    } else {
-      step.dataset.status = "pending";
-    }
-  });
-  updateProgress(0);
-}
-
-export function setPhaseStepValue(phase, text) {
-  const step = elements.phaseSteps?.[phase];
-  const value = elements.phaseValues?.[phase];
-  if (step) {
-    step.dataset.status = "done";
-    step.removeAttribute("aria-current");
-  }
-  if (value) value.textContent = text;
-}
-
-/* ---- Speed and progress display ---- */
+let phase = "ping";
 
 export function updateSpeed(speed, direction) {
-  if (typeof speed !== "number" || !Number.isFinite(speed) || speed < 0)
-    speed = 0;
-  if (!elements.speedNumber || !elements.speedUnit) return;
-  // Measure/draw canvas before mutating styles to avoid forced sync layout.
-  recordSparklinePoint(speed, direction);
-  setInstrumentActivity(speed, direction);
-
-  let displaySpeed, unit, className;
-
+  if (!Number.isFinite(speed) || speed < 0) speed = 0;
   if (direction === "latency") {
-    displaySpeed = formatNumber(speed, { maximumFractionDigits: 0 });
-    unit = "ms";
-    className = "speed-number measuring";
-  } else {
-    ({ value: displaySpeed, unit } = formatSpeed(speed));
-    className =
-      "speed-number " +
-      (direction === "download" ? "downloading" : "uploading");
+    const text = formatNumber(speed, { maximumFractionDigits: 0 }) + " ms";
+    if (elements.liveLatency && elements.liveLatency.textContent !== text) {
+      elements.liveLatency.textContent = text;
+    }
+    return;
   }
-
-  if (className !== lastSpeedClass) {
-    lastSpeedClass = className;
-    elements.speedNumber.className = className;
-  }
-  if (displaySpeed !== lastSpeedText) {
-    lastSpeedText = displaySpeed;
-    elements.speedNumber.textContent = displaySpeed;
-  }
-  if (unit !== lastSpeedUnit) {
-    lastSpeedUnit = unit;
-    elements.speedUnit.textContent = unit;
-  }
+  recordSparklinePoint(speed, direction);
+  renderSpeed(direction === "download" ? elements.downloadResult : elements.uploadResult, speed);
 }
 
 export function updateProgress(progress) {
-  const clamped = Math.min(100, Math.max(0, progress));
-  const start = PHASE_BOUNDS[phaseIndex];
-  const overall = start + (PHASE_BOUNDS[phaseIndex + 1] - start) * clamped / 100;
-  const phaseProgress = (clamped / 100).toFixed(3);
-  if (phaseProgress !== lastPhaseProgress) {
-    lastPhaseProgress = phaseProgress;
-    elements.themeProgress?.style.setProperty(
-      "--phase-progress",
-      phaseProgress,
-    );
-    elements.themeProgress?.style.setProperty("--overall", overall.toFixed(2) + "%");
-    activePhaseStep?.style.setProperty("--phase-progress", phaseProgress);
-  }
-
-  if (elements.progressMeter) {
-    // Step the visually-hidden <progress> in 5% increments so Blink's
-    // internal progress-bar layout doesn't fire on every 1% tick.
-    const stepped = Math.floor(overall / 5) * 5;
-    if (stepped !== lastMeterValue) {
-      lastMeterValue = stepped;
-      elements.progressMeter.value = stepped;
-    }
-  }
-  if (elements.progressRing) {
-    const arcLength = ((overall / 100) * RING_CIRCUMFERENCE).toFixed(1);
-    if (arcLength !== lastArcLength) {
-      lastArcLength = arcLength;
-      elements.progressRing.style.strokeDasharray = `${arcLength} ${RING_CIRCUMFERENCE_STR}`;
-    }
-  }
+  renderProgress(elements.progressMeter, elements.progressPercent, phase, progress);
 }
 
 export function resetProgress() {
-  if (!elements.speedNumber) return;
-  phaseIndex = 0;
-  lastGlowSize = "";
-  lastPhaseProgress = "";
-  lastMeterValue = 0;
-  lastArcLength = "0";
-  lastSpeedText = "—";
-  if (elements.progressMeter) {
-    elements.progressMeter.value = 0;
-    elements.progressMeter.textContent = t("test.progressText");
-    elements.progressMeter.setAttribute("aria-label", t("test.progressAria"));
-  }
-  if (elements.progressRing) {
-    elements.progressRing.style.strokeDasharray = `0 ${RING_CIRCUMFERENCE_STR}`;
-    elements.progressRing.style.removeProperty("--instrument-glow-size");
-  }
-  elements.themeProgress?.style.removeProperty("--phase-progress");
-  elements.themeProgress?.style.removeProperty("--overall");
-  activePhaseStep?.style.removeProperty("--phase-progress");
-  elements.speedNumber.textContent = lastSpeedText;
+  phase = "ping";
+  updateProgress(0);
+  renderSpeed(elements.downloadResult, null);
+  renderSpeed(elements.uploadResult, null);
+  if (elements.liveLatency) elements.liveLatency.textContent = "—";
 }
 
-export function updateTestType(key, className, icon) {
-  if (!elements.testType || !elements.speedNumber) return;
-  const phase = t(key);
-  const text = `${icon} ${phase}`;
-  elements.testType.textContent = text;
-  if (elements.progressMeter) {
-    elements.progressMeter.setAttribute(
-      "aria-label",
-      t("test.phaseInProgress", { phase }),
-    );
-    elements.progressMeter.textContent = text;
+export function setTestPhase(next) {
+  if (showTraces && next === "upload" && sparkline.direction === "download") {
+    downloadTrace = sparkline.samples;
   }
-
-  const phaseChanged = elements.testingState?.dataset.phase !== className;
-  if (phaseChanged) {
-    // Only reset the live displays on a real phase transition; ramp windows
-    // within a phase re-label without wiping the current reading.
-    lastSpeedText = "—";
-    elements.speedNumber.textContent = lastSpeedText;
-    if (elements.speedUnit) {
-      const unit = className === "measuring" ? "ms" : "Mbps";
-      lastSpeedUnit = unit;
-      elements.speedUnit.textContent = unit;
-    }
-    if (
-      showTraces &&
-      className === "uploading" &&
-      sparkline.direction === "download"
-    ) {
-      downloadTrace = sparkline.samples;
-    }
-    resetSparkline();
-    if (elements.testingState) {
-      elements.testingState.dataset.phase = className;
-    }
-    if (elements.progressRing) {
-      elements.progressRing.setAttribute(
-        "class",
-        "instrument-ring-arc " + className,
-      );
-    }
-    const speedClass = "speed-number " + className;
-    lastSpeedClass = speedClass;
-    elements.speedNumber.className = speedClass;
-  }
+  phase = next;
+  resetSparkline();
+  updateProgress(0);
+  if (elements.testingState) elements.testingState.dataset.phase = phase;
+  if (elements.testType) elements.testType.textContent = t("test.live." + phase);
+  elements.progressMeter?.setAttribute(
+    "aria-label",
+    t("test.phaseInProgress", { phase: t("test.phase." + phase) }),
+  );
 }
 
 export function showState(stateName) {
@@ -428,15 +247,12 @@ export function showState(stateName) {
   elements.idleState.classList.add("hidden");
   elements.testingState.classList.add("hidden");
   elements.resultsState.classList.add("hidden");
-  elements.testingState.setAttribute(
-    "aria-busy",
-    stateName === "testing" ? "true" : "false",
-  );
-  document.body.classList.toggle("results-view", stateName === "results");
+  document.body.classList.toggle("results-view", stateName !== "idle");
+  positionReadings(document, stateName === "testing");
   if (stateName === "idle") resetSparkline();
   if (showTraces && stateName !== "results") {
     downloadTrace = null;
-    for (const trace of elements.resultsState.querySelectorAll(".result-trace")) {
+    for (const trace of document.querySelectorAll(".result-trace")) {
       trace.remove();
     }
   }
@@ -444,12 +260,13 @@ export function showState(stateName) {
   switch (stateName) {
     case "idle":
       if (elements.historySection) {
-        elements.idleState.append(elements.historySection);
+        (elements.idleHistory || elements.idleState).append(elements.historySection);
         renderHistory({ collapse: true });
       }
       elements.idleState.classList.remove("hidden");
       break;
     case "testing":
+      renderHistory();
       elements.testingState.classList.remove("hidden");
       break;
     case "results":

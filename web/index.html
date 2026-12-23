@@ -224,138 +224,101 @@
             </svg>
             <span class="start-btn-text" data-i18n="test.startShort">GO</span>
           </button>
-          <span class="start-btn-hint" id="startHint" role="status">Connecting…</span>
+          <div class="start-btn-hint" id="startHint" role="status">
+            <strong id="startStatus">Connecting…</strong>
+            <span id="retryHint" hidden data-i18n="test.offlineHint">Automatically retrying…</span>
+          </div>
           <div class="inline-error hidden" id="errorToast" role="alert" aria-live="assertive">
             <span id="errorMessage"></span>
           </div>
-          <section class="public-ip" aria-labelledby="publicIpTitle">
-            <div class="public-ip-heading">
-              <h2 class="public-ip-title" id="publicIpTitle" data-i18n="network.publicIp">
-                Public IP addresses
-              </h2>
-              <button type="button" id="addressToggle" aria-controls="idleNetworkInfo"
-                aria-label="Hide IP addresses" data-i18n-aria-label="network.hideIPs">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                  <circle cx="12" cy="12" r="3" />
-                  <path class="eye-slash" d="M3 3l18 18" />
-                </svg>
-              </button>
-            </div>
-            <dl
-              class="public-ip-grid"
-              id="idleNetworkInfo"
-              aria-live="polite"
-              aria-busy="true"
-            >
-              <div class="public-ip-item">
-                <dt class="public-ip-label">IPv4</dt>
-                <dd class="public-ip-value" id="idleNetworkIPv4">
-                  Detecting…
-                </dd>
+          <div class="idle-details">
+            <section id="idleHistory" hidden aria-labelledby="lastTestHeading">
+              <div class="last-test-heading">
+                <h2 id="lastTestHeading" data-i18n="history.last">Last test</h2>
+                <time id="lastTestTime"></time>
               </div>
-              <div class="public-ip-item">
-                <dt class="public-ip-label">IPv6</dt>
-                <dd class="public-ip-value" id="idleNetworkIPv6">
-                  Detecting…
-                </dd>
+              <dl class="last-speeds">
+                <div>
+                  <dt><span aria-hidden="true">↓</span> <span data-i18n="result.download">Download</span></dt>
+                  <dd><strong id="lastDownload"></strong> <span class="result-unit"></span></dd>
+                </div>
+                <div>
+                  <dt><span aria-hidden="true">↑</span> <span data-i18n="result.upload">Upload</span></dt>
+                  <dd><strong id="lastUpload"></strong> <span class="result-unit"></span></dd>
+                </div>
+              </dl>
+              <details class="hidden" id="historySection">
+                <summary data-i18n="history.all">All tests</summary>
+                <div id="historyTrends" class="history-trends"></div>
+                <p id="historyHint" class="history-hint"></p>
+                <div id="historySummary" class="history-summary" role="status"></div>
+                <div id="historyList"></div>
+                <template id="historyDeleteIcon">
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/>
+                  </svg>
+                </template>
+              </details>
+            </section>
+            <section class="public-ip" aria-labelledby="publicIpTitle">
+              <div class="public-ip-heading">
+                <h2 class="public-ip-title" id="publicIpTitle" data-i18n="network.publicIp">
+                  Public IP addresses
+                </h2>
+                <button type="button" id="addressToggle" aria-controls="idleNetworkInfo" aria-expanded="true"
+                  aria-label="Hide IP addresses" data-i18n-aria-label="network.hideIPs">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                    <circle cx="12" cy="12" r="3" />
+                    <path class="eye-slash" d="M3 3l18 18" />
+                  </svg>
+                  <span id="addressToggleLabel" data-i18n="network.hide">Hide</span>
+                </button>
               </div>
-            </dl>
-          </section>
-          <details class="hidden" id="historySection">
-            <summary data-i18n="history.heading">Recent tests</summary>
-            <div id="historyTrends" class="history-trends"></div>
-            <p id="historyHint" class="history-hint"></p>
-            <div id="historySummary" class="history-summary" role="status"></div>
-            <div id="historyList"></div>
-            <template id="historyDeleteIcon">
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/>
-              </svg>
-            </template>
-          </details>
+              <dl
+                class="public-ip-grid"
+                id="idleNetworkInfo"
+                aria-live="polite"
+                aria-busy="true"
+              >
+                <div class="public-ip-item">
+                  <dt class="public-ip-label">IPv4</dt>
+                  <dd class="public-ip-value" id="idleNetworkIPv4">
+                    Detecting…
+                  </dd>
+                </div>
+                <div class="public-ip-item">
+                  <dt class="public-ip-label">IPv6</dt>
+                  <dd class="public-ip-value" id="idleNetworkIPv6">
+                    Detecting…
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          </div>
         </section>
 
-        <!-- Testing State: Speed Counter -->
-        <section
-          class="speed-section hidden"
-          id="testingState"
-          aria-busy="false"
-        >
-          <div class="instrument-cluster">
-            <div class="theme-progress" aria-hidden="true"></div>
-            <div class="speed-display">
-              <div class="speed-number" id="speedNumber">—</div>
-              <div class="speed-unit" id="speedUnit">Mbps</div>
+        <!-- The speed pair moves between the live and completed reading slots. -->
+        <section class="speed-section hidden" id="testingState">
+          <div class="readings"></div>
+          <div class="live-meter">
+            <div class="live-heading">
+              <strong id="testType" role="status"></strong>
+              <span id="progressPercent" aria-hidden="true"></span>
             </div>
-            <div class="test-type" id="testType" aria-live="polite">
-              ↔ Ping
-            </div>
-            <div class="instrument-ring-container">
-              <progress
-                class="visually-hidden"
-                id="progressMeter"
-                max="100"
-                data-i18n-aria-label="test.progressAria"
-                aria-label="Network measurement in progress"
-              >
-                Measuring network
-              </progress>
-              <svg
-                class="instrument-ring"
-                id="progressRingSvg"
-                viewBox="0 0 200 200"
-                aria-hidden="true"
-              >
-                <circle class="instrument-ring-bg" cx="100" cy="100" r="90" />
-                <circle class="instrument-ring-grid" cx="100" cy="100" r="73" />
-                <circle class="instrument-ring-pulse" cx="100" cy="100" r="90" />
-                <circle class="instrument-ring-spark" cx="100" cy="100" r="82" />
-                <circle
-                  class="instrument-ring-arc"
-                  id="progressRing"
-                  cx="100"
-                  cy="100"
-                  r="90"
-                />
-              </svg>
+            <progress id="progressMeter" max="100" value="0"
+              data-i18n-aria-label="test.progressAria"
+              aria-label="Network measurement in progress"></progress>
+            <canvas class="speed-sparkline" id="speedSparkline" width="280"
+              height="80" aria-hidden="true"></canvas>
+            <div class="live-actions">
+              <div class="live-latency">
+                <span data-i18n="test.idleLatency">Idle latency</span>
+                <strong id="liveLatency">—</strong>
+              </div>
+              <button class="cancel-btn" id="cancelBtn" data-i18n="test.cancel">Cancel</button>
             </div>
           </div>
-          <canvas
-            class="speed-sparkline"
-            id="speedSparkline"
-            width="280"
-            height="44"
-            aria-hidden="true"
-          ></canvas>
-          <ol
-            class="phase-steps"
-            id="phaseSteps"
-            data-i18n-aria-label="test.phasesAria"
-            aria-label="Test phases"
-          >
-            <li class="phase-step" id="phaseStepPing" data-status="pending">
-              <span class="phase-step-name" data-i18n="test.phase.ping"
-                >Ping</span
-              >
-              <span class="phase-step-value" id="phaseValuePing"></span>
-            </li>
-            <li class="phase-step" id="phaseStepDownload" data-status="pending">
-              <span class="phase-step-name" data-i18n="test.phase.download"
-                >Download</span
-              >
-              <span class="phase-step-value" id="phaseValueDownload"></span>
-            </li>
-            <li class="phase-step" id="phaseStepUpload" data-status="pending">
-              <span class="phase-step-name" data-i18n="test.phase.upload"
-                >Upload</span
-              >
-              <span class="phase-step-value" id="phaseValueUpload"></span>
-            </li>
-          </ol>
-          <button class="cancel-btn" id="cancelBtn" data-i18n="test.cancel">
-            Cancel
-          </button>
         </section>
 
         <!-- Results State -->

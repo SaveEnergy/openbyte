@@ -12,7 +12,7 @@ import {
 import { LANGUAGE_RELOAD_EVENT, syncLanguagePreference, t } from "./i18n.js";
 import { cardColor, initResultCard } from "./share-card.js";
 import { computeBufferbloatGrade, fetchWithTimeout } from "./utils.js";
-import { formatLatency, formatSpeedText } from "./presentation.js";
+import { formatLatency, renderSpeed } from "./presentation.js";
 import {
   showState,
   showResults,
@@ -20,10 +20,7 @@ import {
   showSuccess,
   hideError,
   resetProgress,
-  updateTestType,
-  resetPhaseSteps,
-  setActivePhaseStep,
-  setPhaseStepValue,
+  setTestPhase,
 } from "./ui.js";
 import { resetSharing, setSharePreparing, updateShareNotice } from "./ui-results.js";
 import { measureLatency, runDirectionPhase } from "./speedtest.js";
@@ -83,9 +80,7 @@ async function startTest() {
   try {
     state.phase = "latency";
     resetProgress();
-    resetPhaseSteps();
-    setActivePhaseStep("ping");
-    updateTestType("test.phase.ping", "measuring", "↔");
+    setTestPhase("ping");
     showState("testing");
     const latency = await measureLatency(signal);
 
@@ -97,8 +92,7 @@ async function startTest() {
     state.latencyResult = latency.value;
     state.jitterResult = latency.jitter;
 
-    setPhaseStepValue("ping", formatLatency(state.latencyResult));
-    setActivePhaseStep("download");
+    if (elements.liveLatency) elements.liveLatency.textContent = formatLatency(state.latencyResult);
     const downloadResult = await runDirectionPhase(signal, "download");
 
     if (!isCurrentRun(signal)) return;
@@ -108,8 +102,7 @@ async function startTest() {
     }
     state.downloadResult = downloadResult;
 
-    setPhaseStepValue("download", formatSpeedText(state.downloadResult));
-    setActivePhaseStep("upload");
+    renderSpeed(elements.downloadResult, downloadResult);
     const uploadResult = await runDirectionPhase(signal, "upload");
 
     if (!isCurrentRun(signal)) return;
@@ -119,7 +112,6 @@ async function startTest() {
     }
     state.uploadResult = uploadResult;
 
-    setPhaseStepValue("upload", formatSpeedText(state.uploadResult));
     state.phase = "results";
     state.completedAt = Date.now();
     recordRunInHistory();

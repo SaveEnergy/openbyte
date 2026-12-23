@@ -83,7 +83,7 @@ test.describe("openByte UI", () => {
     ).toBeNull();
   });
 
-  test("shows phase stepper and saves history after explicit opt-in", async ({
+  test("shows live speeds and progress and saves history after explicit opt-in", async ({
     page,
   }) => {
     await page.goto("/?maxStreams=1&measureDuration=1&rampDuration=1");
@@ -92,28 +92,28 @@ test.describe("openByte UI", () => {
     await page.locator("#historyPreference").check();
     await page.keyboard.press("Escape");
     await page.locator("#startBtn").click();
-    await expect(page.locator("#phaseSteps")).toBeVisible();
-    await expect(page.locator("#phaseStepPing")).toHaveAttribute(
-      "data-status",
-      /active|done/,
-    );
-
+    await expect(page.locator("#testingState .results-main")).toBeVisible();
+    await expect(page.locator("#progressMeter")).toBeVisible();
+    await expect(page.locator("#progressPercent")).toHaveText(/%$/);
     await expect(page.locator("#resultsState")).toBeVisible({
       timeout: 60_000,
     });
     await expect(page.locator("#historySection")).toBeVisible();
+    await expect(page.locator("#historySection summary")).toHaveText("Recent tests");
     await expect(page.locator(".comparison")).toHaveCount(0);
     await expect(page.locator("#historyList")).toBeHidden();
     await page.locator("#historySection summary").click();
     await expect(page.locator("#historyList")).toBeVisible();
     await expect(page.locator("#historyList .history-item")).toHaveCount(1);
     await page.reload();
+    await expect(page.locator("#idleHistory #historySection summary")).toHaveText("All tests");
     await expect(page.locator("#idleState #historySection")).toBeVisible();
     await expect(page.locator("#historyList")).toBeHidden();
     await page.locator("#historySection summary").click();
     await expect(page.locator("#historyList .history-item")).toHaveCount(1);
     await page.locator("#startBtn").click();
     await page.locator("#cancelBtn").click();
+    await expect(page.locator("#idleHistory #historySection summary")).toHaveText("All tests");
     await expect(page.locator("#idleState #historySection")).toBeVisible();
     await expect(page.locator("#historyList")).toBeHidden();
   });
@@ -201,7 +201,7 @@ test.describe("openByte UI", () => {
       /[\d.]+/,
     );
     await expect(page.locator("#testType")).toContainText(
-      /Ping|Download|Upload/,
+      /ping|Download|Upload/i,
     );
     await expect(page.locator("#cancelBtn")).toBeFocused();
 
