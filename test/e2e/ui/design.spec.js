@@ -262,7 +262,7 @@ test.describe("brand and localized layout", () => {
     expect(layout.advisoryTop).toBeGreaterThanOrEqual(layout.metricsBottom);
     expect(layout.extraLabelTransform).toBe("none");
     await expect(page.locator("#resultsAdvisory")).toHaveText(
-      "Unter Last steigt die Latenz um 72 ms.",
+      "Unter Last können Anrufe und Spiele ins Stocken geraten.",
     );
   });
 

@@ -361,3 +361,9 @@
     padding-inline: 3px;
   }
 }
+
+#languageNotice {
+  font-size: .8125rem;
+  margin-top: 6px;
+  color: var(--text-secondary);
+}

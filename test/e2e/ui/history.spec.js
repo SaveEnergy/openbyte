@@ -1,0 +1,174 @@
+const { test, expect } = require("@playwright/test");
+
+async function seedHistory(page) {
+  await page.goto("/");
+  await page.evaluate(() => {
+    localStorage.setItem("openbyte-history-enabled", "true");
+    localStorage.setItem("openbyte-history", JSON.stringify(Array.from({ length: 10 }, (_, i) => ({
+      ts: Date.now() - 60000 * (i + 1),
+      down: i ? 400.04 - i : 500.01, up: 94.04, latency: 19.04, loaded: 65, jitter: 0.01, grade: "C",
+    }))));
+  });
+  await page.reload();
+  await expect(page.locator("#startBtn")).toBeEnabled();
+}
+
+async function finish(page) {
+  await page.evaluate(async () => {
+    const load = (name) => import(new URL(name + ".js", document.scripts[0].src));
+    const { state } = await load("state");
+    const { showResults } = await load("ui");
+    Object.assign(state, {
+      phase: "results", downloadResult: 500.04, uploadResult: 94.01,
+      latencyResult: 19.01, jitterResult: 0, downloadLatency: 65, uploadLatency: 45,
+      networkInfo: { ipv4: "192.0.2.1", ipv6: "2001:db8::1", complete: true },
+    });
+    showResults();
+  });
+}
+
+test("deltas follow the precision of the displayed measurements", async ({ page }) => {
+  await page.goto("/");
+  const changes = await page.evaluate(async () => {
+    const { speedDelta, latencyDelta } = await import(new URL("presentation.js", document.scripts[0].src));
+    return [
+      speedDelta(500.04, 500.01), speedDelta(500.05, 500.04),
+      speedDelta(1004, 1000), speedDelta(1020, 1030), speedDelta(.7501, .7502),
+      latencyDelta(.04, 0), latencyDelta(.05, .04),
+    ];
+  });
+  expect(changes).toEqual(["", "+0.1 Mbps", "", "−0.01 Gbps", "−0.1 kbps", "", "+0.1 ms"]);
+});
+
+test("history plots ten tests, compares with a chosen run and deletes only that run", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await seedHistory(page);
+  const rows = page.locator(".history-item");
+  await expect(page.locator("#historyList")).toBeHidden();
+  await page.locator("#historySection summary").click();
+  await expect(rows).toHaveCount(10);
+  await expect(page.locator(".history-trend svg")).toHaveCount(2);
+  await expect(page.locator(".history-trend circle")).toHaveCount(20);
+  await expect(rows.first()).toContainText("Latest");
+  await rows.last().locator(".history-reading").click();
+  await expect(page.locator("#historySummary")).toContainText("Download +109.0 Mbps");
+  await expect(page.locator(".history-reading[aria-pressed=true]")).toHaveCount(1);
+  await expect(rows.last().locator(".history-remove")).toHaveAccessibleName(/Delete test/);
+  page.once("dialog", dialog => dialog.accept());
+  await rows.last().locator(".history-remove").click();
+  await expect(rows).toHaveCount(9);
+  await expect(page.locator("#historySummary")).toBeEmpty();
+  await expect(page.locator(".history-trend circle")).toHaveCount(18);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("openbyte-history")).length)).toBe(9);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.reload();
+  await expect(rows).toHaveCount(9);
+});
+
+test("the comparison updates in place and the chosen baseline survives a language change", async ({ page }) => {
+  await seedHistory(page);
+  await finish(page);
+  await expect(page.locator(".comparison")).toHaveCount(0);
+  await page.locator("#historySection summary").click();
+  await expect(page.locator("#historySummary")).toContainText("No visible change");
+  await page.locator(".history-reading").last().click();
+  await expect(page.locator(".result-primary .comparison")).toHaveText("+109.0 Mbps");
+  await expect(page.locator(".results-extra .comparison")).toHaveCount(0);
+  await page.locator(".preferences-trigger").click();
+  await page.locator("#languageSelect").selectOption("de");
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await expect(page.locator(".result-primary .comparison")).toHaveText("+109,0 Mbps");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("openbyte-history"))[0].down)).toBe(500.01);
+});
+
+test("storage events update other tabs and opt-out removes history, graphs and deltas", async ({ page, context }) => {
+  await seedHistory(page);
+  await finish(page);
+  await page.locator("#historySection summary").click();
+  await page.locator(".history-reading").last().click();
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.locator("#historySection summary").click();
+  other.once("dialog", dialog => dialog.accept());
+  await other.locator(".history-remove").nth(2).click();
+  await expect(page.locator(".history-item")).toHaveCount(9);
+  await expect(page.locator(".result-primary .comparison")).toHaveText("+109.0 Mbps");
+  await other.locator(".preferences-trigger").click();
+  await other.locator('[name=themeMode][value=dark]').check({ force: true });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator('[name=themeMode][value=dark]')).toBeChecked();
+  await other.locator("#historyPreference").uncheck();
+  await expect(page.locator("#historyPreference")).not.toBeChecked();
+  await expect(page.locator("#historySection")).toBeHidden();
+  await expect(page.locator(".comparison, .history-item, .history-trend")).toHaveCount(0);
+  await expect(page.locator("#historySummary")).toBeEmpty();
+
+  await page.locator("#includeIPs").check();
+  await other.locator("#languageSelect").selectOption("de");
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await expect(page.locator("#downloadResult")).toHaveText("500,0");
+  await expect(page.locator("#jitterResult")).toHaveText("0,0 ms");
+  await expect(page.locator("#includeIPs")).not.toBeChecked();
+  await expect(page.locator("#networkIPv4")).toHaveText("192.0.2.1");
+  await expect(page.locator("#networkIPv6")).toHaveText("2001:db8::1");
+  expect(await page.evaluate(() => [localStorage.getItem("openbyte-history"), sessionStorage.length])).toEqual([null, 0]);
+  await page.reload();
+  await expect(page.locator("#idleState")).toBeVisible();
+});
+
+test("a language switch during measurement waits for the test to finish", async ({ page }) => {
+  await page.goto("/?maxStreams=1&measureDuration=1&rampDuration=1");
+  await page.locator("#startBtn").click();
+  await page.locator(".preferences-trigger").click();
+  await page.locator("#languageSelect").selectOption("de");
+  await expect(page.locator("#languageNotice")).toBeVisible();
+  await expect(page.locator("#testingState")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "de", { timeout: 60000 });
+  await expect(page.locator("#resultsState")).toBeVisible();
+  await expect(page.locator("#downloadResult")).not.toHaveText("0,0");
+  expect(await page.evaluate(() => localStorage.getItem("openbyte-history"))).toBeNull();
+});
+
+test("blocked session storage keeps the completed test readable on a language change", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() { throw new DOMException("Unavailable", "SecurityError"); },
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await page.locator("#addressToggle").click();
+  await expect(page.locator("#idleNetworkIPv4")).toHaveText("Hidden");
+  await finish(page);
+  await page.locator(".preferences-trigger").click();
+  await page.locator("#languageSelect").selectOption("de");
+  await expect(page.locator("#languageNotice")).toBeVisible();
+  await expect(page.locator("#downloadResult")).toHaveText("500.0");
+  expect(await page.evaluate(() => localStorage.getItem("openbyte-history"))).toBeNull();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+});
+
+test("large German comparison labels wrap as words on narrow phones", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.addInitScript(() => localStorage.setItem("openbyte-language", "de"));
+  await seedHistory(page);
+  await page.evaluate(async () => {
+    document.documentElement.style.fontSize = "200%";
+    await document.fonts.ready;
+    localStorage.setItem("openbyte-history", JSON.stringify([
+      { ts: Date.now() - 60000, down: 450, up: 110, latency: 12, loaded: 15, grade: "A+" },
+    ]));
+  });
+  await finish(page);
+  await expect(page.locator("#latencyChangeResult ~ .comparison")).toHaveText("+43 ms");
+  const lines = await page.getByText("Änderung", { exact: true }).filter({ visible: true }).evaluate(label => {
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    return range.getClientRects().length;
+  });
+  expect(lines).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

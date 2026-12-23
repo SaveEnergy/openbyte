@@ -22,7 +22,7 @@ const common = {
 const measurements = {
   "result.download": "Download",
   "result.upload": "Upload",
-  "result.loadedLatencyAdvisory": "Unter Last steigt die Latenz um {increase} ms.",
+  "result.loadedLatencyAdvisory": "Unter Last können Anrufe und Spiele ins Stocken geraten.",
   "metric.latency": "Latenz",
   "metric.latencyChange": "Änderung",
   "metric.latencyChangeDescription":
@@ -69,6 +69,22 @@ const speedTest = {
   "test.cancel": "Abbrechen",
 
   "result.heading": "Test abgeschlossen",
+  "network.hideIPs": "IP-Adressen ausblenden",
+  "network.showIPs": "IP-Adressen anzeigen",
+  "network.hidden": "Ausgeblendet",
+  "history.current": "Dieser Test",
+  "history.latest": "Neuester Test",
+  "history.compare": "Mit Test vom {time} vergleichen",
+  "history.pick": "Wählen Sie einen früheren Test zum Vergleich mit dem neuesten.",
+  "history.pickCurrent": "Wählen Sie einen Test zum Vergleich mit diesem Ergebnis.",
+  "history.remove": "Test vom {time} löschen",
+  "history.confirm": "Test vom {time} aus diesem Browser löschen?",
+  "history.unchanged": "Keine sichtbare Änderung",
+  "history.deleteFailed": "Test konnte nicht gelöscht werden.",
+  "share.imageFailed": "Bild konnte nicht geteilt werden. Versuchen Sie „PNG sichern“.",
+  "share.image": "Bild teilen",
+  "language.pending": "Die Sprache wechselt nach dem Test.",
+  "language.keep": "Die Sprache wechselt, wenn Sie dieses Ergebnis verlassen.",
   "history.heading": "Letzte Tests",
   "history.justNow": "gerade eben",
 
@@ -78,7 +94,7 @@ const speedTest = {
   "share.card": "Bildkarte",
   "share.download": "PNG sichern",
   "share.failed": "Bild konnte nicht erstellt werden.",
-  "history.compared": "Vergleich mit dem letzten Test · {time}",
+  "history.compared": "Vergleich mit dem Test vom {time}",
   "history.was": "zuvor {grade}",
   "share.color": "Kartenfarbe",
   "share.ocean": "Ozean",
@@ -153,7 +169,9 @@ const privacy = {
     "Der Server prüft die gespeicherten Ergebnisse beim Start und danach stündlich. Er löscht Ergebnisse, die älter als die eingestellte Aufbewahrungsdauer sind (standardmäßig 90 Tage). Bleiben zu viele Ergebnisse übrig, löscht er die ältesten zuerst. Sobald ein Ergebnis gelöscht ist, funktioniert der Link nicht mehr.",
   "privacy.local.heading": "Was im Browser bleibt",
   "privacy.local.body":
-    "Ihr Browser speichert Ihre Auswahl für Sprache und Darstellung. Der lokale Verlauf ist standardmäßig ausgeschaltet. Wenn Sie ihn einschalten, speichert dieser Browser bis zu 10 Tests mit Zeitpunkt, Geschwindigkeiten, Latenz im Leerlauf und unter Last, Jitter und Bufferbloat-Note. Er vergleicht jeden Test mit dem vorherigen auf diesem Gerät. Sie löschen den Verlauf, indem Sie ihn ausschalten oder die Websitedaten löschen. Geteilte Ergebnisse auf dem Server bleiben davon unberührt.",
+    "Ihr Browser speichert Ihre Auswahl für Sprache und Darstellung. Der lokale Verlauf ist standardmäßig ausgeschaltet. Wenn Sie ihn einschalten, speichert dieser Browser bis zu 10 Tests mit Zeitpunkt, Geschwindigkeiten, Latenz im Leerlauf und unter Last, Jitter und Bufferbloat-Note für lokale Vergleiche. Sie können einzelne Tests löschen. Wenn Sie den Verlauf ausschalten oder die Websitedaten löschen, werden alle lokalen Einträge gelöscht. Geteilte Ergebnisse auf dem Server bleiben davon unberührt.",
+  "privacy.local.tab":
+    "Das Augensymbol blendet die Adressen auf der Startseite für diesen Tab aus. Die Adressabfragen laufen weiter. Bei einem Sprachwechsel speichert der Tab die Messwerte und IP-Adressen des abgeschlossenen Tests kurz im Sitzungsspeicher, auch bei ausgeschaltetem Verlauf. Beim Neuladen entfernt die Seite diese Kopie.",
   "privacy.logs.heading": "Anfrageprotokolle und Limits",
   "privacy.logs.body":
     "Um Fehler und langsame Anfragen zu untersuchen, kann openByte bei API-Anfragen die IP-Adresse, die Anfragemethode, den Pfad, den Antwortstatus und die Dauer protokollieren. Der Pfad kann die Kennung eines geteilten Ergebnisses enthalten. Ping-Anfragen erscheinen nicht im Zugriffsprotokoll. Die Anfragezähler pro IP-Adresse liegen im Arbeitsspeicher. Nach 10 Minuten ohne Aktivität können sie gelöscht werden. Ein Neustart löscht alle Zähler.",

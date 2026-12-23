@@ -41,7 +41,8 @@ docker compose -f docker/docker-compose.yaml up -d
 ```
 
 Open [localhost:8080](http://localhost:8080). The page checks your public
-IP addresses on load. Press **GO** to start a test. For local image
+IP addresses on load. The eye button hides them on the start screen in this
+tab while discovery continues. Press **GO** to start a test. For local image
 builds and Traefik, see the [Docker guide](DEPLOYMENT.md#docker).
 
 **Test again** starts another run immediately. Open the test with `/?traces=1`
@@ -49,16 +50,24 @@ to keep the live download and upload graphs on the results screen. Both use
 the same speed scale. The graphs stay in the current page and are omitted
 from recent tests and shared links.
 
-Open **Result card** to preview a color and save a PNG locally. Choose
+Open **Result card** to preview the current theme’s card, choose its color
+and save a PNG locally. On compatible devices **Share image** sends that
+PNG to the system share sheet without creating a result link. Choose
 **Share** or **Copy link** to save a result on the server. Links and images
 exclude IP addresses by default. **Include IPs** adds them to both for that
 test. The two versions have separate links. Closing the system share sheet
 leaves the saved result in place. **Shared at** shows when the link was created.
 
 Turn on **Save recent results on this device** in Preferences to see recent
-tests on the start and results screens. Changes since the previous test
-stay on this device. Turning off history clears these comparisons and the
-saved tests.
+tests on the start and results screens. Expand **Recent tests** to see
+download and upload trends for up to ten tests. Select an earlier test to
+compare it with the latest reading or delete an individual entry. The
+comparison uses the displayed precision and hides unchanged values. Turning
+off history clears the saved tests and comparisons across open tabs.
+
+Language and appearance choices also sync across tabs. Language changes wait
+for an active test to finish. The tab restores the completed measurements
+after the language reload, even with recent results turned off.
 
 ## Measurement Methodology
 

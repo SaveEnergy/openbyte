@@ -445,7 +445,7 @@ export function showState(stateName) {
     case "idle":
       if (elements.historySection) {
         elements.idleState.append(elements.historySection);
-        renderHistory(elements.historyList, elements.historySection);
+        renderHistory({ collapse: true });
       }
       elements.idleState.classList.remove("hidden");
       break;
@@ -460,9 +460,9 @@ export function showState(stateName) {
   focusStateAction(stateName);
 }
 
-export function showResults(previous) {
+export function showResults() {
   showState("results");
-  enterResults(previous);
+  enterResults();
   const upload = sparkline.samples;
   if (
     downloadTrace?.length >= 2 &&

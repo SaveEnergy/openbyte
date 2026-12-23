@@ -1,4 +1,5 @@
 .app {
+  --card-design: orbit;
   --surface: radial-gradient(ellipse at 42% 26%, light-dark(#e5f3ff, #0d1d30), light-dark(#fafbff, #060913) 69%);
   --ink: light-dark(#0c1a34, #f8fbff);
   --secondary-ink: light-dark(#455677, #b6c4db);
@@ -61,6 +62,8 @@
     align-items: center;
     padding-block: 6px;
   }
+  .app .results-extra .extra-stat:has(.latency-track) { flex-wrap: wrap; }
+  .app .latency-track { order: 2; margin-bottom: 0; }
   .app .results-extra .extra-stat + .extra-stat { border-top: 1px solid var(--rule); }
   .app .extra-stat .extra-value { font-size: 1rem; }
   .app .results-extra .extra-stat .comparison {

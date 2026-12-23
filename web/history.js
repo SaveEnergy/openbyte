@@ -1,20 +1,21 @@
 /** Optional recent-results history stored locally on this device. */
 
-import { formatDateTime, formatNumber, formatRelativeTime, t } from "./i18n.js";
-import { formatLatency, formatSpeedText } from "./presentation.js";
+import { formatDateTime, formatRelativeTime, t } from "./i18n.js";
+import { formatLatency, formatSpeedText, latencyDelta, speedDelta } from "./presentation.js";
 import { isHistoryEnabled } from "./preferences.js";
+import { elements, state } from "./state.js";
+import { computeBufferbloatGrade } from "./utils.js";
 
 const STORAGE_KEY = "openbyte-history";
 const MAX_STORED_ENTRIES = 10;
-const MAX_DISPLAY_ENTRIES = 5;
 
 function isValidEntry(entry) {
   return (
     entry !== null &&
     typeof entry === "object" &&
-    Number.isFinite(entry.ts) &&
-    Number.isFinite(entry.down) &&
-    Number.isFinite(entry.up)
+    Number.isFinite(entry.ts) && Number.isFinite(new Date(entry.ts).getTime()) &&
+    Number.isFinite(entry.down) && entry.down >= 0 &&
+    Number.isFinite(entry.up) && entry.up >= 0
   );
 }
 
@@ -22,19 +23,31 @@ function loadHistory() {
   if (!isHistoryEnabled()) return [];
   try {
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed.filter(isValidEntry) : [];
+    return Array.isArray(parsed) ? parsed.filter(isValidEntry).slice(0, MAX_STORED_ENTRIES) : [];
   } catch {
     return [];
   }
 }
 
-export function saveHistoryEntry(entry) {
+function currentEntry() {
+  const loaded = Math.max(state.downloadLatency, state.uploadLatency) || null;
+  return {
+    ts: state.completedAt,
+    down: state.downloadResult,
+    up: state.uploadResult,
+    latency: state.latencyResult,
+    loaded,
+    jitter: state.jitterResult,
+    grade: computeBufferbloatGrade(state.latencyResult, loaded) || "",
+  };
+}
+
+export function recordRunInHistory() {
+  const entry = currentEntry();
   if (!isHistoryEnabled() || !isValidEntry(entry)) return;
   try {
-    const recent = loadHistory();
-    const entries = [entry, ...recent].slice(0, MAX_STORED_ENTRIES);
+    const entries = [entry, ...loadHistory()].slice(0, MAX_STORED_ENTRIES);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-    return recent[0];
   } catch {
     // Storage unavailable: history is a convenience, ignore.
   }
@@ -53,77 +66,181 @@ function formatWhen(ts) {
   return formatDateTime(new Date(ts), { dateStyle: "medium" });
 }
 
-export function renderHistory(listEl, sectionEl) {
-  if (!listEl) return;
-  const entries = loadHistory();
-  listEl.replaceChildren();
-  if (sectionEl) {
-    sectionEl.open = false;
-    sectionEl.classList.toggle("hidden", entries.length === 0);
-  }
-
-  for (const entry of entries.slice(0, MAX_DISPLAY_ENTRIES)) {
-    const item = document.createElement("li");
-    item.className = "history-item";
-
-    const when = document.createElement("span");
-    when.className = "history-when";
-    when.textContent = formatWhen(entry.ts);
-
-    const speeds = document.createElement("span");
-    speeds.className = "history-speeds";
-    speeds.textContent = `↓ ${formatSpeedText(entry.down)}  ↑ ${formatSpeedText(entry.up)}`;
-
-    const meta = document.createElement("span");
-    meta.className = "history-meta";
-    const formattedLatency = formatLatency(entry.latency);
-    const latency = formattedLatency === "-" ? "—" : formattedLatency;
-    meta.textContent = entry.grade ? `${latency} · ${entry.grade}` : latency;
-
-    item.append(when, speeds, meta);
-    listEl.append(item);
-  }
+function timestamp(entry) {
+  return formatDateTime(new Date(entry.ts), { dateStyle: "medium", timeStyle: "medium" });
 }
 
-// Comparisons are local to this result. Never look up a "previous" run on
-// the shared page or include comparison text in the exported measurements.
-export function clearComparison(section) {
+function node(tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
+// Plot oldest to newest. Each line starts from a zero baseline and includes
+// every saved run, so small fluctuations don't fill the entire chart.
+function drawTrend(entries, key, label) {
+  const series = entries.map((entry) => entry[key]).reverse();
+  const peak = Math.max(...series) || 1;
+  const figure = node("div", "history-trend " + key);
+  figure.append(node("span", "trend-label", label));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("viewBox", "0 0 160 42");
+  const points = series.map((value, i) => [
+    5 + 150 * i / (series.length - 1), 37 - 32 * value / peak,
+  ]);
+  const line = document.createElementNS(svg.namespaceURI, "polyline");
+  line.setAttribute("points", points.join(" "));
+  svg.append(line);
+  for (const [x, y] of points) {
+    const dot = document.createElementNS(svg.namespaceURI, "circle");
+    dot.setAttribute("cx", x);
+    dot.setAttribute("cy", y);
+    dot.setAttribute("r", x === 155 ? 4 : 2.5);
+    svg.append(dot);
+  }
+  figure.append(svg);
+  return figure;
+}
+
+function changes(now, last) {
+  const notes = [];
+  function add(id, key, text) {
+    if (text) notes.push({ id, label: t(key), text });
+  }
+  add("downloadResult", "result.download", speedDelta(now.down, last.down));
+  add("uploadResult", "result.upload", speedDelta(now.up, last.up));
+  function delta(id, key, current, previous, allowZero = false) {
+    const valid = (value) => Number.isFinite(value) && (value > 0 || (allowZero && value === 0));
+    if (valid(current) && valid(previous)) {
+      add(id, key, latencyDelta(current, previous));
+    }
+  }
+  delta("latencyResult", "metric.idleLatency", now.latency, last.latency);
+  delta("loadedLatencyResult", "metric.loadedLatency", now.loaded, last.loaded);
+  if (now.latency > 0 && last.latency > 0 && now.loaded > 0 && last.loaded > 0) {
+    add("latencyChangeResult", "metric.latencyChange", latencyDelta(
+      now.loaded - now.latency, last.loaded - last.latency,
+    ));
+  }
+  delta("jitterResult", "metric.jitter", now.jitter, last.jitter, true);
+  if (now.grade && last.grade && last.grade !== now.grade) {
+    add("bufferbloatResult", "metric.bufferbloat", t("history.was", { grade: last.grade }));
+  }
+  return notes;
+}
+
+// The local picker also works before a new test, using the latest stored run.
+// Never add these annotations to a shared result or exported image.
+function renderComparison(current, previous, live) {
+  const section = elements.resultsState;
   for (const note of section?.querySelectorAll(".comparison") ?? []) note.remove();
+  const summary = document.getElementById("historySummary");
+  summary?.replaceChildren();
+  if (!previous) return;
+
+  const notes = changes(current, previous);
+  const caption = t("history.compared", { time: timestamp(previous) });
+  if (summary) {
+    summary.append(node("span", "history-caption", caption));
+    const list = node("span", "history-changes", notes.length ? "" : t("history.unchanged"));
+    for (const note of notes) list.append(node("span", "", note.label + " " + note.text));
+    summary.append(list);
+  }
+  if (!live || !section || !notes.length) return;
+  for (const { id, text } of notes) {
+    const value = section.querySelector("#" + id);
+    if (!value) continue;
+    const target = value.closest(".reading") || value.parentElement.querySelector(".latency-track") || value;
+    target.after(node("span", "comparison", text));
+  }
+  section.querySelector(".results-extra")?.after(node("p", "comparison comparison-caption", caption));
 }
 
-export function renderComparison(section, current, previous) {
-  clearComparison(section);
-  if (!section || !previous || !isHistoryEnabled()) return;
-  const speed = (value) => {
-    const sign = value < 0 ? "−" : value > 0 ? "+" : "";
-    return sign + formatSpeedText(Math.abs(value));
-  };
-  const ms = (value) => formatNumber(value, {
-    maximumFractionDigits: 1, signDisplay: "exceptZero",
-  }) + " ms";
-  function note(id, text) {
-    const value = section.querySelector("#" + id);
-    if (!value) return;
-    const label = document.createElement("span");
-    label.className = "comparison";
-    label.textContent = text;
-    (value.closest(".reading") || value).after(label);
+function removeTest(entry, index) {
+  if (!globalThis.confirm(t("history.confirm", { time: timestamp(entry) }))) return;
+  // Reread in case a second tab saved another test while the dialog was open.
+  const entries = loadHistory();
+  const target = entries.findIndex((e) => e.ts === entry.ts);
+  if (target < 0) return;
+  entries.splice(target, 1);
+  try {
+    if (entries.length) localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    const status = document.getElementById("historySummary");
+    if (status) status.textContent = t("history.deleteFailed");
+    return;
   }
-  function delta(id, now, last, format) {
-    if (Number.isFinite(now) && Number.isFinite(last)) note(id, format(now - last));
+  renderHistory();
+  const buttons = elements.historyList.querySelectorAll(".history-remove");
+  const fallback = state.phase === "results" ? elements.restartBtn : elements.startBtn;
+  (buttons[index] || buttons[index - 1] || fallback)?.focus();
+}
+
+function historyRow(entry, current, previous, index, live) {
+  const item = node("li", "history-item");
+  const time = timestamp(entry);
+  const canCompare = current.ts !== entry.ts;
+  const row = node(canCompare ? "button" : "div", "history-reading");
+  if (canCompare) {
+    row.type = "button";
+    row.setAttribute("aria-pressed", String(entry.ts === previous?.ts));
+    row.append(node("span", "visually-hidden", t("history.compare", { time })));
+    row.addEventListener("click", () => {
+      state.compareAt = entry.ts;
+      renderHistory();
+      elements.historyList.children[index]?.querySelector("button")?.focus({ preventScroll: true });
+      document.getElementById("historySummary")?.scrollIntoView({ block: "nearest" });
+    });
   }
-  delta("downloadResult", current.downloadResult, previous.down, speed);
-  delta("uploadResult", current.uploadResult, previous.up, speed);
-  const loaded = Math.max(current.downloadLatency, current.uploadLatency);
-  delta("latencyResult", current.latencyResult || null, previous.latency || null, ms);
-  delta("loadedLatencyResult", loaded || null, previous.loaded, ms);
-  delta("jitterResult", current.jitterResult, previous.jitter, ms);
-  if (loaded > 0 && current.latencyResult > 0 && previous.loaded > 0 && previous.latency > 0) {
-    delta("latencyChangeResult", loaded - current.latencyResult, previous.loaded - previous.latency, ms);
+  const description = live ? "history.current" : "history.latest";
+  const when = node("time", "history-when", canCompare ? formatWhen(entry.ts) : t(description));
+  when.dateTime = new Date(entry.ts).toISOString();
+  when.title = time;
+  const speeds = node("span", "history-speeds");
+  speeds.append(
+    node("span", "down", "↓ " + formatSpeedText(entry.down)),
+    node("span", "up", "↑ " + formatSpeedText(entry.up)),
+  );
+  const latency = formatLatency(entry.latency);
+  const meta = [latency === "-" ? "—" : latency, entry.grade].filter(Boolean).join(" · ");
+  row.append(when, speeds, node("span", "history-meta", meta));
+  const remove = node("button", "history-remove");
+  remove.type = "button";
+  remove.setAttribute("aria-label", t("history.remove", { time }));
+  const icon = document.getElementById("historyDeleteIcon");
+  if (icon) remove.append(icon.content.cloneNode(true));
+  remove.addEventListener("click", () => removeTest(entry, index));
+  item.append(row, remove);
+  return item;
+}
+
+export function renderHistory({ collapse = false } = {}) {
+  const { historyList: list, historySection: section } = elements;
+  if (!list || !section) return;
+  const entries = loadHistory();
+  const live = state.phase === "results";
+  const current = live ? currentEntry() : entries[0];
+  const options = entries.filter((entry) => entry.ts !== current.ts);
+  // A test completed in another tab must not silently become the baseline.
+  const previous = options.find((entry) => entry.ts === state.compareAt)
+    || (live ? options.find((entry) => entry.ts < current.ts) : null);
+  state.compareAt = previous?.ts ?? null;
+  renderComparison(current, previous, live);
+
+  if (collapse || !entries.length) section.open = false;
+  section.classList.toggle("hidden", !entries.length);
+  const trends = document.getElementById("historyTrends");
+  trends?.replaceChildren();
+  if (entries.length > 1) {
+    trends?.append(
+      drawTrend(entries, "down", t("result.download")),
+      drawTrend(entries, "up", t("result.upload")),
+    );
   }
-  if (previous.grade) note("bufferbloatResult", t("history.was", { grade: previous.grade }));
-  const caption = document.createElement("p");
-  caption.className = "comparison comparison-caption";
-  caption.textContent = t("history.compared", { time: formatWhen(previous.ts) });
-  section.querySelector(".results-extra")?.after(caption);
+  const hint = document.getElementById("historyHint");
+  if (hint) hint.textContent = options.length ? t(live ? "history.pickCurrent" : "history.pick") : "";
+  list.replaceChildren(...entries.map((entry, i) => historyRow(entry, current, previous, i, live)));
 }

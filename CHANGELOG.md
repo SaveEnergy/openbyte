@@ -23,15 +23,20 @@ in Git history and pull requests, not release notes.
   Feldberg designs fall back to Classic and keep their published logos.
 - Each theme has a completion animation that respects reduced motion.
   The theme editor previews phone, tablet and desktop layouts and all test phases.
-- All themes offer colored result cards and local PNG downloads. IP addresses
-  remain opt-in for images and links. Local history can compare consecutive tests.
+- Each theme has a distinct result card. Save the PNG or share the image
+  directly on supported devices. IP addresses remain opt-in for images and links.
+- Recent tests shows trends for up to ten saved runs. Pick an earlier test
+  to compare or remove a single entry. Comparisons hide unchanged readings.
+- Preferences sync across tabs. Changing language keeps the completed result
+  and waits for an active test to finish. The eye button hides public IP
+  addresses on the start screen for the current tab.
 - New results distinguish zero jitter from unavailable measurements. Previous
   ambiguous zeros display as unavailable. Shared links show their creation time.
 - The English and German privacy pages describe how openByte handles data
   from the first address check through sharing and cleanup.
 - Classic shows overall progress from ping through upload, marks completed
   phases and adds touch feedback that respects reduced motion.
-- Live and shared results show the change in latency under load.
+- Live and shared results compare idle and loaded latency on a common scale.
 - Shared results omit public IP addresses by default. You can include
   them for an individual test. Share opens the system share sheet where
   supported, with Copy link as a fallback. Existing links are unchanged.

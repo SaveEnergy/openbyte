@@ -333,3 +333,21 @@
     row-gap: var(--space-sm);
   }
 }
+
+.latency-track {
+  width: 100%;
+  height: 5px;
+  margin-block: 3px;
+  border-radius: 5px;
+  background: var(--rule, var(--bg-hover));
+}
+.latency-track > span {
+  display: block;
+  height: 100%;
+  background: var(--download-color);
+  border-radius: inherit;
+}
+#loadedLatencyResult + .latency-track > span { background: var(--upload-color); }
+@media (forced-colors: active) {
+  .latency-track > span { background: CanvasText; forced-color-adjust: none; }
+}

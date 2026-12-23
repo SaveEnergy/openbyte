@@ -81,6 +81,12 @@ function wireHistoryPreference(control) {
   control.checked = isHistoryEnabled();
   if (!control.checked) clearStoredHistory();
 
+  globalThis.addEventListener("storage", (event) => {
+    if (event.key !== null && event.key !== HISTORY_ENABLED_KEY && event.key !== HISTORY_KEY) return;
+    control.checked = isHistoryEnabled();
+    document.dispatchEvent(new Event(HISTORY_PREFERENCE_EVENT));
+  });
+
   control.addEventListener("change", () => {
     if (!setHistoryEnabled(control.checked)) control.checked = false;
     document.dispatchEvent(new Event(HISTORY_PREFERENCE_EVENT));

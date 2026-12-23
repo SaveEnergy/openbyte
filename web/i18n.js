@@ -125,18 +125,37 @@ function persistPreference(nextPreference) {
   }
 }
 
+// Shared and privacy pages can reload immediately. The test page guards
+// ongoing measurements and hands off a finished result before reloading.
+export const LANGUAGE_RELOAD_EVENT = "openbyte:before-language-reload";
+
+export function syncLanguagePreference() {
+  const next = storedLocale() || "auto";
+  const control = document.getElementById("languageSelect");
+  if (control) control.value = next;
+  const notice = document.getElementById("languageNotice");
+  if (notice) notice.hidden = true;
+  if (next === preference) return;
+  if (document.dispatchEvent(new Event(LANGUAGE_RELOAD_EVENT, { cancelable: true }))) {
+    globalThis.location.reload();
+  }
+}
+
 function wireLanguageControl() {
   const control = document.getElementById("languageSelect");
   if (!control || control.dataset.localeWired === "true") return;
   control.dataset.localeWired = "true";
   control.value = preference;
+  globalThis.addEventListener("storage", (event) => {
+    if (event.key === null || event.key === STORAGE_KEY) syncLanguagePreference();
+  });
   control.addEventListener("change", () => {
     const nextPreference = control.value;
     if (
       (nextPreference === "auto" || SUPPORTED_LOCALES.has(nextPreference)) &&
       persistPreference(nextPreference)
     ) {
-      globalThis.location.reload();
+      syncLanguagePreference();
       return;
     }
     control.value = preference;

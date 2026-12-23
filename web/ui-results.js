@@ -6,13 +6,14 @@ import {
   formatJitter,
   formatLatency,
   formatLatencyChange,
+  renderLatencyTracks,
   formatLoadedLatencyAdvisory,
   formatSpeed,
   formatSpeedText,
 } from "./presentation.js";
 import { computeBufferbloatGrade } from "./utils.js";
 import { updateNetworkDisplay } from "./network.js";
-import { renderComparison, renderHistory } from "./history.js";
+import { renderHistory } from "./history.js";
 
 function bufferbloatBadgeClass(grade) {
   if (grade === "A+" || grade === "A") return "bb-good";
@@ -31,6 +32,7 @@ function renderBufferbloat(grade) {
 }
 
 function renderAdvisory(loadedLatency) {
+  renderLatencyTracks(state.latencyResult, loadedLatency);
   const advisory = formatLoadedLatencyAdvisory({
     idleLatency: state.latencyResult,
     loadedLatency,
@@ -70,7 +72,7 @@ export function setSharePreparing(preparing) {
 export function updateShareNotice() {
   const included = elements.includeIPs?.checked === true;
   elements.shareNotice?.classList.toggle("hidden", !included);
-  for (const action of [elements.shareBtn, elements.downloadCard]) {
+  for (const action of [elements.shareBtn, elements.downloadCard, elements.shareImage]) {
     if (included) action?.setAttribute("aria-describedby", "shareNotice");
     else action?.removeAttribute("aria-describedby");
   }
@@ -80,6 +82,8 @@ export function resetSharing() {
   state.resultId = null;
   state.resultIdWithIPs = null;
   state.shareSavePromise = null;
+  state.shareImageFile = null;
+  if (elements.shareImage) elements.shareImage.hidden = true;
   if (elements.includeIPs) elements.includeIPs.checked = false;
   if (elements.cardPanel) elements.cardPanel.hidden = true;
   elements.cardToggle?.setAttribute("aria-expanded", "false");
@@ -134,10 +138,11 @@ function renderResultsContent() {
   announceResults(grade);
 
   updateNetworkDisplay();
-  renderHistory(elements.historyList, elements.historySection);
+  renderHistory({ collapse: true });
 }
 
-export function enterResults(previous) {
+export function enterResults() {
+  state.completedAt ??= Date.now();
   resetSharing();
   elements.includeIPs?.closest(".share-choice")?.classList.toggle(
     "hidden",
@@ -145,5 +150,4 @@ export function enterResults(previous) {
   );
   elements.shareBtn?.classList.remove("hidden");
   renderResultsContent();
-  renderComparison(elements.resultsState, state, previous);
 }

@@ -22,7 +22,7 @@ const common = {
 const measurements = {
   "result.download": "Download",
   "result.upload": "Upload",
-  "result.loadedLatencyAdvisory": "Latency increases by {increase} ms when the connection is busy.",
+  "result.loadedLatencyAdvisory": "Calls and games may lag when the connection is busy.",
   "metric.latency": "Latency",
   "metric.latencyChange": "Change",
   "metric.latencyChangeDescription":
@@ -69,6 +69,22 @@ const speedTest = {
   "test.cancel": "Cancel",
 
   "result.heading": "Test complete",
+  "network.hideIPs": "Hide IP addresses",
+  "network.showIPs": "Show IP addresses",
+  "network.hidden": "Hidden",
+  "history.current": "This result",
+  "history.latest": "Latest",
+  "history.compare": "Compare with {time}",
+  "history.pick": "Select an earlier test to compare with the latest.",
+  "history.pickCurrent": "Select a test to compare with this result.",
+  "history.remove": "Delete test from {time}",
+  "history.confirm": "Delete the test from {time} from this browser?",
+  "history.unchanged": "No visible change",
+  "history.deleteFailed": "Couldn’t delete this test.",
+  "share.imageFailed": "Couldn’t share the image. Try Save PNG.",
+  "share.image": "Share image",
+  "language.pending": "Language will change after this test.",
+  "language.keep": "The language will change when you leave this result.",
   "history.heading": "Recent tests",
   "history.justNow": "just now",
 
@@ -78,7 +94,7 @@ const speedTest = {
   "share.card": "Result card",
   "share.download": "Save PNG",
   "share.failed": "Couldn’t create the image.",
-  "history.compared": "Compared with your last test · {time}",
+  "history.compared": "Compared with {time}",
   "history.was": "was {grade}",
   "share.color": "Card color",
   "share.ocean": "Ocean",
@@ -149,7 +165,9 @@ const privacy = {
     "The server checks saved results when it starts and every hour after that. It deletes results older than the configured retention period (90 days by default). If too many results remain, it deletes the oldest first. A link stops working when its result is deleted.",
   "privacy.local.heading": "What stays in your browser",
   "privacy.local.body":
-    "Your browser remembers your language and appearance choices. Saving recent results is off by default. If you turn it on, this browser keeps up to 10 tests with the time, speeds, idle and loaded latency, jitter and bufferbloat grade. It compares each test with the previous one on this device. Turning it off or clearing site data deletes this local history. Copies you shared on the server are separate.",
+    "Your browser remembers your language and appearance choices. Saving recent results is off by default. If you turn it on, this browser keeps up to 10 tests with the time, speeds, idle and loaded latency, jitter and bufferbloat grade for local comparisons. You can delete individual tests. Turning history off or clearing site data deletes them all. Copies you shared on the server are separate.",
+  "privacy.local.tab":
+    "The eye button hides addresses on the start screen for this tab. Address checks still run. When a language change reloads a completed test, the tab briefly keeps the readings and test IP addresses in session storage, even with history off. The page removes that copy on reload.",
   "privacy.logs.heading": "Request logs and limits",
   "privacy.logs.body":
     "To help diagnose errors and slow requests, openByte can log the IP address, request method, path, response status and duration of API requests. The path can include a shared result ID. The access log skips ping requests. The server keeps request counters per IP address in memory and can remove them after 10 minutes of inactivity. Restarting clears the counters.",

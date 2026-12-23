@@ -4,7 +4,7 @@
   --night: linear-gradient(140deg,#122b49,#160e2c);
 }
 .share-tools, .card-tools, .card-colors,
-#cardToggle, #downloadCard {
+#cardToggle, #downloadCard, #shareImage:not([hidden]) {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -14,7 +14,7 @@
   flex-wrap: wrap;
   column-gap: 6px;
 }
-#cardToggle, #downloadCard {
+#cardToggle, #downloadCard, #shareImage:not([hidden]) {
   min-height: 44px;
   padding-inline: 0;
   gap: 6px;
@@ -24,7 +24,7 @@
   color: var(--text-primary);
   cursor: pointer;
 }
-#cardToggle svg, #downloadCard svg {
+#cardToggle svg, #downloadCard svg, #shareImage svg {
   flex: none;
   width: 18px;
   height: 18px;
@@ -36,7 +36,7 @@
 }
 #cardToggle svg:last-child { width: 15px; }
 #cardToggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
-#cardToggle:hover, #downloadCard:hover { text-decoration: underline; }
+#cardToggle:hover, #downloadCard:hover, #shareImage:hover { text-decoration: underline; }
 #cardPanel {
   margin-bottom: 12px;
   padding: clamp(8px,2.4cqw,14px);
@@ -52,6 +52,12 @@
   border-radius: 13px;
 }
 .card-tools { max-width: 28rem; margin: 6px auto 0; }
+@container aligned (max-width: 27em) {
+  .card-tools:has(#shareImage:not([hidden])) .card-colors {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
 .card-colors { border: none; padding: 0; }
 .card-colors input {
   appearance: none;

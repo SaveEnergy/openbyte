@@ -230,3 +230,25 @@ test.describe("browser speed-test runtime", () => {
     await page.locator("#cancelBtn").click();
   });
 });
+
+test("the address toggle masks both families without blocking live discovery", async ({ page }) => {
+  let ip = "192.0.2.10";
+  await page.route("**/api/v1/ping*", (route) => route.fulfill({ json: { client_ip: ip } }));
+  await page.goto("/");
+  await expect(page.locator("#idleNetworkIPv4")).toHaveText(ip);
+  await page.getByRole("button", { name: "Hide IP addresses" }).click();
+  const addresses = page.locator("#idleNetworkInfo");
+  await expect(addresses).not.toContainText(ip);
+  ip = "2001:db8::2";
+  await page.evaluate(async () => {
+    const { checkServer } = await import(new URL("network.js", document.scripts[0].src));
+    await checkServer();
+  });
+  await expect(page.locator("#idleNetworkIPv4")).toHaveText("Hidden");
+  await expect(page.locator("#idleNetworkIPv6")).toHaveText("Hidden");
+  await page.reload();
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await expect(addresses).not.toContainText(ip);
+  await page.getByRole("button", { name: "Show IP addresses" }).click();
+  await expect(page.locator("#idleNetworkIPv6")).toHaveText(ip);
+});

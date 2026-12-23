@@ -263,7 +263,7 @@ test.describe("German UI", () => {
     expect(formatted.changes).toEqual(["-1,5 ms", "0 ms", "—", "—"]);
     expect(formatted.decrease).toBe("");
     expect(formatted.advisory).toBe(
-      "Unter Last steigt die Latenz um 72 ms.",
+      "Unter Last können Anrufe und Spiele ins Stocken geraten.",
     );
   });
 

@@ -82,10 +82,9 @@ test("compares only completed tests on this device and removes changes on opt-ou
   await page.locator("#startBtn").click();
   await expect(page.locator(".comparison-caption")).toBeVisible({ timeout: 60000 });
   const expected = await page.evaluate(async () => {
-    const { formatSpeedText } = await import(new URL("presentation.js", document.scripts[0].src));
+    const { speedDelta } = await import(new URL("presentation.js", document.scripts[0].src));
     const [current, previous] = JSON.parse(localStorage.getItem("openbyte-history"));
-    const diff = current.down - previous.down;
-    return (diff < 0 ? "−" : diff > 0 ? "+" : "") + formatSpeedText(Math.abs(diff));
+    return speedDelta(current.down, previous.down);
   });
   await expect(page.locator(".result-primary .comparison")).toHaveText(expected);
   await expect(page.locator(".result-secondary .comparison")).toBeVisible();
@@ -115,4 +114,98 @@ test("measured zero jitter and missing jitter remain distinct in a shared result
     await expect(page.getByText("Shared at")).toBeVisible();
     await expect(page.locator(".comparison")).toHaveCount(0);
   }
+});
+
+test("native image sharing sends only the current preview without saving a link", async ({ page }) => {
+  const posts = [];
+  page.on("request", r => { if (r.method() === "POST") posts.push(r.url()); });
+  await page.addInitScript(() => {
+    window.images = [];
+    Object.defineProperty(navigator, "canShare", {
+      value: ({ files }) => files.length === 1 && files[0].type === "image/png",
+    });
+    Object.defineProperty(navigator, "share", {
+      value: async ({ files, url }) => {
+        const [file] = files;
+        const actual = new Uint8Array(await file.arrayBuffer());
+        const expected = atob(document.querySelector("#cardPreview").toDataURL().split(",")[1]);
+        window.images.push({
+          matches: actual.length === expected.length && actual.every((v, i) => v === expected.charCodeAt(i)),
+          filename: file.name, count: files.length, link: Boolean(url),
+        });
+        throw new DOMException("Cancelled", "AbortError");
+      },
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/");
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await showResult(page);
+  await page.locator("#cardToggle").click();
+  const button = page.locator("#shareImage");
+  await button.click();
+  await expect.poll(() => page.evaluate(() => window.images.length)).toBe(1);
+  await page.locator("#includeIPs").check();
+  await expect(button).toHaveAccessibleDescription(/public IP addresses/);
+  await page.locator('#cardColors [value="sunset"]').check();
+  await page.locator("#includeIPs").uncheck();
+  await expect(page.locator("#cardPreview")).not.toHaveAccessibleName(/192\.0\.2/);
+  await button.click();
+  await expect.poll(() => page.evaluate(() => window.images)).toEqual([
+    { matches: true, filename: "openbyte-ocean.png", count: 1, link: false },
+    { matches: true, filename: "openbyte-sunset.png", count: 1, link: false },
+  ]);
+  await expect(page.locator("#errorToast")).toBeHidden();
+  await expect(page.locator("#downloadCard")).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(posts).toEqual([]);
+  await page.locator("#cardToggle").click();
+  expect(await page.evaluate(async () => {
+    const { state } = await import(new URL("state.js", document.scripts[0].src));
+    return state.shareImageFile;
+  })).toBeNull();
+});
+
+test("latency tracks share a scale, align with asymmetric deltas and hide missing measurements", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await page.evaluate(() => {
+    localStorage.setItem("openbyte-history-enabled", "true");
+    localStorage.setItem("openbyte-history", JSON.stringify([
+      { ts: Date.now() - 60000, down: 412.4, up: 97.6, latency: 18, loaded: 51 },
+    ]));
+  });
+  await showResult(page);
+  const widths = () => page.locator(".latency-track").evaluateAll(tracks =>
+    tracks.map(track => track.firstElementChild.getBoundingClientRect().width / track.getBoundingClientRect().width));
+  const [idle, loaded] = await widths();
+  expect(idle).toBeCloseTo(12 / 51, 2);
+  expect(loaded).toBe(1);
+  await expect(page.locator("#latencyResult ~ .comparison")).toHaveText("-6 ms");
+  const tops = await page.locator(".latency-track").evaluateAll(tracks =>
+    tracks.map(track => track.getBoundingClientRect().top));
+  expect(tops[0]).toBeCloseTo(tops[1], 0);
+  await page.evaluate(async () => {
+    const load = (name) => import(new URL(name + ".js", document.scripts[0].src));
+    const { state } = await load("state");
+    state.downloadLatency = state.uploadLatency = 0;
+    (await load("ui")).showResults();
+  });
+  await expect(page.locator(".latency-track:visible")).toHaveCount(0);
+  await expect(page.locator("#loadedLatencyResult")).toHaveText("-");
+});
+
+test("link-only share sheets leave Save PNG available", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", { value: data => !data.files });
+    Object.defineProperty(navigator, "share", { value: async () => {} });
+  });
+  await page.goto("/");
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await showResult(page);
+  await page.locator("#cardToggle").click();
+  await page.locator("#cardPreview").evaluate(canvas => new Promise(resolve => canvas.toBlob(() => resolve())));
+  await expect(page.locator("#shareImage")).toBeHidden();
+  await expect(page.locator("#downloadCard")).toBeEnabled();
+  await expect(page.locator("#shareBtn")).toHaveAccessibleName("Share");
 });

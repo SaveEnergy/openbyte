@@ -81,18 +81,48 @@ function startsWithDigit(value) {
   return typeof code === "number" && code >= 48 && code <= 57;
 }
 
+// Screen privacy is deliberately tab-local. Probes and explicit share
+// consent remain independent of what is visible on the start screen.
+const MASK_KEY = "openbyte-hide-addresses";
+
+export function initAddressToggle() {
+  const button = document.getElementById("addressToggle");
+  if (!button) return;
+  try {
+    state.addressesHidden = sessionStorage.getItem(MASK_KEY) === "true";
+  } catch {
+    // The control still works for the life of this document.
+  }
+  function sync() {
+    button.classList.toggle("masked", state.addressesHidden);
+    button.setAttribute("aria-label", t(state.addressesHidden ? "network.showIPs" : "network.hideIPs"));
+    updateNetworkDisplay();
+  }
+  button.addEventListener("click", () => {
+    state.addressesHidden = !state.addressesHidden;
+    try {
+      if (state.addressesHidden) sessionStorage.setItem(MASK_KEY, "true");
+      else sessionStorage.removeItem(MASK_KEY);
+    } catch {
+      // Storage is optional.
+    }
+    sync();
+  });
+  sync();
+}
+
 export function updateNetworkDisplay() {
   const pending = t(
     state.networkInfo.complete ? "network.notDetected" : "network.detecting",
   );
   const ipv4 = state.networkInfo.ipv4 || pending;
   const ipv6 = state.networkInfo.ipv6 || pending;
-  for (const element of [elements.idleNetworkIPv4, elements.networkIPv4]) {
-    if (element) element.textContent = ipv4;
+  if (elements.idleNetworkIPv4) {
+    elements.idleNetworkIPv4.textContent = state.addressesHidden ? t("network.hidden") : ipv4;
   }
-  for (const element of [elements.idleNetworkIPv6, elements.networkIPv6]) {
-    renderIPv6(element, ipv6);
-  }
+  renderIPv6(elements.idleNetworkIPv6, state.addressesHidden ? t("network.hidden") : ipv6);
+  if (elements.networkIPv4) elements.networkIPv4.textContent = ipv4;
+  renderIPv6(elements.networkIPv6, ipv6);
   if (elements.idleNetworkInfo) {
     elements.idleNetworkInfo.setAttribute(
       "aria-busy",

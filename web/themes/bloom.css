@@ -1,4 +1,5 @@
 .app {
+  --card-design: bloom;
   --surface: light-dark(#fff7e9,#21151f);
   --ink: light-dark(#36152b,#fff4ea);
   --secondary-ink: light-dark(#66465b,#edcedd);

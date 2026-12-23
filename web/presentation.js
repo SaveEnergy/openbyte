@@ -14,26 +14,59 @@ export function renderIPv6(element, value) {
   );
 }
 
-export function formatSpeed(speed) {
-  const safeSpeed =
-    typeof speed === "number" && Number.isFinite(speed) && speed >= 0 ? speed : 0;
-  if (safeSpeed >= 1000) {
-    return {
-      value: formatNumber(safeSpeed / 1000, {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }),
-      unit: "Gbps",
-    };
-  }
-  const useKbps = safeSpeed > 0 && safeSpeed < 1;
+function speedUnit(speed) {
+  if (speed >= 1000) return { scale: 1000, digits: 2, unit: "Gbps" };
+  if (speed > 0 && speed < 1) return { scale: 0.001, digits: 1, unit: "kbps" };
+  return { scale: 1, digits: 1, unit: "Mbps" };
+}
+
+function speedIn(speed, { scale, digits, unit }) {
   return {
-    value: formatNumber(useKbps ? safeSpeed * 1000 : safeSpeed, {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
+    value: formatNumber(speed / scale, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
     }),
-    unit: useKbps ? "kbps" : "Mbps",
+    unit,
   };
+}
+
+export function formatSpeed(speed) {
+  const safe = Number.isFinite(speed) && speed >= 0 ? speed : 0;
+  return speedIn(safe, speedUnit(safe));
+}
+
+// Round the two readings individually, using the same decimal rounding as
+// the UI. A fixed numeric locale avoids parsing localized display strings.
+const rounding = new Map();
+function displayedNumber(value, digits = 1) {
+  if (!rounding.has(digits)) {
+    rounding.set(digits, new Intl.NumberFormat("en", {
+      maximumFractionDigits: digits, useGrouping: false,
+    }));
+  }
+  return Number(rounding.get(digits).format(value));
+}
+
+function displayedSpeed(speed) {
+  const { scale, digits } = speedUnit(speed);
+  return displayedNumber(speed / scale, digits) * scale;
+}
+
+export function speedDelta(current, previous) {
+  const diff = displayedSpeed(current) - displayedSpeed(previous);
+  if (!diff) return "";
+  const unit = speedUnit(current);
+  const magnitude = Math.abs(diff);
+  const reading = unit.unit === speedUnit(previous).unit
+    ? speedIn(magnitude, unit)
+    : formatSpeed(magnitude);
+  return (diff < 0 ? "−" : "+") + reading.value + " " + reading.unit;
+}
+
+export function latencyDelta(current, previous) {
+  const diff = displayedNumber(current) - displayedNumber(previous);
+  if (!diff) return "";
+  return formatNumber(diff, { maximumFractionDigits: 1, signDisplay: "exceptZero" }) + " ms";
 }
 
 export function formatSpeedText(speed) {
@@ -67,8 +100,17 @@ export function formatLatencyChange(idleLatency, loadedLatency) {
 export function formatLoadedLatencyAdvisory({ idleLatency, loadedLatency }) {
   const grade = computeBufferbloatGrade(idleLatency, loadedLatency);
   return grade === "C" || grade === "D" || grade === "F"
-    ? t("result.loadedLatencyAdvisory", {
-        increase: formatNumber(loadedLatency - idleLatency, { maximumFractionDigits: 1 }),
-      })
+    ? t("result.loadedLatencyAdvisory")
     : "";
+}
+
+// Both tracks start at zero and use the larger reading as their shared maximum.
+export function renderLatencyTracks(idle, loaded, root = document) {
+  const valid = Boolean(computeBufferbloatGrade(idle, loaded));
+  for (const [id, value] of [["latencyResult", idle], ["loadedLatencyResult", loaded]]) {
+    const track = root.getElementById(id)?.nextElementSibling;
+    if (!track?.classList.contains("latency-track") || !track.firstElementChild) continue;
+    track.hidden = !valid;
+    if (valid) track.firstElementChild.style.width = (100 * value / Math.max(idle, loaded)) + "%";
+  }
 }

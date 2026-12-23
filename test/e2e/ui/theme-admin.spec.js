@@ -258,6 +258,23 @@ test("optional themes use their own cached artwork, real progress and reduced mo
     const { presets } = await (await request.get(themeURL, { headers })).json();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.addInitScript(() => localStorage.setItem("openbyte-language", "de"));
+    const cards = new Set();
+    async function checkCard(name) {
+      await page.locator("#cardToggle").click();
+      const card = await page.locator("#cardPreview").evaluate(canvas => {
+        const pixels = canvas.getContext("2d").getImageData(0, 435, canvas.width, 1);
+        return {
+          design: getComputedStyle(canvas).getPropertyValue("--card-design").trim() || "classic",
+          divider: pixels.data.join(","),
+        };
+      });
+      expect(card.design).toBe(name);
+      expect(cards.has(card.divider)).toBe(false);
+      cards.add(card.divider);
+    }
+    await page.goto(url);
+    await page.evaluate(async () => (await import(new URL("ui.js", document.scripts[0].src))).showResults());
+    await checkCard("classic");
     for (const data of presets.slice(1)) {
       expect((await request.put(themeURL, { headers, data })).ok()).toBe(true);
       for (const [width, height] of [
@@ -337,6 +354,7 @@ test("optional themes use their own cached artwork, real progress and reduced mo
           expect(animations.completed).toContain(effect[data.name]);
         }
       }
+      await checkCard(data.name);
     }
   } finally {
     server.kill();

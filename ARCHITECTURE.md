@@ -27,6 +27,14 @@ Measurement pings return only the client IP.
 - Browser transfers run in a module Web Worker where supported.
 - Adaptive ramping saturates the link, then measures using the selected stream count.
 - Client IP discovery stays eager on page load. `/api/v1/ping` alone allows cross-origin reads so the UI can probe dedicated IPv4/IPv6 hostnames; all other API routes are same-origin.
+- The address toggle masks idle readings for the tab using a session flag.
+  Language, appearance and opt-in history use local storage and synchronize
+  through browser storage events. Changes to the language wait until the
+  active test settles. A language reload hands off the completed readings,
+  comparison timestamp and test addresses through session storage. Startup
+  removes the snapshot before rendering and accepts it only on a reload
+  within one minute. It never saves a second history entry or restores
+  consent to share addresses.
 - Static serving derives its allowed paths from `web/embed.go`; `WEB_ROOT` can override those files but cannot expose additional paths.
 - `make build`, release archives, Docker and Playwright use
   `scripts/build-web` to bundle the three page entry points and the worker
@@ -59,7 +67,9 @@ Measurement pings return only the client IP.
   It omits both address fields unless the user opts in for that test.
   Each version has its own cached link for the duration of the result view.
   The canvas preview and PNG are generated on the device and use the same
-  address choice. Comparisons with local history stay out of both formats.
+  address choice. On browsers that can share PNG files, Share image sends
+  the current preview to the native share sheet without a results API call.
+  Comparisons and trend lines stay in the local UI.
 - The Classic and Orbit rings, Bloom wave and accessible meter cover the whole
   run. Ping takes the first 10%, download the next 45% and upload the final
   45%. Each transfer uses its own adaptive ramp and measurement progress estimate.

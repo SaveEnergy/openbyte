@@ -9,7 +9,7 @@ import {
   initElements,
   TEST_CONFIG,
 } from "./state.js";
-import { t } from "./i18n.js";
+import { LANGUAGE_RELOAD_EVENT, syncLanguagePreference, t } from "./i18n.js";
 import { cardColor, initResultCard } from "./share-card.js";
 import { computeBufferbloatGrade, fetchWithTimeout } from "./utils.js";
 import { formatLatency, formatSpeedText } from "./presentation.js";
@@ -29,11 +29,12 @@ import { resetSharing, setSharePreparing, updateShareNotice } from "./ui-results
 import { measureLatency, runDirectionPhase } from "./speedtest.js";
 import {
   detectNetworkInfo,
+  initAddressToggle,
   resolveServerName,
   checkServer,
   renderNetworkState,
 } from "./network.js";
-import { clearComparison, renderHistory, saveHistoryEntry } from "./history.js";
+import { recordRunInHistory, renderHistory } from "./history.js";
 
 function testErrorKey(error) {
   const code = error?.code;
@@ -47,6 +48,8 @@ function clearRunResults() {
   for (const section of sections ?? []) {
     section.open = false;
   }
+  state.completedAt = null;
+  state.compareAt = null;
   state.downloadResult = 0;
   state.uploadResult = 0;
   state.latencyResult = null;
@@ -57,22 +60,6 @@ function clearRunResults() {
 
 function isCurrentRun(signal) {
   return state.abortController?.signal === signal;
-}
-
-function recordRunInHistory() {
-  return saveHistoryEntry({
-    ts: Date.now(),
-    down: state.downloadResult,
-    up: state.uploadResult,
-    latency: state.latencyResult,
-    loaded: Math.max(state.downloadLatency, state.uploadLatency) || null,
-    jitter: state.jitterResult,
-    grade:
-      computeBufferbloatGrade(
-        state.latencyResult,
-        Math.max(state.downloadLatency, state.uploadLatency),
-      ) || "",
-  });
 }
 
 async function startTest() {
@@ -134,8 +121,9 @@ async function startTest() {
 
     setPhaseStepValue("upload", formatSpeedText(state.uploadResult));
     state.phase = "results";
-    const previous = recordRunInHistory();
-    showResults(previous);
+    state.completedAt = Date.now();
+    recordRunInHistory();
+    showResults();
   } catch (e) {
     if (!isCurrentRun(signal)) return;
     resetToIdle();
@@ -147,6 +135,7 @@ async function startTest() {
     if (isCurrentRun(signal)) {
       state.isRunning = false;
       state.abortController = null;
+      syncLanguagePreference();
     }
   }
 }
@@ -162,6 +151,7 @@ function resetToIdle() {
   resetProgress();
   showState("idle");
   hideError();
+  syncLanguagePreference();
 }
 
 // Never reuse a link with addresses for an address-free share.
@@ -287,14 +277,64 @@ function bindEvents() {
   initResultCard();
 }
 
+// A language reload consumes this once, even with recent tests disabled.
+// Do not replay a normal refresh, re-save history or restore IP sharing consent.
+const RELOAD_KEY = "openbyte-language-result";
+const resultFields = [
+  "completedAt", "compareAt", "downloadResult", "uploadResult", "latencyResult",
+  "jitterResult", "downloadLatency", "uploadLatency",
+];
+
+function beforeLanguageReload(event) {
+  if (!state.isRunning && state.phase !== "results") return;
+  let message = "language.pending";
+  if (!state.isRunning) {
+    try {
+      const result = Object.fromEntries(resultFields.map((key) => [key, state[key]]));
+      sessionStorage.setItem(RELOAD_KEY, JSON.stringify({
+        saved: Date.now(), result, ipv4: state.networkInfo.ipv4, ipv6: state.networkInfo.ipv6,
+      }));
+      return;
+    } catch {
+      message = "language.keep";
+    }
+  }
+  event.preventDefault();
+  const notice = document.getElementById("languageNotice");
+  if (notice) {
+    notice.textContent = t(message);
+    notice.hidden = false;
+  }
+}
+
+function restoreLanguageResult() {
+  try {
+    const raw = sessionStorage.getItem(RELOAD_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(RELOAD_KEY);
+    if (performance.getEntriesByType("navigation")[0]?.type !== "reload") return;
+    const { saved, result, ipv4, ipv6 } = JSON.parse(raw);
+    if (!Number.isFinite(saved) || Math.abs(Date.now() - saved) > 60000 ||
+        !Number.isFinite(result?.completedAt) ||
+        !Number.isFinite(result.downloadResult) || !Number.isFinite(result.uploadResult) ||
+        !resultFields.every((key) => result[key] === null || Number.isFinite(result[key])) ||
+        ![ipv4, ipv6].every((ip) => ip == null || typeof ip === "string")) return;
+    for (const key of resultFields) state[key] = result[key];
+    state.networkInfo = { ipv4, ipv6, complete: true };
+    state.phase = "results";
+  } catch {
+    // Blocked or corrupt storage must never block the start screen.
+  }
+}
+
 function init() {
   initElements();
-  const refreshHistory = () => {
-    clearComparison(elements.resultsState);
-    renderHistory(elements.historyList, elements.historySection);
-  };
-  document.addEventListener(HISTORY_PREFERENCE_EVENT, refreshHistory);
-  refreshHistory();
+  initAddressToggle();
+  document.addEventListener(LANGUAGE_RELOAD_EVENT, beforeLanguageReload);
+  restoreLanguageResult();
+  document.addEventListener(HISTORY_PREFERENCE_EVENT, () => renderHistory());
+  if (state.phase === "results") showResults();
+  else renderHistory();
   renderNetworkState("connecting");
   bindEvents();
   detectNetworkInfo();

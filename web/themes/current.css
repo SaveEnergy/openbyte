@@ -1,4 +1,5 @@
 .app {
+  --card-design: current;
   --surface: radial-gradient(ellipse 42rem 23rem at 50% 42%,light-dark(#e6efff,#142547),transparent),light-dark(#fff,#0c101b);
   --ink: light-dark(#121721,#f5f8ff);
   --secondary-ink: light-dark(#556070,#b6c4df);

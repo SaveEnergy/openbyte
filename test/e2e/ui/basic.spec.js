@@ -430,8 +430,14 @@ test.describe("openByte UI", () => {
     await expect(page.locator("#loadedLatencyResult")).toHaveText("80.4 ms");
     await expect(page.locator("#bufferbloatResult")).toHaveText("D");
     await expect(page.locator("#latencyChangeResult")).toHaveText("+68.1 ms");
+    await expect(page.locator(".latency-track:visible")).toHaveCount(2);
+    const trackWidths = await page.locator(".latency-track > span").evaluateAll(
+      bars => bars.map(bar => parseFloat(bar.style.width)),
+    );
+    expect(trackWidths[0]).toBeCloseTo(100 * 12.3 / 80.4, 2);
+    expect(trackWidths[1]).toBe(100);
     await expect(page.locator("#resultsAdvisory")).toHaveText(
-      "Latency increases by 68.1 ms when the connection is busy.",
+      "Calls and games may lag when the connection is busy.",
     );
     await expect(
       page.getByText("Public IP addresses for this test"),

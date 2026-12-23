@@ -8,6 +8,9 @@ export const probeSkips = Object.create(null);
 
 export const state = {
   phase: "idle",
+  completedAt: null,
+  compareAt: null,
+  addressesHidden: false,
   isRunning: false,
   downloadResult: 0,
   uploadResult: 0,
@@ -26,6 +29,7 @@ export const state = {
   resultId: null,
   resultIdWithIPs: null,
   shareSavePromise: null,
+  shareImageFile: null,
   serverOnline: false,
 };
 
@@ -70,6 +74,7 @@ export function initElements() {
   elements.cardToggle = document.getElementById("cardToggle");
   elements.cardPanel = document.getElementById("cardPanel");
   elements.cardPreview = document.getElementById("cardPreview");
+  elements.shareImage = document.getElementById("shareImage");
   elements.downloadCard = document.getElementById("downloadCard");
   elements.cardColors = document.getElementById("cardColors");
   elements.includeIPs = document.getElementById("includeIPs");

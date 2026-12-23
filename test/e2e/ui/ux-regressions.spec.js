@@ -540,7 +540,14 @@ test.describe("openByte UI regressions", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 320, height: 720 });
+    await page.addInitScript(() => {
+      localStorage.setItem("openbyte-history-enabled", "true");
+      localStorage.setItem("openbyte-history", JSON.stringify([
+        { ts: Date.now(), down: 100, up: 20 }, { ts: Date.now() - 60000, down: 98, up: 10 },
+      ]));
+    });
     await page.goto("/");
+    await page.locator("#historySection summary").click();
     const audit = await page.evaluate(() => {
       const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
       const luminance = (value) => {
@@ -563,6 +570,8 @@ test.describe("openByte UI regressions", () => {
         return (values[0] + 0.05) / (values[1] + 0.05);
       };
 
+      const compare = document.querySelector("button.history-reading").getBoundingClientRect();
+      const remove = document.querySelector(".history-remove").getBoundingClientRect();
       document.documentElement.dataset.theme = "light";
       document.getElementById("idleState").classList.add("hidden");
       document.getElementById("resultsState").classList.remove("hidden");
@@ -575,13 +584,10 @@ test.describe("openByte UI regressions", () => {
       const summaryRect = document
         .querySelector(".stats-help summary")
         .getBoundingClientRect();
-      const historyItem = document.createElement("li");
-      historyItem.className = "history-item";
-      historyItem.append("just now", "100 Mbps", "10 ms · A");
-      document.getElementById("historyList").append(historyItem);
       return {
         badgeContrast: contrast(getComputedStyle(badge).color, background),
-        historyDirection: getComputedStyle(historyItem).flexDirection,
+        historyTarget: Math.min(compare.height, remove.width, remove.height),
+        separateTargets: compare.right <= remove.left,
         summaryHeight: summaryRect.height,
         preferencesHeight: preferencesRect.height,
         preferencesWidth: preferencesRect.width,
@@ -589,7 +595,8 @@ test.describe("openByte UI regressions", () => {
     });
 
     expect(audit.badgeContrast).toBeGreaterThanOrEqual(4.5);
-    expect(audit.historyDirection).toBe("column");
+    expect(audit.historyTarget).toBeGreaterThanOrEqual(44);
+    expect(audit.separateTargets).toBe(true);
     expect(audit.summaryHeight).toBeGreaterThanOrEqual(44);
     expect(audit.preferencesHeight).toBeGreaterThanOrEqual(44);
     expect(audit.preferencesWidth).toBeGreaterThanOrEqual(44);
