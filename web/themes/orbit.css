@@ -53,26 +53,6 @@
 .app .phase-step:not([data-status="active"]) ~ .phase-step:not([data-status="active"]) { border-inline-start: 1px solid var(--rule); }
 .app .phase-steps { border-bottom: 0; }
 .app .results-extra { padding-inline: 1rem; border: 0; border-radius: 18px; background: color-mix(in srgb,var(--panel) 82%,transparent); }
-@media (min-height: 740px) and (max-width: 540px) {
-  .app .results-extra { display: flex; flex-direction: column; gap: 0; padding-block: 8px; }
-  .app .latency-title { padding-block: 5px; }
-  .app .results-extra .extra-stat {
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
-    padding-block: 6px;
-  }
-  .app .results-extra .extra-stat:has(.latency-track) { flex-wrap: wrap; }
-  .app .latency-track { order: 2; margin-bottom: 0; }
-  .app .results-extra .extra-stat + .extra-stat { border-top: 1px solid var(--rule); }
-  .app .extra-stat .extra-value { font-size: 1rem; }
-  .app .results-extra .extra-stat .comparison {
-    flex: 0 0 4.7rem;
-    text-align: right;
-  }
-  .app .results-extra .extra-stat .extra-label { margin-right: auto; }
-}
-
 /* Two halves of the lens travel to the download and upload readings. */
 @media (prefers-reduced-motion: no-preference) {
   #resultsState .results-main { position: relative; overflow: clip; }

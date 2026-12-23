@@ -63,7 +63,9 @@ Measurement pings return only the client IP.
   HTTP Link headers. HTML stays independent of the result. The browser
   still uses the rate-limited, uncached API and renders the measurements
   only after they arrive.
-- The browser creates a shared result only on an explicit share or copy.
+- Share opens a local preview. Only Share link or Copy link creates a
+  shared result. Closing the preview clears address consent and prevents
+  a pending save from opening the share sheet.
   It omits both address fields unless the user opts in for that test.
   Each version has its own cached link for the duration of the result view.
   The canvas preview and PNG are generated on the device and use the same

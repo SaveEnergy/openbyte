@@ -50,21 +50,20 @@ to keep the live download and upload graphs on the results screen. Both use
 the same speed scale. The graphs stay in the current page and are omitted
 from recent tests and shared links.
 
-Open **Result card** to preview the current theme’s card, choose its color
-and save a PNG locally. On compatible devices **Share image** sends that
-PNG to the system share sheet without creating a result link. Choose
-**Share** or **Copy link** to save a result on the server. Links and images
-exclude IP addresses by default. **Include IPs** adds them to both for that
-test. The two versions have separate links. Closing the system share sheet
-leaves the saved result in place. **Shared at** shows when the link was created.
+Open **Share** to preview a result, choose a color and control whether to
+include public IP addresses. **Save PNG** and, where supported, **Share
+image** use a locally generated image. Only **Share link** or **Copy link**
+saves a result on the server. Closing the preview clears **Include IPs**.
+The two address choices have separate links. Existing links remain unchanged.
+**Shared at** shows when a link was created.
 
-Turn on **Save recent results on this device** in Preferences to see recent
-tests on the start and results screens. Expand **Recent tests** to see
-download and upload trends for up to ten tests. Tests are grouped by local
-date and show the time down to the second. Select an earlier test to compare
-it with the latest reading or delete an individual entry. The comparison
-uses the displayed precision and hides unchanged values. Turning off history
-clears the saved tests and comparisons across open tabs.
+Turn on **Save recent results on this device** in Preferences to keep up to
+ten tests. **Recent tests** groups them by local date, shows the time down
+to the second and plots speed trends. On the results screen, choose a time
+above the speeds or use the arrows to compare with a different test. Wide
+windows show history beside the measurements. The comparison uses displayed
+precision and hides unchanged values. Delete individual tests in the list
+or turn off history to clear all saved tests and comparisons across open tabs.
 
 Language and appearance choices also sync across tabs. Language changes wait
 for an active test to finish. The tab restores the completed measurements

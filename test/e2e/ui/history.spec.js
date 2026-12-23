@@ -136,12 +136,12 @@ test("the comparison updates in place and the chosen baseline survives a languag
   await seedHistory(page);
   await finish(page);
   await expect(page.locator(".comparison")).toHaveCount(0);
-  await page.locator("#historySection summary").click();
+  await expect(page.locator("#historyList")).toBeVisible();
   await expect(page.locator("#historySummary")).toContainText("No visible change");
   await page.locator(".history-reading").last().click();
   const selectedTime = await page.locator(".history-reading").last().locator("time").getAttribute("title");
-  await expect(page.locator(".comparison-caption")).toHaveText("Compared with " + selectedTime);
-  await expect(page.locator(".comparison-caption + .results-main")).toBeVisible();
+  await expect(page.locator("#comparisonStatus")).toHaveText("Compared with " + selectedTime);
+  await expect(page.locator("#comparisonPicker + .results-main")).toBeVisible();
   await expect(page.locator(".result-primary .comparison")).toHaveText("+109.0 Mbps");
   await expect(page.locator(".results-extra .comparison")).toHaveCount(0);
   await page.locator(".preferences-trigger").click();
@@ -151,10 +151,54 @@ test("the comparison updates in place and the chosen baseline survives a languag
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("openbyte-history"))[0].down)).toBe(500.01);
 });
 
+test("the time picker and the history list stay in sync across window sizes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await seedHistory(page);
+  await finish(page);
+  const select = page.locator("#comparisonSelect");
+  const older = page.locator("#compareOlder");
+  const newer = page.locator("#compareNewer");
+  const history = page.locator("#historySection");
+  const chosen = page.locator(".history-reading[aria-pressed=true]");
+  await expect(select).toHaveAccessibleName("Compared with");
+  await expect(select.locator("option")).toHaveCount(10);
+  await expect(newer).toBeDisabled();
+  await expect(older).toBeInViewport({ ratio: 1 });
+  await older.click();
+  await expect(page.locator(".result-primary .comparison")).toHaveText("+101.0 Mbps");
+  await expect(newer).toBeEnabled();
+  await select.selectOption({ index: 9 });
+  await expect(older).toBeDisabled();
+  await expect(page.locator(".result-primary .comparison")).toHaveText("+109.0 Mbps");
+  await expect(history).not.toHaveAttribute("open");
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+
+  await page.setViewportSize({ width: 1080, height: 760 });
+  await expect(history).toHaveAttribute("open");
+  const main = await page.locator(".results-main").boundingBox();
+  expect((await history.boundingBox()).x).toBeGreaterThan(main.x + main.width);
+  await expect(chosen.locator("time")).toHaveAttribute("title", await select.locator("option:checked").innerText());
+  await newer.click();
+  await expect(page.locator(".result-primary .comparison")).toHaveText("+108.0 Mbps");
+  await page.locator("button.history-reading").nth(2).click();
+  await expect(select).toHaveJSProperty("selectedIndex", 2);
+  await page.locator("#shareBtn").click();
+  await expect(history).toBeHidden();
+  await page.locator("#shareBtn").click();
+  await expect(chosen).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await page.locator(".history-item:has([aria-pressed=true]) .history-remove").click();
+  await expect(select.locator("option")).toHaveCount(9);
+  await expect(select).toHaveJSProperty("selectedIndex", 0);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(history).not.toHaveAttribute("open");
+  await expect(older).toBeInViewport();
+});
+
 test("storage events update other tabs and opt-out removes history, graphs and deltas", async ({ page, context }) => {
   await seedHistory(page);
   await finish(page);
-  await page.locator("#historySection summary").click();
+  await expect(page.locator("#historyList")).toBeVisible();
   await page.locator(".history-reading").last().click();
   const other = await context.newPage();
   await other.goto("/");
@@ -170,9 +214,12 @@ test("storage events update other tabs and opt-out removes history, graphs and d
   await other.locator("#historyPreference").uncheck();
   await expect(page.locator("#historyPreference")).not.toBeChecked();
   await expect(page.locator("#historySection")).toBeHidden();
+  await expect(page.locator("#comparisonPicker")).toBeHidden();
+  await expect(page.locator("#comparisonSelect option")).toHaveCount(0);
   await expect(page.locator(".comparison, .history-item, .history-trend")).toHaveCount(0);
   await expect(page.locator("#historySummary")).toBeEmpty();
 
+  await page.locator("#shareBtn").click();
   await page.locator("#includeIPs").check();
   await other.locator("#languageSelect").selectOption("de");
   await expect(page.locator("html")).toHaveAttribute("lang", "de");

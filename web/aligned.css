@@ -243,12 +243,9 @@
   }
   .result-label .result-icon {
     flex: none;
-    border-radius: 50%;
-    width: 1.55em;
-    height: 1.55em;
-    padding: 0.275em;
-    background: color-mix(in srgb, currentColor 13%, transparent);
-    stroke-width: 2.3;
+    width: 1.16em;
+    height: 1.16em;
+    stroke-width: 2.5;
   }
   .result-card .result-value {
     margin: 0;
@@ -319,83 +316,11 @@
       margin: 0;
     }
   }
-  .results-extra {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 10px 12px;
-    padding-block: calc(var(--space) * 0.81);
-    border-block: 1px solid var(--rule);
-    margin: 0;
-  }
-  .results-extra .extra-stat {
-    grid-column: auto;
-    align-items: flex-start;
-    gap: 3px;
-    min-width: 0;
-  }
-  .extra-label {
-    font-size: 0.875rem;
-    letter-spacing: 0;
-    font-weight: 450;
-    color: var(--text-secondary);
-  }
-  .extra-value {
-    font: 600 1.23rem/1.33 var(--font-body);
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.027em;
-    color: var(--text-primary);
-  }
-  .extra-stat .bb-badge {
-    align-self: flex-start;
-    border-radius: 7px;
-    font-size: 1.06rem;
-    padding: 1px 0.52em;
-  }
-
-  @container aligned (max-width: 34em) {
-    .results-extra {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 12px 8px;
-    }
-    .results-extra .extra-stat {
-      grid-column: span 2;
-    }
-    .results-extra .extra-stat:nth-last-child(-n+2) {
-      grid-column: span 3;
-      flex-direction: row;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 3px 8px;
-    }
-    .extra-stat .extra-value {
-      font-size: clamp(1rem, 4.65cqw, 1.125rem);
-    }
-    .extra-label {
-      font-size: 0.8125rem;
-    }
-  }
-  @container aligned (max-width: 19em) {
-    .results-extra {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
-    }
-    .app .results-extra .extra-stat {
-      grid-column: 1 / -1;
-      flex-direction: row;
-      align-items: baseline;
-      justify-content: space-between;
-      flex-wrap: wrap;
-    }
-  }
   .app .results-advisory {
     max-width: none;
     margin: 16px 0 0;
     font-size: 0.875rem;
     color: var(--text-primary);
-  }
-  .app #resultsState .share-options {
-    margin: 6px 0;
   }
   .app .result-meta {
     margin-top: var(--space);
@@ -407,7 +332,7 @@
   .app #resultsState .results-actions {
     width: 100%;
     gap: 10px;
-    margin-bottom: var(--space);
+    margin-block: 18px var(--space);
     justify-content: flex-start;
     flex-wrap: wrap;
   }
@@ -437,14 +362,12 @@
   .app .cancel-btn:hover {
     filter: brightness(1.09);
   }
-  @container aligned (max-width: 34em) {
-    .app #resultsState .results-actions button {
-      flex: 1 0 auto;
-      padding-inline: 10px;
-    }
-    .app #resultsState .results-actions .restart-btn {
-      flex-grow: 1.38;
-    }
+  .app #resultsState .results-actions button {
+    flex: 1 0 auto;
+    padding-inline: 10px;
+  }
+  .app #resultsState .results-actions .restart-btn {
+    flex-grow: 1.38;
   }
   @container aligned (max-width: 24em) {
     .app #resultsState .results-actions button {
@@ -453,10 +376,6 @@
     }
   }
   @container aligned (max-width: 19em) {
-    .app #resultsState .results-actions button {
-      flex: 1 0 auto;
-      padding-inline: 12px;
-    }
     .app #resultsState .results-actions svg {
       display: none;
     }
@@ -780,9 +699,6 @@
     .app .results-advisory {
       margin-top: 12px;
     }
-    .app .results-extra {
-      gap: 8px;
-    }
     .app .phase-steps {
       padding-block: 10px;
       margin-block: 12px;
@@ -897,66 +813,11 @@
     .results-view .app .main {
       padding-top: 6px;
     }
-    .app #resultsState {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      align-content: start;
-      column-gap: 12px;
-    }
-    .app #resultsState > * {
-      grid-column: 1/-1;
-    }
-    .app #resultsState :is(.results-main, .results-extra, .results-advisory) {
-      margin-bottom: 0;
-    }
-    .app #resultsState .results-main {
-      padding-bottom: 10px;
-    }
-    .app #resultsState .share-options {
-      grid-column: 1;
-      margin: 10px 0;
-      align-self: center;
-    }
-    .app #resultsState .results-actions {
-      grid-column: 2;
-      width: auto;
-      align-self: center;
-      margin: 10px 0;
-      gap: 8px;
-    }
-    .app #resultsState .results-actions button {
-      padding-inline: 13px;
-      font-size: 0.875rem;
-    }
     .app .results-advisory {
       margin-top: 8px;
     }
-    .app #resultsState .result-card:has(.result-trace) {
-      grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-      column-gap: 15px;
-    }
-    .app
-      #resultsState
-      .result-card:has(.result-trace)
-      :is(.result-label, .reading) {
-      grid-column: 1;
-    }
-    .app #resultsState .result-card .result-trace {
-      grid-column: 2;
-      grid-row: 1/3;
-      align-self: center;
-      height: 38px;
-      margin: 0;
-    }
     .app .reading {
       margin-top: 2px;
-    }
-    .app .results-extra {
-      padding-block: 8px;
-    }
-    .app .latency-title {
-      position: absolute;
-      clip-path: inset(50%);
     }
     .app .header .server-info {
       padding: 0;
@@ -975,13 +836,6 @@
       .app #testType {
         font-size: 0.875rem;
       }
-      .app #resultsState .share-options,
-      .app #resultsState .results-actions {
-        grid-column: 1/-1;
-      }
-      .app #resultsState .results-actions {
-        margin-top: 0;
-      }
     }
   }
   @media (min-width: 540px) and (max-height: 350px) {
@@ -991,24 +845,9 @@
     .app #testingState {
       row-gap: 7px;
     }
-    .app .results-extra .extra-label {
-      font-size: 0.8125rem;
-    }
-    .app .results-extra .extra-value {
-      font-size: 1rem;
-    }
-    .app .results-extra .bb-badge {
-      font-size: 0.91rem;
-    }
     .app .results-advisory {
       font-size: 0.8125rem;
       line-height: 1.35;
-    }
-    .app #resultsState .share-options {
-      font-size: 0.78rem;
-    }
-    .app #resultsState .results-actions button {
-      padding-inline: 10px;
     }
   }
 }
@@ -1022,9 +861,6 @@
   from { opacity: .35; }
 }
 
-@container aligned (max-width: 19em) {
-  .app .extra-stat .latency-track { order: 2; }
-}
 .app .public-ip-heading {
   display: flex;
   align-items: center;
@@ -1055,3 +891,74 @@
   stroke-width: 1.7;
 }
 #addressToggle:not(.masked) .eye-slash { display: none; }
+
+/* The second column holds optional tools. Opening one leaves the actions in place. */
+#resultsState .readings, .result-context, .result-headline { min-width: 0; }
+@container aligned (min-width: 690px) {
+  .app #resultsState .readings, .app #resultView .results-main { container-type: inline-size; }
+}
+@container aligned (min-width: 62em) {
+  .results-view .app:has(#resultsState) {
+    --measure: min(74rem, 100%);
+    --gutter: clamp(25px, 4.2cqw, 58px);
+  }
+  .app #resultsState {
+    --history-beside: 1;
+    display: grid;
+    max-width: none;
+    grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+    gap: clamp(38px, 6cqw, 92px);
+    align-items: start;
+  }
+  .app #resultsState .result-value { font-size: clamp(2rem, 9.2cqw, 4rem); }
+  .app #resultsState .result-unit { font-size: .94rem; }
+  #cardPanel:not([hidden]) + #historySlot { display: none; }
+  #historySlot #historySection { border-top: 0; }
+  #historySlot #historySection summary { font-size: 1.08rem; font-weight: 600; padding-top: 0; }
+  #historySlot .history-trend svg { max-height: 68px; }
+  #historySlot .history-speeds { font-size: .875rem; }
+  #historySlot #historySummary:has(.history-changes > span) { display: none; }
+}
+@media (max-height: 650px) {
+  .app .results-main { margin-bottom: 0; padding-bottom: 12px; }
+  .app #resultsState .results-extra { padding-block: 12px; margin-bottom: 0; }
+  .app #resultsState .results-actions { margin-top: 12px; }
+  .app #resultsState .reading { margin-top: 5px; }
+  .app #resultsState .results-advisory { margin: 9px 0 0; }
+  .latency-rows { margin-block: 8px; row-gap: 6px; }
+  .latency-details { padding-top: 8px; }
+  #comparisonPicker:not([hidden]) { margin-bottom: 10px; padding-bottom: 6px; }
+}
+/* In a short window, put latency alongside the speeds. */
+@media (max-height: 560px) {
+  @container aligned (min-width: 33.5em) and (width < 62em) {
+    .app #resultsState .readings {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 4cqw;
+      align-items: start;
+      margin-bottom: 14px;
+    }
+    .app #resultsState .results-main { grid-template-columns: 1fr; gap: 8px; }
+    .app .results-main { padding-bottom: 0; }
+    .app #resultsState .result-card {
+      display: flex;
+      flex-flow: row wrap;
+      justify-content: space-between;
+      gap: 0 7px;
+      align-items: baseline;
+    }
+    .app #resultsState .reading { margin: 0; }
+    .app #resultsState .result-value { font-size: clamp(1.7rem, 4.9cqw, 2.65rem); }
+    .app #resultsState .result-label { font-size: .85rem; }
+    .app #resultsState .result-card .comparison { flex-basis: 100%; text-align: end; }
+    .app #resultsState .results-extra { grid-area: 1 / 2; border: 0; padding-block: 0; }
+    .app #resultsState .results-advisory { grid-area: 2 / 2; margin: 0; font-size: .83rem; }
+    .app #resultsState .results-actions { grid-area: 2 / 1; margin: 0; gap: 8px; }
+    .app #resultsState .results-actions button { padding-inline: 8px; font-size: .86rem; flex-grow: 1; }
+    #comparisonPicker:not([hidden]) { margin-bottom: 5px; padding-bottom: 4px; }
+  }
+  @container aligned (min-width: 33.5em) and (width < 39em) {
+    .app #resultsState .results-actions svg { display: none; }
+  }
+}

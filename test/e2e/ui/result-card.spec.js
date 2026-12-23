@@ -25,7 +25,7 @@ test("the PNG matches the preview, honors address consent and never posts a resu
   await expect(page.locator("#startBtn")).toBeEnabled();
   await page.evaluate(() => document.fonts.ready);
   expect(await showResult(page)).toContain("resultReveal");
-  const toggle = page.locator("#cardToggle");
+  const toggle = page.locator("#shareBtn");
   const preview = page.locator("#cardPreview");
   const checkbox = page.locator("#includeIPs");
   await toggle.click();
@@ -60,7 +60,7 @@ test("the PNG matches the preview, honors address consent and never posts a resu
 
 test("opening and closing the card keeps both actions and the viewport in place", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const toggle = page.locator("#cardToggle");
+  const toggle = page.locator("#shareBtn");
   const panel = page.locator("#cardPanel");
   const positions = () => page.evaluate(() => [
     scrollY, ...["restartBtn", "shareBtn"].flatMap(id => {
@@ -80,7 +80,9 @@ test("opening and closing the card keeps both actions and the viewport in place"
     await expect(panel).toBeVisible();
     await expect(toggle).toBeFocused();
     const actions = await page.locator("#resultsState .results-actions").boundingBox();
-    expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(actions.y + actions.height);
+    const box = await panel.boundingBox();
+    if (width >= 992) expect(box.x).toBeGreaterThanOrEqual(actions.x + actions.width);
+    else expect(box.y).toBeGreaterThanOrEqual(actions.y + actions.height);
     expect(await positions()).toEqual(before);
     await toggle.click();
     await expect(panel).toBeHidden();
@@ -93,12 +95,52 @@ test("enlarged text keeps the primary measurements visible and respects reduced 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(page.locator("#startBtn")).toBeEnabled();
-  await page.evaluate(() => { document.documentElement.style.fontSize = "125%"; });
-  expect(await showResult(page)).toEqual([]);
-  await expect(page.locator("#resultsState h2")).toBeFocused();
-  for (const id of ["#downloadResult", "#uploadResult"]) {
-    await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+  for (const size of [125, 200]) {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, size);
+    expect(await showResult(page)).toEqual([]);
+    await expect(page.locator(size === 125 ? "#restartBtn" : "#resultsState h2")).toBeFocused();
+    for (const id of ["#downloadResult", "#uploadResult"]) {
+      await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+    }
   }
+});
+
+test("closing the share panel revokes consent and ignores a pending link", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.sent = [];
+    Object.defineProperty(navigator, "share", { value: async ({ url }) => window.sent.push(url) });
+  });
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const saves = [];
+  await page.route("**/api/v1/results", async route => {
+    saves.push(route.request().postDataJSON());
+    if (saves.length === 1) await pending;
+    await route.fulfill({ status: 201, json: { id: saves.length === 1 ? "WITH1234" : "SAFE1234" } });
+  });
+  await page.goto("/");
+  await showResult(page);
+  const toggle = page.locator("#shareBtn");
+  const link = page.locator("#shareLink");
+  const ips = page.locator("#includeIPs");
+  await toggle.click();
+  await ips.check();
+  await expect(link).toHaveAccessibleDescription(/public IP addresses/);
+  await link.click();
+  await expect.poll(() => saves.length).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(page.locator("#cardPanel")).toBeHidden();
+  await expect(ips).not.toBeChecked();
+  await toggle.click();
+  await expect(page.locator("#cardPreview")).not.toHaveAccessibleName(/192\.0\.2/);
+  release();
+  await expect(link).toBeEnabled();
+  expect(await page.evaluate(() => window.sent)).toEqual([]);
+  await link.click();
+  await expect.poll(() => page.evaluate(() => window.sent)).toEqual([expect.stringMatching(/SAFE1234$/)]);
+  expect(saves[0].ipv4).toBe("192.0.2.1");
+  expect(saves[1]).not.toHaveProperty("ipv4");
 });
 
 test("compares only completed tests on this device and removes changes on opt-out", async ({ page }) => {
@@ -110,7 +152,7 @@ test("compares only completed tests on this device and removes changes on opt-ou
   });
   await page.goto("/?maxStreams=1&measureDuration=1&rampDuration=1");
   await page.locator("#startBtn").click();
-  await expect(page.locator(".comparison-caption")).toBeVisible({ timeout: 60000 });
+  await expect(page.locator("#comparisonPicker")).toBeVisible({ timeout: 60000 });
   const expected = await page.evaluate(async () => {
     const { speedDelta } = await import(new URL("presentation.js", document.scripts[0].src));
     const [current, previous] = JSON.parse(localStorage.getItem("openbyte-history"));
@@ -134,9 +176,9 @@ test("measured zero jitter and missing jitter remain distinct in a shared result
     await expect(page.locator("#startBtn")).toBeEnabled();
     await showResult(page, jitter);
     await expect(page.locator("#jitterResult")).toHaveText(expected);
-    await page.locator("#cardToggle").click();
-    await page.locator('#cardColors [value="sunset"]').check();
     await page.locator("#shareBtn").click();
+    await page.locator('#cardColors [value="sunset"]').check();
+    await page.locator("#shareLink").click();
     await expect.poll(() => page.evaluate(() => window.saved)).toBeTruthy();
     await page.goto(await page.evaluate(() => window.saved));
     await expect(page.locator("#jitterResult")).toHaveText(expected);
@@ -171,7 +213,7 @@ test("native image sharing sends only the current preview without saving a link"
   await page.goto("/");
   await expect(page.locator("#startBtn")).toBeEnabled();
   await showResult(page);
-  await page.locator("#cardToggle").click();
+  await page.locator("#shareBtn").click();
   const button = page.locator("#shareImage");
   await button.click();
   await expect.poll(() => page.evaluate(() => window.images.length)).toBe(1);
@@ -189,7 +231,7 @@ test("native image sharing sends only the current preview without saving a link"
   await expect(page.locator("#downloadCard")).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   expect(posts).toEqual([]);
-  await page.locator("#cardToggle").click();
+  await page.locator("#shareBtn").click();
   expect(await page.evaluate(async () => {
     const { state } = await import(new URL("state.js", document.scripts[0].src));
     return state.shareImageFile;
@@ -212,9 +254,15 @@ test("latency tracks share a scale, align with asymmetric deltas and hide missin
   expect(idle).toBeCloseTo(12 / 51, 2);
   expect(loaded).toBe(1);
   await expect(page.locator("#latencyResult ~ .comparison")).toHaveText("-6 ms");
-  const tops = await page.locator(".latency-track").evaluateAll(tracks =>
-    tracks.map(track => track.getBoundingClientRect().top));
-  expect(tops[0]).toBeCloseTo(tops[1], 0);
+  for (const width of [320, 390, 740, 1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    const [a, b] = await page.locator(".latency-track").evaluateAll(tracks =>
+      tracks.map(track => track.getBoundingClientRect().toJSON()));
+    expect(a.x).toBeCloseTo(b.x, 0);
+    expect(a.width).toBeCloseTo(b.width, 0);
+    expect(a.width).toBeGreaterThan(0);
+    expect(a.bottom).toBeLessThan(b.top);
+  }
   await page.evaluate(async () => {
     const load = (name) => import(new URL(name + ".js", document.scripts[0].src));
     const { state } = await load("state");
@@ -233,9 +281,9 @@ test("link-only share sheets leave Save PNG available", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#startBtn")).toBeEnabled();
   await showResult(page);
-  await page.locator("#cardToggle").click();
+  await page.locator("#shareBtn").click();
   await page.locator("#cardPreview").evaluate(canvas => new Promise(resolve => canvas.toBlob(() => resolve())));
   await expect(page.locator("#shareImage")).toBeHidden();
   await expect(page.locator("#downloadCard")).toBeEnabled();
-  await expect(page.locator("#shareBtn")).toHaveAccessibleName("Share");
+  await expect(page.locator("#shareLink")).toHaveAccessibleName("Share link");
 });

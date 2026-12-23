@@ -300,9 +300,10 @@ test.describe("openByte UI regressions", () => {
       state.downloadLatency = 65;
       showResults();
     });
-    const share = page.locator("#shareBtn");
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    const share = page.locator("#shareLink");
     const include = page.locator("#includeIPs");
-    await expect(share).toHaveAccessibleName("Share");
+    await expect(share).toHaveAccessibleName("Share link");
     await expect(include).not.toBeChecked();
     await expect(page.locator("#latencyChangeResult")).toHaveText("+46 ms");
     await expect(page.locator("#shareNotice")).toBeHidden();
@@ -349,16 +350,17 @@ test.describe("openByte UI regressions", () => {
       state.phase = "results";
       showResults();
     });
+    await page.locator("#shareBtn").click();
     const copy = page.getByRole("button", { name: "Copy link" });
     await copy.click();
-    await expect(page.locator(".results-actions + .inline-error")).toBeVisible();
+    await expect(page.locator(".card-tools + .inline-error")).toBeVisible();
     await copy.click();
     await expect(page.locator(".inline-error")).toBeHidden();
     await expect(page.locator("#successToast")).toHaveText(/Link copied/);
     expect(await page.evaluate(() => globalThis.copiedURL)).toMatch(/\/results\/[a-zA-Z0-9]{8}$/);
   });
 
-  test("one-tap share falls back when gesture-gated APIs reject", async ({
+  test("link sharing falls back when gesture-gated APIs reject", async ({
     page,
     baseURL,
   }) => {
@@ -409,6 +411,7 @@ test.describe("openByte UI regressions", () => {
 
     expect(saveRequests).toBe(0);
     await page.locator("#shareBtn").click();
+    await page.locator("#shareLink").click();
     await expect.poll(() => saveRequests).toBe(1);
     await expect
       .poll(() => page.evaluate(() => globalThis.__shareFallback))

@@ -121,10 +121,8 @@
   .app .speed-unit { font-size: .85rem; }
   .app .results-main { padding-block: 6px; --ribbon-size: 12px; }
   .app .result-card .result-value { font-size: clamp(1.7rem,9dvh,3rem); }
-  .app #resultsState .share-options, .app #resultsState .results-actions { margin-block: 0 6px; }
 }
 
-.app #resultsState .share-options { margin-top: 0; }
 :is(#resultsState:has(.card-colors input:not([value="ocean"]):checked),#resultView:is([data-card="night"],[data-card="sunset"])) .results-main {
   --text-primary: white;
   --text-secondary: #f5f7ff;

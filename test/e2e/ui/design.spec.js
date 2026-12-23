@@ -355,7 +355,8 @@ test.describe("brand and localized layout", () => {
 
       await showSyntheticResult(page);
       await expect(page.locator("#restartBtn")).toBeFocused();
-      for (const id of ["#includeIPs", "#restartBtn", "#shareBtn"]) {
+      await expect(page.locator("#includeIPs")).toBeHidden();
+      for (const id of ["#restartBtn", "#shareBtn"]) {
         await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
       }
       expect(await page.evaluate(() => scrollY)).toBe(0);

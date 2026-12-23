@@ -303,12 +303,15 @@ test.describe("openByte UI", () => {
     await expect.poll(() => saveRequests).toBe(0);
 
     await page.locator("#shareBtn").click();
+    await expect(page.locator("#cardPanel")).toBeVisible();
+    expect(saveRequests).toBe(0);
+    await page.locator("#shareLink").click();
     await expect.poll(() => saveRequests).toBe(1);
     expect(savePayload).not.toHaveProperty("ipv4");
     expect(savePayload).not.toHaveProperty("ipv6");
     expect(savePayload).not.toHaveProperty("diagnostics");
     expect(savePayload).not.toHaveProperty("traces");
-    await expect(page.locator("#shareBtn")).toBeEnabled();
+    await expect(page.locator("#shareLink")).toBeEnabled();
     await expect(page.locator("#shareBtn svg:visible")).toBeVisible();
 
     await page.locator(".addresses summary").click();

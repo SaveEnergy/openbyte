@@ -118,7 +118,65 @@ function changes(now, last) {
   return notes;
 }
 
-// The local picker also works before a new test, using the latest stored run.
+// Follow the container query, including when a text-size change stacks the columns.
+let sideBySide = false;
+function syncHistoryLayout() {
+  const { resultsState, historySection } = elements;
+  if (!resultsState || !historySection) return;
+  const wide = getComputedStyle(resultsState).getPropertyValue("--history-beside").trim() === "1";
+  if (wide === sideBySide) return;
+  sideBySide = wide;
+  if (state.phase === "results" && state.compareAt != null) historySection.open = wide;
+}
+
+export function initHistoryLayout() {
+  if (elements.resultsState && typeof ResizeObserver === "function") {
+    new ResizeObserver(syncHistoryLayout).observe(elements.resultsState);
+  }
+}
+
+function renderPicker(options, previous) {
+  const picker = document.getElementById("comparisonPicker");
+  const select = document.getElementById("comparisonSelect");
+  const older = document.getElementById("compareOlder");
+  const newer = document.getElementById("compareNewer");
+  const time = document.getElementById("comparisonTime");
+  const status = document.getElementById("comparisonStatus");
+  if (!picker || !select || !older || !newer || !time || !status) return;
+  picker.hidden = !previous;
+  if (!previous) {
+    select.replaceChildren();
+    time.textContent = status.textContent = "";
+    older.onclick = newer.onclick = select.onchange = null;
+    return;
+  }
+  const index = options.indexOf(previous);
+  select.replaceChildren(...options.map(entry => new Option(timestamp(entry), String(entry.ts))));
+  select.selectedIndex = index;
+  // Avoid dropping keyboard focus when an arrow reaches the end of the list.
+  if ((index === options.length - 1 && document.activeElement === older) ||
+      (index === 0 && document.activeElement === newer)) {
+    select.focus({ preventScroll: true });
+  }
+  older.disabled = index === options.length - 1;
+  newer.disabled = index === 0;
+  time.textContent = formatDateTime(previous.ts, {
+    year: new Date(previous.ts).getFullYear() === new Date(state.completedAt).getFullYear() ? undefined : "numeric",
+    month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit", second: "2-digit",
+  });
+  status.textContent = t("history.compared", { time: timestamp(previous) });
+  function choose(i) {
+    if (!options[i]) return;
+    state.compareAt = options[i].ts;
+    renderHistory();
+  }
+  select.onchange = () => choose(select.selectedIndex);
+  older.onclick = () => choose(index + 1);
+  newer.onclick = () => choose(index - 1);
+}
+
+// The list also works before a new test, using the latest stored run.
 // Never add these annotations to a shared result or exported image.
 function renderComparison(current, previous, live) {
   const section = elements.resultsState;
@@ -142,7 +200,6 @@ function renderComparison(current, previous, live) {
     const target = value.closest(".reading") || value.parentElement.querySelector(".latency-track") || value;
     target.after(node("span", "comparison", text));
   }
-  section.querySelector(".results-main")?.before(node("p", "comparison comparison-caption", caption));
 }
 
 function removeTest(entry, index) {
@@ -179,7 +236,9 @@ function historyRow(entry, current, previous, index, live) {
       state.compareAt = entry.ts;
       renderHistory();
       elements.historyList.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
-      document.getElementById("historySummary")?.scrollIntoView({ block: "nearest" });
+      if (!live || !sideBySide) {
+        document.getElementById("historySummary")?.scrollIntoView({ block: "nearest" });
+      }
     });
   }
   const when = node("span", "history-when");
@@ -241,9 +300,14 @@ export function renderHistory({ collapse = false } = {}) {
   const previous = options.find((entry) => entry.ts === state.compareAt)
     || (live ? options.find((entry) => entry.ts < current.ts) : null);
   state.compareAt = previous?.ts ?? null;
+  renderPicker(options, live ? previous : null);
   renderComparison(current, previous, live);
 
-  if (collapse || !entries.length) section.open = false;
+  if (collapse) {
+    syncHistoryLayout();
+    section.open = live && sideBySide && !!previous;
+  }
+  if (!entries.length) section.open = false;
   section.classList.toggle("hidden", !entries.length);
   const trends = document.getElementById("historyTrends");
   trends?.replaceChildren();

@@ -225,34 +225,40 @@
             </div>
           </div>
           <div class="results-extra">
-            <h2 class="latency-title" data-i18n="metric.latency">Latency</h2>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.idleLatency"
-                >Idle</span
-              >
-              <span class="extra-value" id="latencyResult">-</span>
-              <span class="latency-track" aria-hidden="true" hidden><span></span></span>
+            <div class="latency-heading">
+              <h2 class="latency-title" data-i18n="metric.latency">Latency</h2>
+              <div class="extra-stat">
+                <span class="extra-label" data-i18n="metric.latencyChange">Change</span>
+                <span class="extra-value" id="latencyChangeResult">—</span>
+              </div>
             </div>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.loadedLatency"
-                >Under load</span
-              >
-              <span class="extra-value" id="loadedLatencyResult">-</span>
-              <span class="latency-track" aria-hidden="true" hidden><span></span></span>
+            <div class="latency-rows">
+              <div class="extra-stat">
+                <span class="extra-label" data-i18n="metric.idleLatency"
+                  >Idle</span
+                >
+                <span class="extra-value" id="latencyResult">-</span>
+                <span class="latency-track" aria-hidden="true" hidden><span></span></span>
+              </div>
+              <div class="extra-stat">
+                <span class="extra-label" data-i18n="metric.loadedLatency"
+                  >Under load</span
+                >
+                <span class="extra-value" id="loadedLatencyResult">-</span>
+                <span class="latency-track" aria-hidden="true" hidden><span></span></span>
+              </div>
             </div>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.latencyChange">Change</span>
-              <span class="extra-value" id="latencyChangeResult">—</span>
-            </div>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
-              <span class="extra-value" id="jitterResult">-</span>
-            </div>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.bufferbloat"
-                >Bufferbloat</span
-              >
-              <span class="extra-value bb-badge" id="bufferbloatResult">-</span>
+            <div class="latency-details">
+              <div class="extra-stat">
+                <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
+                <span class="extra-value" id="jitterResult">-</span>
+              </div>
+              <div class="extra-stat">
+                <span class="extra-label" data-i18n="metric.bufferbloat"
+                  >Bufferbloat</span
+                >
+                <span class="extra-value bb-badge" id="bufferbloatResult">-</span>
+              </div>
             </div>
           </div>
           <p class="results-advisory hidden" id="resultsAdvisory"></p>

@@ -5,7 +5,8 @@ import { t } from "./i18n.js";
 import { formatJitter, formatLatency, formatSpeed } from "./presentation.js";
 import { computeBufferbloatGrade } from "./utils.js";
 import { resolveServerName } from "./network.js";
-import { showError } from "./ui.js";
+import { hideError, showError } from "./ui.js";
+import { closeSharing } from "./ui-results.js";
 
 const palettes = {
   ocean: ["#09275c", "#1449b3", "#342795", "#72f6ff", "#cfbaff"],
@@ -180,8 +181,8 @@ function drawCard(canvas) {
 }
 
 export function initResultCard() {
-  const { cardPanel, cardToggle, cardPreview, cardColors, includeIPs, downloadCard, shareImage } = elements;
-  if (!cardPanel || !cardToggle || !cardPreview || !downloadCard) return;
+  const { cardPanel, shareBtn, cardPreview, cardColors, includeIPs, downloadCard, shareImage } = elements;
+  if (!cardPanel || !shareBtn || !cardPreview || !downloadCard) return;
   const filename = () => "openbyte-" + cardColor() + ".png";
   // Encode before the tap so navigator.share runs with user activation.
   // Never reuse an earlier image after an address or color change.
@@ -222,10 +223,22 @@ export function initResultCard() {
       showError("share.failed");
     }
   }
-  cardToggle.addEventListener("click", () => {
-    cardPanel.hidden = !cardPanel.hidden;
-    cardToggle.setAttribute("aria-expanded", String(!cardPanel.hidden));
+  function closePanel() {
+    version++;
+    closeSharing();
+    if (cardPanel.contains(elements.errorToast)) hideError();
+  }
+  shareBtn.addEventListener("click", () => {
+    if (!cardPanel.hidden) return closePanel();
+    cardPanel.hidden = false;
+    shareBtn.setAttribute("aria-expanded", "true");
     refresh();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || cardPanel.hidden || event.defaultPrevented) return;
+    if (event.target !== document.body && !elements.resultsState?.contains(event.target)) return;
+    closePanel();
+    shareBtn.focus();
   });
   cardColors?.addEventListener("change", refresh);
   includeIPs?.addEventListener("change", refresh);

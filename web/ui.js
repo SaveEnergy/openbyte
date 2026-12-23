@@ -453,7 +453,10 @@ export function showState(stateName) {
       elements.testingState.classList.remove("hidden");
       break;
     case "results":
-      if (elements.historySection) elements.resultsState.append(elements.historySection);
+      if (elements.historySection) {
+        const slot = document.getElementById("historySlot") || elements.resultsState;
+        slot.append(elements.historySection);
+      }
       elements.resultsState.classList.remove("hidden");
       break;
   }
@@ -506,7 +509,10 @@ export function showError(key) {
   if (!errorToast || !errorMessage) return;
   hideError();
   const inResults = resultsState && !resultsState.classList.contains("hidden");
-  const anchor = inResults ? resultsState.querySelector(".results-actions") : startBtn;
+  const anchor = inResults
+    ? resultsState.querySelector("#cardPanel:not([hidden]) .card-tools") ||
+      resultsState.querySelector(".results-actions")
+    : startBtn;
   anchor?.after(errorToast);
   errorMessage.textContent = t(key);
   errorToast.classList.remove("hidden");

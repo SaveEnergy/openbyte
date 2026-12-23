@@ -29,6 +29,7 @@ export const state = {
   resultId: null,
   resultIdWithIPs: null,
   shareSavePromise: null,
+  shareRevision: 0,
   shareImageFile: null,
   serverOnline: false,
 };
@@ -71,7 +72,7 @@ export function initElements() {
   elements.successMessage = document.getElementById("successMessage");
   elements.shareBtn = document.getElementById("shareBtn");
   elements.shareLabel = document.getElementById("shareLabel");
-  elements.cardToggle = document.getElementById("cardToggle");
+  elements.shareLink = document.getElementById("shareLink");
   elements.cardPanel = document.getElementById("cardPanel");
   elements.cardPreview = document.getElementById("cardPreview");
   elements.shareImage = document.getElementById("shareImage");

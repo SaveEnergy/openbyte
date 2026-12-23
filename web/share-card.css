@@ -1,12 +1,11 @@
 /* Reserve space only for systems with a non-overlay scrollbar. */
-html:has(.results-view #cardToggle) { overflow-y: scroll; }
+html:has(.results-view #shareBtn) { overflow-y: scroll; }
 .app {
   --ocean: linear-gradient(140deg,#0089ef,#3f32d8);
   --sunset: linear-gradient(140deg,#ad2935,#a00d5c 55%,#7024a0);
   --night: linear-gradient(140deg,#122b49,#160e2c);
 }
-.share-tools, .card-tools, .card-colors,
-#cardToggle, #downloadCard, #shareImage:not([hidden]) {
+.share-tools, .card-tools, .card-colors {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -14,19 +13,26 @@ html:has(.results-view #cardToggle) { overflow-y: scroll; }
 .share-tools, .card-tools {
   justify-content: space-between;
   flex-wrap: wrap;
-  column-gap: 6px;
+  gap: 6px;
 }
-#cardToggle, #downloadCard, #shareImage:not([hidden]) {
+.card-tools button:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 44px;
-  padding-inline: 0;
+  padding: 8px 11px;
+  flex: 1 0 auto;
   gap: 6px;
   border: none;
-  background: none;
-  font: 600 .875rem/1.25 var(--font-body);
+  border-radius: 24px;
+  background: var(--soft);
+  font: 600 .88rem/1.25 var(--font-body);
   color: var(--text-primary);
   cursor: pointer;
 }
-#cardToggle svg, #downloadCard svg, #shareImage svg {
+.card-tools button:hover { filter: brightness(1.09); }
+.card-tools button:disabled { opacity: .72; cursor: progress; }
+.card-tools svg {
   flex: none;
   width: 18px;
   height: 18px;
@@ -36,30 +42,38 @@ html:has(.results-view #cardToggle) { overflow-y: scroll; }
   stroke-linejoin: round;
   stroke-width: 1.9;
 }
-#cardToggle svg:last-child { width: 15px; }
-#cardToggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
-#cardToggle:hover, #downloadCard:hover, #shareImage:hover { text-decoration: underline; }
+/* Reserve the wider localized label on both sides of the toggle. */
+.app #resultsState .results-actions #shareBtn {
+  display: grid;
+  grid-template-columns: auto auto;
+  place-content: center;
+}
+#shareBtn svg { grid-area: 1 / 1; }
+#shareBtn span { grid-area: 1 / 2; }
+@container aligned (max-width: 19em) {
+  .app #resultsState .results-actions #shareBtn { gap: 0; }
+}
+#shareBtn[aria-expanded=false] :is(.close-icon,.close-label),
+#shareBtn[aria-expanded=true] :is(svg:first-child,span:not(.close-label)) {
+  visibility: hidden;
+}
 #cardPanel {
   min-width: 0;
-  margin-bottom: 12px;
-  padding: clamp(8px,2.4cqw,14px);
-  border-radius: 20px;
-  background: var(--soft);
+  padding-block: 4px 16px;
+  border-top: 1px solid var(--rule);
 }
 #cardPreview {
   display: block;
   width: 100%;
-  max-width: 28rem;
+  max-width: min(28rem, 100% - 24px);
   height: auto;
-  margin: 0 auto;
+  margin: 5px auto 0;
   border-radius: 13px;
 }
-.card-tools { max-width: 28rem; margin: 6px auto 0; }
-@container aligned (max-width: 27em) {
-  .card-tools:has(#shareImage:not([hidden])) .card-colors {
-    flex-basis: 100%;
-    justify-content: center;
-  }
+.card-tools { max-width: 28rem; margin: 8px auto 0; align-items: stretch; }
+@container aligned (min-width: 62em) {
+  #cardPanel { border-top: 0; padding-top: 0; }
+  #cardPreview { max-width: 28rem; margin-top: 12px; }
 }
 .card-colors { border: none; padding: 0; }
 .card-colors input {

@@ -90,7 +90,12 @@ const speedTest = {
   "action.testAgain": "Test again",
   "action.share": "Share",
   "action.copyLink": "Copy link",
-  "share.card": "Result card",
+  "history.comparedLabel": "Compared with",
+  "history.older": "Older test",
+  "history.newer": "Newer test",
+  "action.close": "Close",
+  "share.link": "Share link",
+  "share.result": "Share result",
   "share.download": "Save PNG",
   "share.failed": "Couldn’t create the image.",
   "history.compared": "Compared with {time}",
@@ -148,7 +153,7 @@ const privacy = {
   "privacy.meta.title": "openByte — Privacy",
   "privacy.heading": "Privacy and data handling",
   "privacy.intro":
-    "Your browser calculates your speed test result. The server saves the result only when you choose Share or Copy link. Shared results exclude IP addresses by default.",
+    "Your browser calculates your speed test result. The server saves the result only when you choose Share link or Copy link. Shared results exclude IP addresses by default.",
   "privacy.updated": "Updated 23 December 2026",
   "privacy.scope.heading": "When you open the test page",
   "privacy.scope.body":
@@ -158,7 +163,7 @@ const privacy = {
     "Your browser and the server exchange randomly generated data to measure download and upload speeds. The upload uses test data generated in your browser. The server counts the bytes received and discards the upload. Your browser times small requests to measure latency, how much it varies (jitter) and how it changes under load.",
   "privacy.share.heading": "Sharing a result",
   "privacy.share.body":
-    "Choosing Share or Copy link saves a copy on the server and creates a link. Anyone with the link can see your download and upload speeds, latency, jitter, latency under load, bufferbloat grade, server name and sharing time. Closing the sharing dialog leaves the saved copy in place. Your browser creates PNG images locally without saving a result on the server. Select “Include IPs” to show your public IP addresses in both the link and image. Changing this choice creates a separate link the next time you share. Existing links remain unchanged.",
+    "Share opens a local preview. Choosing Share link or Copy link saves a copy on the server and creates a link. Anyone with the link can see your download and upload speeds, latency, jitter, latency under load, bufferbloat grade, server name and sharing time. Closing the preview clears the IP address choice and leaves the saved copy in place. Your browser creates PNG images locally without saving a result on the server. Select “Include IPs” to show your public IP addresses in both the link and image. Changing this choice creates a separate link the next time you share. Existing links remain unchanged.",
   "privacy.retention.heading": "How long shared links work",
   "privacy.retention.body":
     "The server checks saved results when it starts and every hour after that. It deletes results older than the configured retention period (90 days by default). If too many results remain, it deletes the oldest first. A link stops working when its result is deleted.",

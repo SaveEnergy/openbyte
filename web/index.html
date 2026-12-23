@@ -366,144 +366,170 @@
             id="resultsAnnouncement"
             aria-live="polite"
           ></p>
-          <div class="results-main">
-            <div class="result-card result-primary">
-              <div class="result-label">
-                <svg class="result-icon" aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M12 3v18m-7-7 7 7 7-7" />
-                </svg>
-                <span data-i18n="result.download">Download</span>
+          <div class="readings">
+            <div class="result-headline">
+              <div id="comparisonPicker" hidden>
+                <label class="comparison-choice">
+                  <span id="comparisonLabel" data-i18n="history.comparedLabel">Compared with</span>
+                  <strong id="comparisonTime" aria-hidden="true"></strong>
+                  <select id="comparisonSelect" aria-labelledby="comparisonLabel"></select>
+                </label>
+                <button id="compareOlder" type="button" aria-label="Older test" data-i18n-aria-label="history.older">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+                </button>
+                <button id="compareNewer" type="button" aria-label="Newer test" data-i18n-aria-label="history.newer">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+                </button>
+                <span class="visually-hidden" id="comparisonStatus" role="status"></span>
               </div>
-              <div class="reading">
-                <span class="result-value" id="downloadResult">0</span>
-                <span class="result-unit">Mbps</span>
+              <div class="results-main">
+                <div class="result-card result-primary">
+                  <div class="result-label">
+                    <svg class="result-icon" aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M12 3v18m-7-7 7 7 7-7" />
+                    </svg>
+                    <span data-i18n="result.download">Download</span>
+                  </div>
+                  <div class="reading">
+                    <span class="result-value" id="downloadResult">0</span>
+                    <span class="result-unit">Mbps</span>
+                  </div>
+                </div>
+                <div class="result-card result-secondary">
+                  <div class="result-label">
+                    <svg class="result-icon" aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M12 21V3m-7 7 7-7 7 7" />
+                    </svg>
+                    <span data-i18n="result.upload">Upload</span>
+                  </div>
+                  <div class="reading">
+                    <span class="result-value" id="uploadResult">0</span>
+                    <span class="result-unit">Mbps</span>
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="result-card result-secondary">
-              <div class="result-label">
-                <svg class="result-icon" aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M12 21V3m-7 7 7-7 7 7" />
-                </svg>
-                <span data-i18n="result.upload">Upload</span>
+            <div class="results-extra">
+              <div class="latency-heading">
+                <h3 class="latency-title" data-i18n="metric.latency">Latency</h3>
+                <div class="extra-stat">
+                  <span class="extra-label" data-i18n="metric.latencyChange">Change</span>
+                  <span class="extra-value" id="latencyChangeResult">—</span>
+                </div>
               </div>
-              <div class="reading">
-                <span class="result-value" id="uploadResult">0</span>
-                <span class="result-unit">Mbps</span>
+              <div class="latency-rows">
+                <div class="extra-stat">
+                  <span class="extra-label" data-i18n="metric.idleLatency"
+                    >Idle</span
+                  >
+                  <span class="extra-value" id="latencyResult">0 ms</span>
+                  <span class="latency-track" aria-hidden="true" hidden><span></span></span>
+                </div>
+                <div class="extra-stat">
+                  <span class="extra-label" data-i18n="metric.loadedLatency"
+                    >Under load</span
+                  >
+                  <span class="extra-value" id="loadedLatencyResult">0 ms</span>
+                  <span class="latency-track" aria-hidden="true" hidden><span></span></span>
+                </div>
+              </div>
+              <div class="latency-details">
+                <div class="extra-stat">
+                  <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
+                  <span class="extra-value" id="jitterResult">0 ms</span>
+                </div>
+                <div class="extra-stat">
+                  <span class="extra-label" data-i18n="metric.bufferbloat"
+                    >Bufferbloat</span
+                  >
+                  <span class="extra-value bb-badge" id="bufferbloatResult">-</span>
+                </div>
               </div>
             </div>
-          </div>
-          <div class="results-extra">
-            <h3 class="latency-title" data-i18n="metric.latency">Latency</h3>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.idleLatency"
-                >Idle</span
-              >
-              <span class="extra-value" id="latencyResult">0 ms</span>
-              <span class="latency-track" aria-hidden="true" hidden><span></span></span>
-            </div>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.loadedLatency"
-                >Under load</span
-              >
-              <span class="extra-value" id="loadedLatencyResult">0 ms</span>
-              <span class="latency-track" aria-hidden="true" hidden><span></span></span>
-            </div>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.latencyChange">Change</span>
-              <span class="extra-value" id="latencyChangeResult">—</span>
-            </div>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
-              <span class="extra-value" id="jitterResult">0 ms</span>
-            </div>
-            <div class="extra-stat">
-              <span class="extra-label" data-i18n="metric.bufferbloat"
-                >Bufferbloat</span
-              >
-              <span class="extra-value bb-badge" id="bufferbloatResult">-</span>
-            </div>
-          </div>
-          <p class="results-advisory hidden" id="resultsAdvisory"></p>
-          <div class="share-options" id="shareOptions">
-            <div class="share-tools">
-              <label class="share-choice">
-                <input type="checkbox" id="includeIPs" autocomplete="off" />
-                <span data-i18n="share.includeIPs">Include IPs</span>
-              </label>
-              <button type="button" id="cardToggle" aria-expanded="false" aria-controls="cardPanel">
+            <p class="results-advisory hidden" id="resultsAdvisory"></p>
+            <div class="results-actions">
+              <button type="button" class="restart-btn" id="restartBtn">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <rect x="2" y="4" width="20" height="16" rx="3"/>
-                  <path d="m3 17 5-5 3 3 4-5 6 7M8 9h.1" />
+                  <path d="M3 3V9H9 M3 9L6 6a8.5 8.5 0 1 1-1.5 10" />
                 </svg>
-                <span data-i18n="share.card">Result card</span>
-                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                <span data-i18n="action.testAgain">Test again</span>
               </button>
-            </div>
-            <p id="shareNotice" class="share-notice hidden" role="status" data-i18n="share.notice">
-              The link and image will show your public IP addresses.
-            </p>
-          </div>
-          <div class="results-actions">
-            <button type="button" class="restart-btn" id="restartBtn">
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M3 3V9H9 M3 9L6 6a8.5 8.5 0 1 1-1.5 10" />
-              </svg>
-              <span data-i18n="action.testAgain">Test again</span>
-            </button>
-            <button type="button" class="share-btn hidden" id="shareBtn">
-              <svg aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2" />
-                <path d="M12 15V2 M8 6L12 2L16 6" />
-              </svg>
-              <svg class="copy-icon" aria-hidden="true" viewBox="0 0 24 24">
-                <rect x="8" y="8" width="13" height="13" rx="2" />
-                <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1" />
-              </svg>
-              <span id="shareLabel" data-i18n="action.share">Share</span>
-            </button>
-          </div>
-          <div id="cardPanel" role="group" aria-labelledby="cardToggle" hidden>
-            <canvas id="cardPreview" role="img"></canvas>
-            <div class="card-tools">
-              <fieldset class="card-colors" id="cardColors">
-                <legend class="visually-hidden" data-i18n="share.color">Card color</legend>
-                <input type="radio" name="cardColor" value="ocean" checked autocomplete="off" aria-label="Ocean" data-i18n-aria-label="share.ocean" />
-                <input type="radio" name="cardColor" value="sunset" autocomplete="off" aria-label="Sunset" data-i18n-aria-label="share.sunset" />
-                <input type="radio" name="cardColor" value="night" autocomplete="off" aria-label="Night" data-i18n-aria-label="share.night" />
-              </fieldset>
-              <button type="button" id="shareImage" hidden>
+              <button type="button" class="share-btn hidden" id="shareBtn" aria-controls="cardPanel" aria-expanded="false">
                 <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path d="M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3"/>
+                  <path d="M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2" />
+                  <path d="M12 15V2 M8 6L12 2L16 6" />
                 </svg>
-                <span data-i18n="share.image">Share image</span>
-              </button>
-              <button type="button" id="downloadCard">
-                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-                <span data-i18n="share.download">Save PNG</span>
+                <svg class="close-icon" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M5 5l14 14M19 5 5 19"/>
+                </svg>
+                <span data-i18n="action.share">Share</span>
+                <span class="close-label" data-i18n="action.close">Close</span>
               </button>
             </div>
           </div>
-          <details class="stats-help">
-            <summary data-i18n="metric.helpSummary">
-              What do these numbers mean?
-            </summary>
-            <dl class="stats-help-list" id="statsHelpList"></dl>
-          </details>
-          <details class="addresses">
-            <summary data-i18n="network.publicIpAtTest">
-              Public IP addresses for this test
-            </summary>
-            <div class="detail-grid">
-              <div class="detail-item">
-                <span class="detail-label">IPv4</span>
-                <span class="detail-value" id="networkIPv4">-</span>
+          <div class="result-context">
+            <div id="cardPanel" role="group" aria-label="Share result" data-i18n-aria-label="share.result" hidden>
+              <div class="share-options" id="shareOptions">
+                <div class="share-tools">
+                  <label class="share-choice">
+                    <input type="checkbox" id="includeIPs" autocomplete="off" />
+                    <span data-i18n="share.includeIPs">Include IPs</span>
+                  </label>
+                  <fieldset class="card-colors" id="cardColors">
+                    <legend class="visually-hidden" data-i18n="share.color">Card color</legend>
+                    <input type="radio" name="cardColor" value="ocean" checked autocomplete="off" aria-label="Ocean" data-i18n-aria-label="share.ocean" />
+                    <input type="radio" name="cardColor" value="sunset" autocomplete="off" aria-label="Sunset" data-i18n-aria-label="share.sunset" />
+                    <input type="radio" name="cardColor" value="night" autocomplete="off" aria-label="Night" data-i18n-aria-label="share.night" />
+                  </fieldset>
+                </div>
+                <p id="shareNotice" class="share-notice hidden" role="status" data-i18n="share.notice">
+                  The link and image will show your public IP addresses.
+                </p>
               </div>
-              <div class="detail-item">
-                <span class="detail-label">IPv6</span>
-                <span class="detail-value" id="networkIPv6">-</span>
+              <canvas id="cardPreview" role="img"></canvas>
+              <div class="card-tools">
+                <button type="button" id="shareLink">
+                  <svg class="copy-icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <rect x="8" y="8" width="13" height="13" rx="2" />
+                    <path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1" />
+                  </svg>
+                  <span id="shareLabel" data-i18n="action.copyLink">Copy link</span>
+                </button>
+                <button type="button" id="shareImage" hidden>
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3"/>
+                  </svg>
+                  <span data-i18n="share.image">Share image</span>
+                </button>
+                <button type="button" id="downloadCard">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+                  <span data-i18n="share.download">Save PNG</span>
+                </button>
               </div>
             </div>
-          </details>
+            <div id="historySlot"></div>
+            <details class="stats-help">
+              <summary data-i18n="metric.helpSummary">
+                What do these numbers mean?
+              </summary>
+              <dl class="stats-help-list" id="statsHelpList"></dl>
+            </details>
+            <details class="addresses">
+              <summary data-i18n="network.publicIpAtTest">
+                Public IP addresses for this test
+              </summary>
+              <div class="detail-grid">
+                <div class="detail-item">
+                  <span class="detail-label">IPv4</span>
+                  <span class="detail-value" id="networkIPv4">-</span>
+                </div>
+                <div class="detail-item">
+                  <span class="detail-label">IPv6</span>
+                  <span class="detail-value" id="networkIPv6">-</span>
+                </div>
+              </div>
+            </details>
+          </div>
         </section>
       </main>
 

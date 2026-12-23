@@ -38,16 +38,6 @@
   line-height: 1.4;
 }
 
-.share-btn:not(.copy-link) .copy-icon,
-.share-btn.copy-link svg:first-child {
-  display: none;
-}
-
-.share-btn:disabled {
-  opacity: 0.72;
-  cursor: progress;
-}
-
 .results-advisory {
   max-width: 520px;
   margin-bottom: var(--space-lg);
@@ -258,14 +248,67 @@ button.history-reading, .history-remove { cursor: pointer; }
   overflow-wrap: anywhere;
 }
 .result-card .comparison { grid-column: 1; margin-top: 4px; }
-.comparison-caption { margin: 0 0 8px; }
-.app #resultsState .extra-stat:has(.comparison) { flex-wrap: wrap; }
-@container aligned (max-width: 34em) {
-  .extra-stat:nth-last-child(-n+2) .comparison { flex-basis: 100%; }
+
+#comparisonPicker:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
 }
-@container aligned (max-width: 19em) {
-  .app #resultsState .extra-stat .comparison {
-    flex: 0 0 100%;
-    text-align: end;
-  }
+.comparison-choice {
+  position: relative;
+  display: grid;
+  align-content: center;
+  flex: 1 0 9em;
+  min-height: 44px;
+  max-width: 100%;
+  gap: 2px;
+}
+#comparisonLabel { font-size: .8125rem; color: var(--text-secondary); }
+#comparisonTime { font-size: .94rem; font-weight: 600; }
+#comparisonTime::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  vertical-align: middle;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+  margin: -4px 0 0 10px;
+}
+#comparisonSelect {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.comparison-choice:focus-within { outline: 2px solid currentColor; outline-offset: 3px; }
+#comparisonPicker button {
+  background: none;
+  color: inherit;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+#comparisonPicker button:hover:not(:disabled) { background: var(--soft); }
+#comparisonPicker button:disabled { opacity: .35; cursor: default; }
+#comparisonPicker svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }

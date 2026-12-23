@@ -57,14 +57,11 @@ function announceResults(grade) {
 
 export function setSharePreparing(preparing) {
   const native = typeof navigator.share === "function";
-  if (elements.shareBtn) {
-    elements.shareBtn.disabled = preparing;
-    elements.shareBtn.classList.toggle("copy-link", !native);
-  }
+  if (elements.shareLink) elements.shareLink.disabled = preparing;
   if (elements.includeIPs) elements.includeIPs.disabled = preparing;
   if (elements.cardColors) elements.cardColors.disabled = preparing;
   if (elements.shareLabel) {
-    const action = native ? "action.share" : "action.copyLink";
+    const action = native ? "share.link" : "action.copyLink";
     elements.shareLabel.textContent = t(preparing ? "share.preparing" : action);
   }
 }
@@ -72,28 +69,34 @@ export function setSharePreparing(preparing) {
 export function updateShareNotice() {
   const included = elements.includeIPs?.checked === true;
   elements.shareNotice?.classList.toggle("hidden", !included);
-  for (const action of [elements.shareBtn, elements.downloadCard, elements.shareImage]) {
+  for (const action of [elements.shareLink, elements.downloadCard, elements.shareImage]) {
     if (included) action?.setAttribute("aria-describedby", "shareNotice");
     else action?.removeAttribute("aria-describedby");
   }
 }
 
-export function resetSharing() {
-  state.resultId = null;
-  state.resultIdWithIPs = null;
-  state.shareSavePromise = null;
+export function closeSharing() {
+  // An outstanding save may finish, but its link must not surface after closing.
+  state.shareRevision++;
   state.shareImageFile = null;
   if (elements.shareImage) elements.shareImage.hidden = true;
   if (elements.includeIPs) elements.includeIPs.checked = false;
   if (elements.cardPanel) elements.cardPanel.hidden = true;
-  elements.cardToggle?.setAttribute("aria-expanded", "false");
+  elements.shareBtn?.setAttribute("aria-expanded", "false");
   if (elements.cardPreview) {
     elements.cardPreview.width = 0;
     elements.cardPreview.removeAttribute("aria-label");
   }
+  updateShareNotice();
+}
+
+export function resetSharing() {
+  closeSharing();
+  state.resultId = null;
+  state.resultIdWithIPs = null;
+  state.shareSavePromise = null;
   const ocean = elements.cardColors?.querySelector('[value="ocean"]');
   if (ocean) ocean.checked = true;
-  updateShareNotice();
   setSharePreparing(false);
 }
 

@@ -40,10 +40,12 @@ in Git history and pull requests, not release notes.
   from the first address check through sharing and cleanup.
 - Classic shows overall progress from ping through upload, marks completed
   phases and adds touch feedback that respects reduced motion.
-- Live and shared results compare idle and loaded latency on a common scale.
+- Live and shared results align idle and loaded latency bars and put the
+  change beside the latency heading.
 - Shared results omit public IP addresses by default. You can include
-  them for an individual test. Share opens the system share sheet where
-  supported, with Copy link as a fallback. Existing links are unchanged.
+  them in the Share preview, which groups link and image actions. Closing
+  the preview clears the choice. Only Share link or Copy link saves a result
+  on the server. Existing links are unchanged.
 - Test and sharing errors stay beside the relevant controls until retry.
   When local history is enabled, recent tests are also available below GO.
 - Building openByte from source now requires Go 1.27.5 or later.

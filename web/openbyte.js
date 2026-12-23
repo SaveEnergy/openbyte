@@ -34,7 +34,7 @@ import {
   checkServer,
   renderNetworkState,
 } from "./network.js";
-import { recordRunInHistory, renderHistory } from "./history.js";
+import { initHistoryLayout, recordRunInHistory, renderHistory } from "./history.js";
 
 function testErrorKey(error) {
   const code = error?.code;
@@ -235,14 +235,16 @@ async function shareLink(url, current) {
 }
 
 async function handleShare() {
-  if (state.phase !== "results" || elements.shareBtn?.disabled) return;
+  if (state.phase !== "results" || elements.cardPanel?.hidden || elements.shareLink?.disabled) return;
 
   const generation = state.runGeneration;
   const includeIPs = elements.includeIPs?.checked === true;
   // Card colors only affect the URL fragment, never the saved payload.
   const tone = cardColor();
+  const revision = state.shareRevision;
   const fragment = tone === "sunset" || tone === "night" ? "#card-" + tone : "";
-  const current = () => state.phase === "results" && state.runGeneration === generation;
+  const current = () => state.phase === "results" && state.runGeneration === generation &&
+    state.shareRevision === revision;
   hideError();
   setSharePreparing(true);
   try {
@@ -255,7 +257,7 @@ async function handleShare() {
     console.debug("Share save unavailable:", err);
     if (current()) showError("share.unavailable");
   } finally {
-    if (current()) setSharePreparing(false);
+    if (state.runGeneration === generation) setSharePreparing(false);
   }
 }
 
@@ -272,7 +274,7 @@ function bindEvents() {
     if (state.phase === "results") startTest();
   });
   elements.cancelBtn?.addEventListener("click", resetToIdle);
-  elements.shareBtn?.addEventListener("click", handleShare);
+  elements.shareLink?.addEventListener("click", handleShare);
   elements.includeIPs?.addEventListener("change", updateShareNotice);
   initResultCard();
 }
@@ -329,6 +331,7 @@ function restoreLanguageResult() {
 
 function init() {
   initElements();
+  initHistoryLayout();
   initAddressToggle();
   document.addEventListener(LANGUAGE_RELOAD_EVENT, beforeLanguageReload);
   restoreLanguageResult();

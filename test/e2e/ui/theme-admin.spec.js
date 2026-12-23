@@ -260,7 +260,7 @@ test("optional themes use their own cached artwork, real progress and reduced mo
     await page.addInitScript(() => localStorage.setItem("openbyte-language", "de"));
     const cards = new Set();
     async function checkCard(name) {
-      await page.locator("#cardToggle").click();
+      await page.locator("#shareBtn").click();
       const card = await page.locator("#cardPreview").evaluate(canvas => {
         const pixels = canvas.getContext("2d").getImageData(0, 435, canvas.width, 1);
         return {
@@ -405,11 +405,11 @@ test("Current shares the chosen card color without a second save or address disc
       });
       showResults();
     });
-    await page.locator("#cardToggle").click();
+    await page.locator("#shareBtn").click();
     for (const color of ["sunset", "night", "ocean"]) {
       await page.locator(`#cardColors [value="${color}"]`).check();
-      await page.locator("#shareBtn").click();
-      await expect(page.locator("#shareBtn")).toBeEnabled();
+      await page.locator("#shareLink").click();
+      await expect(page.locator("#shareLink")).toBeEnabled();
     }
     await expect.poll(() => page.evaluate(() => globalThis.shared.length)).toBe(3);
     const links = await page.evaluate(() => globalThis.shared);
