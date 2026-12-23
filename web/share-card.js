@@ -226,7 +226,6 @@ export function initResultCard() {
     cardPanel.hidden = !cardPanel.hidden;
     cardToggle.setAttribute("aria-expanded", String(!cardPanel.hidden));
     refresh();
-    if (!cardPanel.hidden) cardPanel.scrollIntoView({ block: "nearest" });
   });
   cardColors?.addEventListener("change", refresh);
   includeIPs?.addEventListener("change", refresh);

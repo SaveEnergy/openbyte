@@ -86,7 +86,6 @@ const speedTest = {
   "language.pending": "Die Sprache wechselt nach dem Test.",
   "language.keep": "Die Sprache wechselt, wenn Sie dieses Ergebnis verlassen.",
   "history.heading": "Letzte Tests",
-  "history.justNow": "gerade eben",
 
   "action.testAgain": "Nochmal testen",
   "action.share": "Teilen",

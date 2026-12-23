@@ -58,6 +58,36 @@ test("the PNG matches the preview, honors address consent and never posts a resu
   await expect(preview).toHaveJSProperty("width", 0);
 });
 
+test("opening and closing the card keeps both actions and the viewport in place", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const toggle = page.locator("#cardToggle");
+  const panel = page.locator("#cardPanel");
+  const positions = () => page.evaluate(() => [
+    scrollY, ...["restartBtn", "shareBtn"].flatMap(id => {
+      const { x, y } = document.getElementById(id).getBoundingClientRect();
+      return [x, y];
+    }),
+  ]);
+  for (const [width, height] of [[390, 844], [844, 390], [1280, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await expect(page.locator("#startBtn")).toBeEnabled();
+    await showResult(page);
+    await page.evaluate(() => document.fonts.ready);
+    await toggle.scrollIntoViewIfNeeded();
+    const before = await positions();
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await expect(toggle).toBeFocused();
+    const actions = await page.locator("#resultsState .results-actions").boundingBox();
+    expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(actions.y + actions.height);
+    expect(await positions()).toEqual(before);
+    await toggle.click();
+    await expect(panel).toBeHidden();
+    expect(await positions()).toEqual(before);
+  }
+});
+
 test("enlarged text keeps the primary measurements visible and respects reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.emulateMedia({ reducedMotion: "reduce" });

@@ -1,3 +1,5 @@
+/* Reserve space only for systems with a non-overlay scrollbar. */
+html:has(.results-view #cardToggle) { overflow-y: scroll; }
 .app {
   --ocean: linear-gradient(140deg,#0089ef,#3f32d8);
   --sunset: linear-gradient(140deg,#ad2935,#a00d5c 55%,#7024a0);
@@ -38,6 +40,7 @@
 #cardToggle[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
 #cardToggle:hover, #downloadCard:hover, #shareImage:hover { text-decoration: underline; }
 #cardPanel {
+  min-width: 0;
   margin-bottom: 12px;
   padding: clamp(8px,2.4cqw,14px);
   border-radius: 20px;
@@ -77,11 +80,6 @@
 
 @media (forced-colors: active) {
   .card-colors input { appearance: auto; }
-}
-@media (min-width:540px) and (max-height:560px) {
-  .app #resultsState:has(#cardToggle[aria-expanded=true]) :is(.share-options,.results-actions) {
-    grid-column: 1 / -1;
-  }
 }
 #resultsState:has(.card-colors [value="night"]:checked), #resultView[data-card="night"] { --card-bg: var(--night); }
 #resultsState:has(.card-colors [value="sunset"]:checked), #resultView[data-card="sunset"] { --card-bg: var(--sunset); }

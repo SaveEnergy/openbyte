@@ -2,9 +2,8 @@
 .inline-error {
   margin-block: 12px;
   max-width: 42ch;
-  padding-inline-start: 12px;
-  border-inline-start: 3px solid var(--error);
   color: var(--text-primary);
+  font-weight: 600;
   font-size: 0.94rem;
   line-height: 1.45;
   text-align: start;

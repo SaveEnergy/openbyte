@@ -137,6 +137,7 @@ test.describe("browser speed-test runtime", () => {
     await expect(page.locator("#idleState")).toBeVisible();
     await expect(page.locator("#startBtn")).toBeFocused();
     await expect(page.locator("#startBtn + .inline-error")).toBeVisible();
+    await expect(page.locator("#errorToast")).toHaveCSS("border-inline-start-width", "0px");
     await page.clock.install();
     await page.clock.fastForward(6000);
     await expect(page.locator("#errorMessage")).toBeVisible();

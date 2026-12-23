@@ -1,6 +1,6 @@
 /** Optional recent-results history stored locally on this device. */
 
-import { formatDateTime, formatRelativeTime, t } from "./i18n.js";
+import { formatDateTime, t } from "./i18n.js";
 import { formatLatency, formatSpeedText, latencyDelta, speedDelta } from "./presentation.js";
 import { isHistoryEnabled } from "./preferences.js";
 import { elements, state } from "./state.js";
@@ -53,21 +53,8 @@ export function recordRunInHistory() {
   }
 }
 
-function formatWhen(ts) {
-  const minutes = Math.round((Date.now() - ts) / 60000);
-  if (minutes < 1) return t("history.justNow");
-  if (minutes < 60) {
-    return formatRelativeTime(-minutes, "minute", { numeric: "always" });
-  }
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) {
-    return formatRelativeTime(-hours, "hour", { numeric: "always" });
-  }
-  return formatDateTime(new Date(ts), { dateStyle: "medium" });
-}
-
 function timestamp(entry) {
-  return formatDateTime(new Date(entry.ts), { dateStyle: "medium", timeStyle: "medium" });
+  return formatDateTime(entry.ts, { dateStyle: "medium", timeStyle: "medium" });
 }
 
 function node(tag, className, text) {
@@ -155,7 +142,7 @@ function renderComparison(current, previous, live) {
     const target = value.closest(".reading") || value.parentElement.querySelector(".latency-track") || value;
     target.after(node("span", "comparison", text));
   }
-  section.querySelector(".results-extra")?.after(node("p", "comparison comparison-caption", caption));
+  section.querySelector(".results-main")?.before(node("p", "comparison comparison-caption", caption));
 }
 
 function removeTest(entry, index) {
@@ -191,14 +178,20 @@ function historyRow(entry, current, previous, index, live) {
     row.addEventListener("click", () => {
       state.compareAt = entry.ts;
       renderHistory();
-      elements.historyList.children[index]?.querySelector("button")?.focus({ preventScroll: true });
+      elements.historyList.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
       document.getElementById("historySummary")?.scrollIntoView({ block: "nearest" });
     });
   }
-  const description = live ? "history.current" : "history.latest";
-  const when = node("time", "history-when", canCompare ? formatWhen(entry.ts) : t(description));
-  when.dateTime = new Date(entry.ts).toISOString();
-  when.title = time;
+  const when = node("span", "history-when");
+  const clock = node("time", "", formatDateTime(entry.ts, { timeStyle: "medium" }));
+  clock.dateTime = new Date(entry.ts).toISOString();
+  clock.title = time;
+  // The comparison button already announces the full date and time.
+  if (canCompare) clock.setAttribute("aria-hidden", "true");
+  when.append(clock);
+  if (!canCompare) {
+    when.append(node("span", "history-current", t(live ? "history.current" : "history.latest")));
+  }
   const speeds = node("span", "history-speeds");
   speeds.append(
     node("span", "down", "↓ " + formatSpeedText(entry.down)),
@@ -215,6 +208,26 @@ function historyRow(entry, current, previous, index, live) {
   remove.addEventListener("click", () => removeTest(entry, index));
   item.append(row, remove);
   return item;
+}
+
+function renderDays(list, entries, current, previous, live) {
+  const fragment = document.createDocumentFragment();
+  const days = new Map();
+  entries.forEach((entry, index) => {
+    // Both the group and the clock use the browser's local time zone.
+    const date = formatDateTime(entry.ts, { dateStyle: "long" });
+    let group = days.get(date);
+    if (!group) {
+      const heading = node("h3", "history-date", date);
+      heading.id = "historyDate" + index;
+      group = node("ol", "history-list");
+      group.setAttribute("aria-labelledby", heading.id);
+      days.set(date, group);
+      fragment.append(heading, group);
+    }
+    group.append(historyRow(entry, current, previous, index, live));
+  });
+  list.replaceChildren(fragment);
 }
 
 export function renderHistory({ collapse = false } = {}) {
@@ -242,5 +255,5 @@ export function renderHistory({ collapse = false } = {}) {
   }
   const hint = document.getElementById("historyHint");
   if (hint) hint.textContent = options.length ? t(live ? "history.pickCurrent" : "history.pick") : "";
-  list.replaceChildren(...entries.map((entry, i) => historyRow(entry, current, previous, i, live)));
+  renderDays(list, entries, current, previous, live);
 }

@@ -29,8 +29,8 @@ button.primary:hover:not(:disabled) { background: var(--brand-secondary); }
 fieldset { border: none; min-width: 0; }
 #themes { display: grid; gap: .5rem; margin-block: .9rem 1.1rem; }
 #themes button { display: flex; align-items: center; gap: .9rem; padding: .45rem .8rem .45rem .45rem; border-color: var(--card-border); }
-#themes button[aria-pressed=true] { border-color: var(--accent-primary); background: color-mix(in srgb,var(--accent-primary) 8%,var(--bg-secondary)); }
-#themes [aria-pressed=true]::after { content: "✓"; margin-left: auto; color: var(--accent-primary); }
+#themes button[aria-pressed=true] { background: var(--bg-secondary); }
+#themes [aria-pressed=true]::after { content: "✓" / ""; margin-left: auto; }
 #themes button::before { content: ""; width: 4.6rem; height: 2.8rem; background: radial-gradient(circle,#172321 22%,#00d4aa 23% 25%,#0a0a0f 26%); border-radius: .4rem; }
 #themes [data-theme-id="orbit"]::before { background: #070b16 url("/themes/orbit.webp") center / contain no-repeat; }
 #themes [data-theme-id="bloom"]::before { background: #fff7e9 url("/themes/bloom-marks.svg") center / contain no-repeat; background-image: url("/themes/bloom-marks.svg"), radial-gradient(circle, #ffda55 40%, transparent 41%); }
@@ -79,9 +79,9 @@ button[aria-pressed=true] { background: var(--bg-hover); color: var(--text-prima
 @media (max-width: 860px) {
   #editor { grid-template-columns: minmax(0, 1fr); }
   #themes { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  #themes button { flex-direction: column; padding: .35rem; font-size: .8rem; gap: .25rem; }
+  #themes button { position: relative; flex-direction: column; padding: .35rem; font-size: .8rem; gap: .25rem; }
   #themes button::before { width: 100%; }
-  #themes [aria-pressed=true]::after { display: none; }
+  #themes [aria-pressed=true]::after { position: absolute; right: .6rem; bottom: .35rem; }
   .actions { flex-wrap: wrap; }
   #status { order: -1; flex-basis: 100%; text-align: left; }
   .steps button, .modes button { font-size: .8rem; padding-inline: .45rem; }
@@ -95,7 +95,7 @@ button[aria-pressed=true] { background: var(--bg-hover); color: var(--text-prima
 
 #sections { display: flex; gap: .25rem; margin-top: 1.3rem; flex-wrap: wrap; }
 #sections button { border-color: transparent; background: transparent; color: var(--text-secondary); }
-#sections [aria-pressed=true] { background: color-mix(in srgb, var(--accent-primary) 10%, transparent); color: var(--accent-primary); }
+#sections [aria-pressed=true] { color: var(--text-primary); text-decoration: underline; text-underline-offset: .35em; }
 #sections button:hover { border-color: var(--control-border); }
 #settings .headline { margin-bottom: .35rem; }
 #settingsSource { font-size: .85rem; color: var(--text-secondary); }

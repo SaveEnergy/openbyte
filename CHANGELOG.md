@@ -25,8 +25,12 @@ in Git history and pull requests, not release notes.
   The theme editor previews phone, tablet and desktop layouts and all test phases.
 - Each theme has a distinct result card. Save the PNG or share the image
   directly on supported devices. IP addresses remain opt-in for images and links.
-- Recent tests shows trends for up to ten saved runs. Pick an earlier test
-  to compare or remove a single entry. Comparisons hide unchanged readings.
+- Opening the result card keeps Test again and Share in place. At larger
+  text sizes, speed readings use the full width when graphs are off.
+- The **Recent tests** list groups up to ten saved runs by local date and
+  shows their times and speed trends. Pick an earlier test to compare or
+  remove a single entry. Comparisons show the selected test’s timestamp
+  above the readings and hide unchanged values.
 - Preferences sync across tabs. Changing language keeps the completed result
   and waits for an active test to finish. The eye button hides public IP
   addresses on the start screen for the current tab.

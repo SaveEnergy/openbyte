@@ -386,6 +386,15 @@ test.describe("brand and localized layout", () => {
     );
     expect(download.start).toBe(upload.start);
     expect(download.end).toBeLessThan(upload.end);
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
+    for (const card of await page.locator(".result-card:has(.result-trace)").all()) {
+      const reading = await card.locator(".reading").boundingBox();
+      const trace = await card.locator(".result-trace").boundingBox();
+      expect(trace.width).toBeGreaterThan(0);
+      expect(trace.x).toBeGreaterThanOrEqual(reading.x + reading.width);
+    }
   });
 
   test("reserves 404 for missing shared results", async ({ page }) => {

@@ -294,12 +294,11 @@
       grid-template-columns: 1fr;
       gap: 14px;
     }
-    .results-main .result-card {
+    .results-main .result-card:has(.result-trace) {
       grid-template-columns: 58% minmax(0, 1fr);
       column-gap: 10px;
     }
-    .result-card .result-label,
-    .result-card .reading {
+    .result-card:has(.result-trace) :is(.result-label, .reading) {
       grid-column: 1;
     }
     .result-card .result-label {
@@ -392,8 +391,6 @@
   .app .results-advisory {
     max-width: none;
     margin: 16px 0 0;
-    padding: 0 0 0 12px;
-    border-left-width: 2px;
     font-size: 0.875rem;
     color: var(--text-primary);
   }
@@ -550,7 +547,7 @@
     max-width: 31rem;
     margin-top: var(--space);
   }
-  .app .history-list {
+  .app #historyList {
     padding-bottom: 15px;
   }
 

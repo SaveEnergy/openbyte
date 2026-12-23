@@ -67,6 +67,71 @@ test("history plots ten tests, compares with a chosen run and deletes only that 
   await expect(rows).toHaveCount(9);
 });
 
+test.describe("local history dates", () => {
+  test.use({ timezoneId: "Europe/Berlin" });
+
+  test("groups across local midnight and distinguishes tests within a minute", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("openbyte-history-enabled", "true");
+      const times = ["23:15:42", "23:15:08", "22:58:00"];
+      localStorage.setItem("openbyte-history", JSON.stringify(times.map((time, i) => ({
+        ts: Date.parse("2026-01-01T" + time + "Z"), down: 450 - i, up: 95,
+      }))));
+    });
+    await page.goto("/");
+    const history = page.locator("#historyList");
+    const open = page.locator("#historySection summary");
+    await open.click();
+    await expect(history.getByRole("heading")).toHaveText(["January 2, 2026", "January 1, 2026"]);
+    await expect(history.getByRole("list", { name: "January 2, 2026" }).locator("time"))
+      .toHaveText(["12:15:42 AM", "12:15:08 AM"]);
+    await expect(history.locator("time").first()).toHaveAttribute("datetime", "2026-01-01T23:15:42.000Z");
+    await page.locator(".preferences-trigger").click();
+    await page.locator("#languageSelect").selectOption("de");
+    await expect(page.locator("html")).toHaveAttribute("lang", "de");
+    await open.click();
+    await expect(history.getByRole("heading")).toHaveText(["2. Januar 2026", "1. Januar 2026"]);
+    await expect(history.locator("time")).toHaveText(["00:15:42", "00:15:08", "23:58:00"]);
+    const older = history.getByRole("list", { name: "1. Januar 2026" });
+    await older.locator(".history-reading").press("Enter");
+    await expect(older.locator(".history-reading")).toBeFocused();
+    page.once("dialog", dialog => dialog.accept());
+    await older.locator(".history-remove").click();
+    await expect(history.getByRole("heading")).toHaveText(["2. Januar 2026"]);
+    await expect(history.locator(".history-remove").last()).toBeFocused();
+  });
+});
+
+test("history uses an accessible checkmark without tinting or shifting the selected row", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await seedHistory(page);
+  await page.evaluate(() => {
+    const entries = JSON.parse(localStorage.getItem("openbyte-history"));
+    entries[1].down = 9.1;
+    localStorage.setItem("openbyte-history", JSON.stringify(entries));
+  });
+  await finish(page);
+  await expect(page.locator("#resultsAdvisory")).toBeVisible();
+  await expect(page.locator("#resultsAdvisory")).toHaveCSS("border-inline-start-width", "0px");
+  await page.locator("#historySection summary").click();
+  const rows = page.locator("button.history-reading");
+  await rows.nth(1).press("Enter");
+  const chosen = page.locator(".history-reading[aria-pressed=true]");
+  await expect(chosen).toBeFocused();
+  await expect(chosen).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(chosen).toHaveCSS("box-shadow", "none");
+  const positions = await rows.locator(".up").evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().left));
+  expect(new Set(positions).size).toBe(1);
+  for (const forcedColors of ["none", "active"]) {
+    await page.emulateMedia({ forcedColors });
+    await expect(chosen).toHaveCSS("border-inline-start-width", "0px");
+    expect(await chosen.locator(".history-when").evaluate(node =>
+      getComputedStyle(node, "::after").content)).toContain("✓");
+  }
+});
+
 test("the comparison updates in place and the chosen baseline survives a language change", async ({ page }) => {
   await seedHistory(page);
   await finish(page);
@@ -74,6 +139,9 @@ test("the comparison updates in place and the chosen baseline survives a languag
   await page.locator("#historySection summary").click();
   await expect(page.locator("#historySummary")).toContainText("No visible change");
   await page.locator(".history-reading").last().click();
+  const selectedTime = await page.locator(".history-reading").last().locator("time").getAttribute("title");
+  await expect(page.locator(".comparison-caption")).toHaveText("Compared with " + selectedTime);
+  await expect(page.locator(".comparison-caption + .results-main")).toBeVisible();
   await expect(page.locator(".result-primary .comparison")).toHaveText("+109.0 Mbps");
   await expect(page.locator(".results-extra .comparison")).toHaveCount(0);
   await page.locator(".preferences-trigger").click();
@@ -151,7 +219,7 @@ test("blocked session storage keeps the completed test readable on a language ch
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
 });
 
-test("large German comparison labels wrap as words on narrow phones", async ({ page }) => {
+test("enlarged German readings and comparisons use the available width on narrow phones", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.addInitScript(() => localStorage.setItem("openbyte-language", "de"));
   await seedHistory(page);
@@ -164,6 +232,15 @@ test("large German comparison labels wrap as words on narrow phones", async ({ p
   });
   await finish(page);
   await expect(page.locator("#latencyChangeResult ~ .comparison")).toHaveText("+43 ms");
+  const cards = page.locator("#resultsState .results-main .result-card");
+  await expect(cards).toHaveCount(2);
+  for (const card of await cards.all()) {
+    const reading = await card.locator(".reading").boundingBox();
+    expect(reading.width).toBeCloseTo((await card.boundingBox()).width, 0);
+    const value = await card.locator(".result-value").boundingBox();
+    const unit = await card.locator(".result-unit").boundingBox();
+    expect(unit.y).toBeLessThan(value.y + value.height);
+  }
   const lines = await page.getByText("Änderung", { exact: true }).filter({ visible: true }).evaluate(label => {
     const range = document.createRange();
     range.selectNodeContents(label);

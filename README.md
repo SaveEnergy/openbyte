@@ -60,10 +60,11 @@ leaves the saved result in place. **Shared at** shows when the link was created.
 
 Turn on **Save recent results on this device** in Preferences to see recent
 tests on the start and results screens. Expand **Recent tests** to see
-download and upload trends for up to ten tests. Select an earlier test to
-compare it with the latest reading or delete an individual entry. The
-comparison uses the displayed precision and hides unchanged values. Turning
-off history clears the saved tests and comparisons across open tabs.
+download and upload trends for up to ten tests. Tests are grouped by local
+date and show the time down to the second. Select an earlier test to compare
+it with the latest reading or delete an individual entry. The comparison
+uses the displayed precision and hides unchanged values. Turning off history
+clears the saved tests and comparisons across open tabs.
 
 Language and appearance choices also sync across tabs. Language changes wait
 for an active test to finish. The tab restores the completed measurements
