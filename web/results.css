@@ -79,13 +79,22 @@
   fill-opacity: 0.1;
 }
 
-.result-trace path:last-child {
+.result-trace path:last-child,
+.live-trace path {
   fill: none;
   stroke: currentColor;
   stroke-linejoin: round;
   stroke-linecap: round;
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
+}
+
+.live-trace path:first-child {
+  stroke-width: 7;
+}
+
+#testingState[data-phase="upload"] .result-primary .live-trace path:first-child {
+  display: none;
 }
 
 .result-primary .result-icon {

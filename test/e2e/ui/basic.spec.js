@@ -295,6 +295,8 @@ test.describe("openByte UI", () => {
     await page.goto("/?maxStreams=1&measureDuration=1&rampDuration=1&traces=1");
 
     await page.locator("#startBtn").click();
+    await expect(page.locator("#testingState .live-trace")).toHaveCount(2);
+    await expect(page.locator(".result-primary .live-trace path:last-child")).toHaveAttribute("d", /L/);
     await expect(page.locator("#resultsState")).toBeVisible({
       timeout: 60_000,
     });
@@ -319,6 +321,7 @@ test.describe("openByte UI", () => {
     await page.locator("#restartBtn").click();
     await expect(page.locator("#cancelBtn")).toBeFocused();
     await expect(page.locator(".result-trace")).toHaveCount(0);
+    await expect(page.locator(".result-secondary .live-trace path[d]")).toHaveCount(0);
     await expect(page.locator(".addresses")).not.toHaveAttribute("open");
     expect(await page.evaluate(async () => {
       const { state } = await import(new URL("state.js", document.scripts[0].src));
@@ -326,6 +329,7 @@ test.describe("openByte UI", () => {
     })).toBeNull();
     await page.locator("#cancelBtn").click();
     await expect(page.locator("#startBtn")).toBeFocused();
+    await expect(page.locator(".live-trace, .result-trace")).toHaveCount(0);
   });
 
   test("discards an upload-phase cancel then restarts cleanly", async ({

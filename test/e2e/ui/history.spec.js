@@ -215,7 +215,14 @@ test("the time picker and the history list stay in sync across window sizes", as
   await page.setViewportSize({ width: 1080, height: 760 });
   await expect(history).toHaveAttribute("open");
   const main = await page.locator(".results-main").boundingBox();
-  expect((await history.boundingBox()).x).toBeGreaterThan(main.x + main.width);
+  const latency = await page.locator(".results-extra").boundingBox();
+  const actions = await page.locator("#resultsState .results-actions").boundingBox();
+  const list = await history.boundingBox();
+  expect(latency.y).toBeGreaterThanOrEqual(main.y + main.height);
+  expect(actions.x).toBeGreaterThan(latency.x + latency.width);
+  expect(actions.x + actions.width).toBeCloseTo(main.x + main.width, 0);
+  expect(list.x).toBeCloseTo(actions.x, 0);
+  expect(list.y).toBeGreaterThanOrEqual(actions.y + actions.height);
   await expect(chosen.locator("time")).toHaveAttribute("title", await select.locator("option:checked").innerText());
   await newer.click();
   await expect(page.locator(".result-primary .comparison")).toHaveText("+108.0 Mbps");
@@ -231,6 +238,7 @@ test("the time picker and the history list stay in sync across window sizes", as
   await expect(select).toHaveJSProperty("selectedIndex", 0);
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await expect(history).not.toHaveAttribute("open");
+  await expect(select).toBeFocused();
   await expect(older).toBeInViewport();
 });
 

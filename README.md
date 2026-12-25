@@ -47,14 +47,17 @@ current tab while discovery continues. When the server is **Ready**, press
 [Docker guide](DEPLOYMENT.md#docker).
 
 During a test, download and upload fill in where the finished speeds appear.
-The line and percentage track the whole run. Short windows and large text
-can hide the live graph to leave room for **Cancel**. Cancelling discards
-the incomplete test.
+The units stay in place as speeds change. In wide windows the speeds span
+the top row, with latency and actions below when the test finishes.
+The progress bar and percentage track the whole run. Short windows and
+large text can hide live graphs to leave room for **Cancel**. Cancelling
+discards the incomplete test.
 
 **Test again** starts another run immediately. Open the test with `/?traces=1`
-to keep the live download and upload graphs on the results screen. Both use
-the same speed scale. The graphs stay in the current page and are omitted
-from recent tests and shared links.
+to show a graph under each speed during the run and on the results screen.
+The download line stays visible during upload. Both graphs use the same
+speed scale and each follows its own phase. The graphs stay on this page
+and are omitted from recent tests and shared links.
 
 Open **Share** to preview a result, choose a color and control whether to
 include public IP addresses. **Save PNG** and, where supported, **Share

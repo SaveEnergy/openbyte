@@ -230,6 +230,47 @@ test.describe("brand and localized layout", () => {
     }
   });
 
+  test("speed units stay anchored across the kbps, Mbps and Gbps thresholds", async ({ page }) => {
+    await page.goto("/");
+    await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      ui.showState("testing");
+      ui.setTestPhase("download");
+      await document.fonts.ready;
+    });
+    await expect(page.locator(".live-trace")).toHaveCount(0);
+    for (const [width, height, size] of [[375, 580, 100], [320, 568, 200], [740, 360, 135], [1080, 680, 100]]) {
+      await page.setViewportSize({ width, height });
+      const readings = await page.evaluate(async size => {
+        document.documentElement.style.fontSize = size + "%";
+        const ui = await import(new URL("ui.js", document.scripts[0].src));
+        const number = document.getElementById("downloadResult");
+        const unit = number.nextElementSibling;
+        const rect = node => node.getBoundingClientRect();
+        return [0.8, 1, 997.8, 999.97, 1010, 123450].map(speed => {
+          ui.updateSpeed(speed, "download");
+          const text = document.createRange();
+          text.selectNodeContents(number);
+          const digits = text.getBoundingClientRect();
+          const { x, y } = rect(unit);
+          return {
+            unit: unit.textContent, x, y,
+            fits: digits.right <= rect(number.closest(".result-card")).right + 1,
+            separate: digits.right <= x || rect(number).bottom <= y,
+            cancel: rect(document.getElementById("cancelBtn")).bottom + scrollY,
+          };
+        });
+      }, size);
+      expect(readings.map(r => r.unit)).toEqual(["kbps", "Mbps", "Mbps", "Mbps", "Gbps", "Gbps"]);
+      for (const reading of readings) {
+        expect(reading).toMatchObject({
+          x: readings[0].x, y: readings[0].y, fits: true, separate: true, cancel: readings[0].cancel,
+        });
+        expect(reading.cancel).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
   test("puts German result numbers before the loaded-latency advisory", async ({
     page,
   }) => {
@@ -405,7 +446,8 @@ test.describe("brand and localized layout", () => {
     }
   });
 
-  test("opt-in result graphs give matching speeds the same height", async ({ page }) => {
+  test("opt-in graphs share a speed scale through the handoff and completion", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/?traces=1");
     await page.evaluate(async () => {
       const ui = await import(new URL("ui.js", document.scripts[0].src));
@@ -413,11 +455,47 @@ test.describe("brand and localized layout", () => {
       ui.setTestPhase("download");
       ui.updateSpeed(40, "download");
       ui.updateSpeed(320, "download");
+      ui.updateProgress(100);
       ui.setTestPhase("upload");
       ui.updateSpeed(40, "upload");
       ui.updateSpeed(48, "upload");
+      ui.updateProgress(50);
     });
+    await expect(page.locator("#speedSparkline")).toBeHidden();
+    const live = page.locator(".live-trace path:last-child");
+    const geometry = () => live.evaluateAll(lines => lines.map(line => {
+      const first = line.getPointAtLength(0);
+      const last = line.getPointAtLength(line.getTotalLength());
+      return { from: first.y, to: last.y, x: last.x };
+    }));
+    const [down, up] = await geometry();
+    expect(down.from).toBe(up.from);
+    expect(down.to).toBeLessThan(up.to);
+    expect(up.x).toBeCloseTo(down.x / 2);
+    await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      ui.updateSpeed(640, "upload");
+      ui.updateProgress(100);
+    });
+    const [rescaled, faster] = await geometry();
+    expect(rescaled.from).toBe(faster.from);
+    expect(rescaled.to).toBeGreaterThan(down.to);
+    expect(faster.to).toBeLessThan(rescaled.to);
+    await page.setViewportSize({ width: 375, height: 400 });
+    await expect(page.locator(".live-trace").first()).toBeHidden();
+    await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 568, height: 320 });
+    await expect(page.locator(".live-trace").first()).toBeVisible();
+    await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      ui.updateSpeed(48, "upload");
+      ui.updateProgress(100);
+    });
+    const uploadY = () => page.locator("#uploadResult").evaluate(el => el.getBoundingClientRect().y + scrollY);
+    const before = await uploadY();
     await showSyntheticResult(page);
+    expect(await uploadY()).toBeCloseTo(before, 0);
+    await expect(live).toHaveCount(0);
     const lines = page.locator(".result-trace path:last-child");
     await expect(lines).toHaveCount(2);
     const [download, upload] = await lines.evaluateAll((paths) =>

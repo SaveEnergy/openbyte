@@ -19,6 +19,10 @@ in Git history and pull requests, not release notes.
 
 ### Changed
 
+- Speed units stay aligned when readings switch between kbps, Mbps and
+  Gbps. Wide windows give both speeds the full top row, with latency and
+  actions below. With `?traces=1`, both graphs share a speed scale during
+  upload and on the results screen.
 - Classic remains the default. Servers using the retired Nebelwald or
   Feldberg designs fall back to Classic and keep their published logos.
 - Each theme has a completion animation that respects reduced motion.

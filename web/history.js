@@ -126,7 +126,11 @@ function syncHistoryLayout() {
   const wide = getComputedStyle(resultsState).getPropertyValue("--history-beside").trim() === "1";
   if (wide === sideBySide) return;
   sideBySide = wide;
-  if (state.phase === "results" && state.compareAt != null) historySection.open = wide;
+  if (state.phase !== "results" || state.compareAt == null) return;
+  // When the list folds away, keep keyboard focus on the same comparison.
+  const returnToPicker = !wide && elements.historyList?.contains(document.activeElement);
+  historySection.open = wide;
+  if (returnToPicker) document.getElementById("comparisonSelect")?.focus();
 }
 
 export function initHistoryLayout() {

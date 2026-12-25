@@ -51,10 +51,11 @@ const sparkline = {
   shadeHeight: 0,
   observer: null,
 };
-// In URL mode only, keep the completed download line until upload finishes.
+// In URL mode only, keep the download samples for a shared scale during upload.
 const showTraces =
   new URLSearchParams(globalThis.location?.search).get("traces") === "1";
 let downloadTrace;
+let liveTraces;
 
 function attachSparklineObserver(canvas) {
   if (sparkline.canvas === canvas) return;
@@ -124,6 +125,7 @@ function sparklineShade(ctx, color, height) {
 }
 
 function drawSparkline() {
+  if (showTraces) return;
   const canvas = elements.speedSparkline;
   if (!canvas || typeof canvas.getContext !== "function") return;
   attachSparklineObserver(canvas);
@@ -216,6 +218,7 @@ export function updateSpeed(speed, direction) {
 
 export function updateProgress(progress) {
   renderProgress(elements.progressMeter, elements.progressPercent, phase, progress);
+  if (liveTraces && phase !== "ping") drawLiveTraces(progress);
 }
 
 export function resetProgress() {
@@ -250,10 +253,18 @@ export function showState(stateName) {
   document.body.classList.toggle("results-view", stateName !== "idle");
   positionReadings(document, stateName === "testing");
   if (stateName === "idle") resetSparkline();
-  if (showTraces && stateName !== "results") {
-    downloadTrace = null;
-    for (const trace of document.querySelectorAll(".result-trace")) {
+  if (showTraces) {
+    if (stateName !== "results") downloadTrace = null;
+    liveTraces = null;
+    for (const trace of document.querySelectorAll(".result-trace, .live-trace")) {
       trace.remove();
+    }
+    if (stateName === "testing") {
+      liveTraces = {
+        download: createTrace(elements.downloadResult, "live-trace"),
+        upload: createTrace(elements.uploadResult, "live-trace"),
+        peak: 0,
+      };
     }
   }
 
@@ -291,34 +302,52 @@ export function showResults() {
   ) {
     const peak = Math.max(...downloadTrace, ...upload);
     if (peak > 0) {
-      appendTrace(elements.downloadResult, downloadTrace, peak);
-      appendTrace(elements.uploadResult, upload, peak);
+      drawTrace(createTrace(elements.downloadResult, "result-trace"), downloadTrace, peak);
+      drawTrace(createTrace(elements.uploadResult, "result-trace"), upload, peak);
     }
   }
   downloadTrace = null;
   sparkline.samples = [];
 }
 
-// Both lines share one Mbps scale. SVG adapts to resizing and palette changes
-// without keeping the test samples or a resize listener on the results screen.
-function appendTrace(value, samples, peak) {
-  const card = value?.closest(".result-card");
+// SVG responds to resizes and palette changes without layout reads on each tick.
+function createTrace(value, className) {
+  const card = value?.closest?.(".result-card");
   if (!card) return;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.classList.add("result-trace");
+  svg.classList.add(className);
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("viewBox", "0 0 240 60");
   svg.setAttribute("preserveAspectRatio", "none");
   const line = document.createElementNS(svg.namespaceURI, "path");
+  svg.append(line.cloneNode(), line);
+  card.append(svg);
+  return svg;
+}
+
+function drawTrace(svg, samples, peak, progress = 100) {
+  if (!svg || !samples.length || peak <= 0) return;
+  const width = 240 * Math.max(0, Math.min(1, progress / 100));
   const points = samples.map((value, i) => {
-    const x = (240 * i) / (samples.length - 1);
+    const x = samples.length === 1 ? width : (width * i) / (samples.length - 1);
     return x.toFixed(2) + " " + (58 - (value / peak) * 55).toFixed(2);
   });
-  line.setAttribute("d", "M" + points.join("L"));
-  const area = line.cloneNode();
-  area.setAttribute("d", line.getAttribute("d") + "V60H0Z");
-  svg.append(area, line);
-  card.append(svg);
+  const path = "M" + points.join("L");
+  svg.lastElementChild.setAttribute("d", path);
+  // A round stroke marks the live endpoint. Only completed results get a fill.
+  svg.firstElementChild.setAttribute("d", svg.classList.contains("live-trace")
+    ? "M" + points.at(-1) + "h0"
+    : path + "V60H0Z");
+}
+
+function drawLiveTraces(progress) {
+  const peak = Math.max(0, ...(downloadTrace ?? []), ...sparkline.samples);
+  // Keep the finished line still unless upload sets a higher peak.
+  if (downloadTrace && peak !== liveTraces.peak) {
+    drawTrace(liveTraces.download, downloadTrace, peak);
+    liveTraces.peak = peak;
+  }
+  drawTrace(liveTraces[phase], sparkline.samples, peak, progress);
 }
 
 export function showError(key) {

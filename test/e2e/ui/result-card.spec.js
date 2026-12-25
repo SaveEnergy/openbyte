@@ -81,8 +81,13 @@ test("opening and closing the card keeps both actions and the viewport in place"
     await expect(toggle).toBeFocused();
     const actions = await page.locator("#resultsState .results-actions").boundingBox();
     const box = await panel.boundingBox();
-    if (width >= 992) expect(box.x).toBeGreaterThanOrEqual(actions.x + actions.width);
-    else expect(box.y).toBeGreaterThanOrEqual(actions.y + actions.height);
+    expect(box.y).toBeGreaterThanOrEqual(actions.y + actions.height);
+    if (width >= 992) {
+      const upload = await page.locator(".result-secondary").boundingBox();
+      expect(actions.x).toBeCloseTo(upload.x, 0);
+      expect(box.x).toBeCloseTo(actions.x, 0);
+      expect(box.width).toBeCloseTo(actions.width, 0);
+    }
     expect(await positions()).toEqual(before);
     await toggle.click();
     await expect(panel).toBeHidden();

@@ -272,11 +272,11 @@
       grid-template-columns: 1fr;
       gap: 14px;
     }
-    .results-main .result-card:has(.result-trace) {
+    .results-main .result-card:has(.live-trace, .result-trace) {
       grid-template-columns: 58% minmax(0, 1fr);
       column-gap: 10px;
     }
-    .result-card:has(.result-trace) :is(.result-label, .reading) {
+    .result-card:has(.live-trace, .result-trace) :is(.result-label, .reading) {
       grid-column: 1;
     }
     .result-card .result-label {
@@ -288,7 +288,7 @@
     .result-card .result-value {
       font-size: 1.75rem;
     }
-    .result-card .result-trace {
+    .result-card :is(.live-trace, .result-trace) {
       grid-column: 2;
       grid-row: 1/3;
       align-self: center;
@@ -594,7 +594,7 @@
     .results-view .app .main {
       padding-top: 10px;
     }
-    .app .result-card .result-trace {
+    .app .result-card :is(.live-trace, .result-trace) {
       height: 28px;
       margin-top: 8px;
     }
@@ -737,26 +737,81 @@
 }
 #addressToggle:not(.masked) .eye-slash { display: none; }
 
-/* The second column holds optional tools. Opening one leaves the actions in place. */
-.readings, .live-meter, .result-context, .result-headline { min-width: 0; }
-@container aligned (min-width: 690px) {
-  .app :is(#resultsState, #testingState) .readings, .app #resultView .results-main { container-type: inline-size; }
+/* Reserve the unit row while a direction is pending. Switching units must
+   leave both the unit and the controls below the readings in place. */
+.readings, .live-meter, .result-summary, .result-context, .result-headline { min-width: 0; }
+.result-headline .results-main { container-type: inline-size; }
+.result-headline .result-card { align-content: start; }
+.app .result-headline .reading {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 2px;
+  margin-top: 6px;
 }
+:is(#testingState, #resultsState) .result-value {
+  font-size: min(30cqw, 5rem);
+  line-height: 1.04;
+  letter-spacing: -.052em;
+  white-space: nowrap;
+}
+.result-headline .result-unit {
+  font-size: .92rem;
+  line-height: 1.3;
+  min-height: 1.3em;
+}
+@container aligned (max-width: 19em) {
+  .app .result-headline .results-main { gap: 12px; }
+  .app .result-headline .reading { gap: 0; margin: 0; }
+  :is(#testingState, #resultsState) .result-value { font-size: clamp(1.7rem, 12.5cqw, 2.4rem); }
+  .result-headline .result-unit { font-size: .8rem; }
+}
+@container aligned (max-width: 16em) {
+  /* With stacked speeds and large type, reserve enough space for the
+     widest number and keep the unit beside it. */
+  :is(#testingState, #resultsState) .result-value { font-size: min(30cqw, 1.55rem); }
+  .app .result-headline .reading {
+    grid-template-columns: 4.85rem auto;
+    align-items: baseline;
+    column-gap: 4px;
+  }
+  .app .result-headline .result-card:has(.live-trace, .result-trace) .reading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container aligned (min-width: 690px) {
+  .app #resultView .results-main { container-type: inline-size; }
+}
+/* Both speeds span the window. Keep latency and its advisory together
+   while sharing and recent tests expand below the action buttons. */
 @container aligned (min-width: 62em) {
   .results-view .app:has(#resultsState) {
-    --measure: min(74rem, 100%);
+    --measure: min(66rem, 100%);
     --gutter: clamp(25px, 4.2cqw, 58px);
+    --column-gap: clamp(36px, 6cqw, 76px);
   }
-  .app #resultsState { --history-beside: 1; }
-  .app :is(#resultsState, #testingState) {
+  .app :is(#resultsState, #testingState) { max-width: none; }
+  .app :where(.result-headline) .results-main {
+    padding-block: 14px clamp(18px, 3.8dvh, 36px);
+  }
+  .app .result-headline .result-label { font-size: 1.14rem; }
+  :is(#testingState, #resultsState) .result-value { font-size: min(22cqw, 6rem); }
+  .app #resultsState {
+    --history-beside: 1;
     display: grid;
-    max-width: none;
-    grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
-    gap: clamp(38px, 6cqw, 92px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--column-gap);
     align-items: start;
   }
-  .app :is(#resultsState, #testingState) .result-value { font-size: clamp(2rem, 9.2cqw, 4rem); }
-  .app :is(#resultsState, #testingState) .result-unit { font-size: .94rem; }
+  #resultsState .readings { grid-column: 1 / -1; }
+  .app #resultsState .results-extra { border-bottom: 0; }
+  .app #resultsState .results-advisory { margin-top: 0; }
+  .app #resultsState .results-actions {
+    margin: 0;
+    border-top: 1px solid var(--rule);
+    padding-block: 16px;
+  }
   #cardPanel:not([hidden]) + #historySlot { display: none; }
   #historySlot #historySection { border-top: 0; }
   #historySlot #historySection summary { font-size: 1.08rem; font-weight: 600; padding-top: 0; }
@@ -767,8 +822,9 @@
 @media (max-height: 650px) {
   .app .results-main { margin-bottom: 0; padding-bottom: 12px; }
   .app #resultsState .results-extra { padding-block: 12px; margin-bottom: 0; }
-  .app #resultsState .results-actions { margin-top: 12px; }
-  .app :is(#resultsState, #testingState) .reading { margin-top: 5px; }
+  @container aligned (width < 62em) {
+    .app #resultsState .results-actions { margin-top: 12px; }
+  }
   .app #resultsState .results-advisory { margin: 9px 0 0; }
   .latency-rows { margin-block: 8px; row-gap: 6px; }
   .latency-details { padding-top: 8px; }
@@ -776,14 +832,20 @@
 }
 /* In a short window, put latency alongside the speeds. */
 @media (max-height: 560px) {
+  @container aligned (min-width: 62em) {
+    .app :where(.result-headline) .results-main { padding-block: 0 12px; }
+    :is(#testingState, #resultsState) .result-value { font-size: 3rem; }
+  }
   @container aligned (min-width: 33.5em) and (width < 62em) {
-    .app #resultsState .readings, .app #testingState {
+    .app :is(#resultsState, #testingState) {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px 4cqw;
       align-items: start;
       margin-bottom: 14px;
     }
+    #resultsState :is(.result-summary, .result-context) { display: contents; }
+    #resultsState .result-context > :not(.results-actions) { grid-column: 1 / -1; }
     .app :is(#resultsState, #testingState) .results-main { grid-template-columns: 1fr; gap: 8px; }
     .app .results-main { padding-bottom: 0; }
     .app :is(#resultsState, #testingState) .result-card {
@@ -791,10 +853,11 @@
       flex-flow: row wrap;
       justify-content: space-between;
       gap: 0 7px;
-      align-items: baseline;
+      align-items: center;
     }
-    .app :is(#resultsState, #testingState) .reading { margin: 0; }
-    .app :is(#resultsState, #testingState) .result-value { font-size: clamp(1.7rem, 4.9cqw, 2.65rem); }
+    .app .result-headline .reading { margin: 0; gap: 0; width: min(100%, 7.3rem); }
+    :is(#testingState, #resultsState) .result-value { font-size: min(30cqw, 2.4rem); }
+    .result-headline .result-unit { font-size: .78rem; }
     .app :is(#resultsState, #testingState) .result-label { font-size: .85rem; }
     .app #resultsState .result-card .comparison { flex-basis: 100%; text-align: end; }
     .app #resultsState .results-extra { grid-area: 1 / 2; border: 0; padding-block: 0; }
@@ -849,30 +912,47 @@
   margin: 14px 0 var(--space);
 }
 #testingState[data-phase="ping"] .speed-sparkline { visibility: hidden; }
+/* Opt-in traces take the place of the single canvas during measurement. */
+.live-trace {
+  display: block;
+  width: 100%;
+  height: clamp(52px, 11dvh, 102px);
+  margin-top: 14px;
+  overflow: visible;
+  border-bottom: 1px solid var(--rule);
+}
+#testingState:has(.live-trace) .speed-sparkline { display: none; }
+#testingState:has(.live-trace) .live-actions { margin-top: var(--space); }
 .live-actions { padding-top: 16px; border-top: 1px solid var(--rule); }
 .live-latency { font-size: .94rem; }
 #liveLatency { color: var(--text-primary); font-weight: 600; }
 .app .cancel-btn { cursor: pointer; min-width: 7rem; }
-@container aligned (min-width: 62em) {
-  .live-meter { padding-top: 0; border-top: 0; }
-}
 @container aligned (max-width: 22em) {
   .live-latency { flex-basis: 100%; }
   .live-actions #cancelBtn { flex: 1; }
   .live-heading { font-size: .94rem; }
 }
 @media (max-height: 560px) {
+  @container aligned (width < 33.5em) {
+    .speed-sparkline, .live-trace { display: none; }
+  }
+  @container aligned (min-width: 33.5em) and (width < 62em) {
+    /* With Cancel beside the speeds, both graphs fit in the first column.
+       Keep the same height through completion to anchor the upload row. */
+    .app .result-card :is(.live-trace, .result-trace) {
+      height: clamp(16px, 5dvh, 28px);
+      margin-top: 6px;
+    }
+  }
   @container aligned (min-width: 33.5em) {
     .live-meter { border-top: 0; padding-top: 0; }
     .speed-sparkline { height: 58px; }
   }
-  /* Match the inline-size used for the short window result grid. */
-  @container aligned (min-width: 690px) and (min-width: 33.5em) and (width < 62em) {
-    .app #testingState { container-type: inline-size; }
-    .app #testingState .readings { container-type: normal; }
-  }
 }
 @media (max-height: 430px) {
+  .app .result-headline .reading { margin-top: 0; }
+  :is(#testingState, #resultsState) .result-value { font-size: min(30cqw, 1.45rem); }
+  .result-headline .result-unit { font-size: .75rem; }
   .speed-sparkline { display: none; }
   .live-actions { border: 0; padding: 0; margin-top: 12px; }
   .live-latency { font-size: .85rem; }
@@ -886,7 +966,7 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       gap: 4px 18px;
-      padding-top: 8px;
+      padding-top: 4px;
       align-items: center;
     }
     #progressMeter { grid-area: 2 / 1; margin: 0; }
@@ -896,11 +976,13 @@
     .live-heading { font-size: .9rem; }
   }
 }
-@container aligned (max-width: 16em) {
+@container aligned (max-width: 19em) {
   .speed-sparkline { display: none; }
+}
+@container aligned (max-width: 16em) {
   .live-meter { padding-top: 6px; }
   #progressMeter { margin-top: 8px; }
-  .live-actions { border: 0; padding: 0; margin-top: 6px; }
+  .live-actions, #testingState:has(.live-trace) .live-actions { border: 0; padding: 0; margin-top: 6px; }
   .live-actions #cancelBtn { order: -1; min-width: 100%; padding-inline: .5em; }
 }
 
