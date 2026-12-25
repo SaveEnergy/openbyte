@@ -10,9 +10,20 @@ const common = {
   "theme.light": "Light",
   "theme.dark": "Dark",
 
-  "history.remember": "Save recent results on this device",
-  "history.rememberHint":
-    "Stores up to 10 results in this browser. Turning this off deletes them.",
+  "preferences.close": "Close preferences",
+  "theme.resolved": "System · {mode}",
+  "history.remember": "Save recent tests",
+  "history.rememberHint": "Up to {limit} in this browser.",
+  "history.saved": "{count} of {limit} in this browser.",
+  "history.stop": "Turn off saving?",
+  "history.clearOne": "This deletes 1 saved test from this browser.",
+  "history.clearMany": "This deletes {count} saved tests from this browser.",
+  "history.keepResult": "This result stays on screen.",
+  "history.keepTests": "Keep tests",
+  "history.deleteOne": "Delete 1 test",
+  "history.deleteMany": "Delete {count} tests",
+  "history.changed": "The saved tests changed. Review them before turning off saving.",
+  "history.unavailable": "Couldn’t update history in this browser.",
 
   "nav.speedTest": "Speed Test",
   "nav.privacy": "Privacy",
@@ -174,7 +185,7 @@ const privacy = {
     "The server checks saved results when it starts and every hour after that. It deletes results older than the configured retention period (90 days by default). If too many results remain, it deletes the oldest first. A link stops working when its result is deleted.",
   "privacy.local.heading": "What stays in your browser",
   "privacy.local.body":
-    "Your browser remembers your language and appearance choices. Saving recent results is off by default. If you turn it on, this browser keeps up to 10 tests with the time, speeds, idle and loaded latency, jitter and bufferbloat grade for local comparisons. You can delete individual tests. Turning history off or clearing site data deletes them all. Copies you shared on the server are separate.",
+    "Your browser remembers your language and appearance choices. Saving recent results is off by default. If you turn it on, this browser keeps up to 10 tests with the time, speeds, idle and loaded latency, jitter and bufferbloat grade for local comparisons. You can delete individual tests. Turning history off asks you to confirm deletion of saved tests. Clearing site data also deletes them all. Copies you shared on the server are separate.",
   "privacy.local.tab":
     "The eye button hides addresses on the start screen for this tab. Address checks still run. When a language change reloads a completed test, the tab briefly keeps the readings and test IP addresses in session storage, even with history off. The page removes that copy on reload.",
   "privacy.logs.heading": "Request logs and limits",

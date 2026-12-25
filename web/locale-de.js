@@ -10,9 +10,20 @@ const common = {
   "theme.light": "Hell",
   "theme.dark": "Dunkel",
 
-  "history.remember": "Letzte Ergebnisse auf diesem Gerät speichern",
-  "history.rememberHint":
-    "Speichert bis zu 10 Ergebnisse in diesem Browser. Beim Ausschalten werden sie gelöscht.",
+  "preferences.close": "Einstellungen schließen",
+  "theme.resolved": "System · {mode}",
+  "history.remember": "Letzte Tests speichern",
+  "history.rememberHint": "Bis zu {limit} im Browser.",
+  "history.saved": "{count} von {limit} im Browser.",
+  "history.stop": "Speichern beenden?",
+  "history.clearOne": "Das löscht 1 Test aus diesem Browser.",
+  "history.clearMany": "Das löscht {count} Tests aus diesem Browser.",
+  "history.keepResult": "Das Ergebnis bleibt sichtbar.",
+  "history.keepTests": "Tests behalten",
+  "history.deleteOne": "1 Test löschen",
+  "history.deleteMany": "{count} Tests löschen",
+  "history.changed": "Die gespeicherten Tests haben sich geändert. Prüfen Sie sie vor dem Ausschalten erneut.",
+  "history.unavailable": "Der Verlauf konnte in diesem Browser nicht aktualisiert werden.",
 
   "nav.speedTest": "Speedtest",
   "nav.privacy": "Datenschutz",
@@ -178,7 +189,7 @@ const privacy = {
     "Der Server prüft die gespeicherten Ergebnisse beim Start und danach stündlich. Er löscht Ergebnisse, die älter als die eingestellte Aufbewahrungsdauer sind (standardmäßig 90 Tage). Bleiben zu viele Ergebnisse übrig, löscht er die ältesten zuerst. Sobald ein Ergebnis gelöscht ist, funktioniert der Link nicht mehr.",
   "privacy.local.heading": "Was im Browser bleibt",
   "privacy.local.body":
-    "Ihr Browser speichert Ihre Auswahl für Sprache und Darstellung. Der lokale Verlauf ist standardmäßig ausgeschaltet. Wenn Sie ihn einschalten, speichert dieser Browser bis zu 10 Tests mit Zeitpunkt, Geschwindigkeiten, Latenz im Leerlauf und unter Last, Jitter und Bufferbloat-Note für lokale Vergleiche. Sie können einzelne Tests löschen. Wenn Sie den Verlauf ausschalten oder die Websitedaten löschen, werden alle lokalen Einträge gelöscht. Geteilte Ergebnisse auf dem Server bleiben davon unberührt.",
+    "Ihr Browser speichert Ihre Auswahl für Sprache und Darstellung. Der lokale Verlauf ist standardmäßig ausgeschaltet. Wenn Sie ihn einschalten, speichert dieser Browser bis zu 10 Tests mit Zeitpunkt, Geschwindigkeiten, Latenz im Leerlauf und unter Last, Jitter und Bufferbloat-Note für lokale Vergleiche. Sie können einzelne Tests löschen. Beim Ausschalten des Verlaufs werden Sie gebeten, das Löschen gespeicherter Tests zu bestätigen. Wenn Sie die Websitedaten löschen, werden ebenfalls alle lokalen Einträge gelöscht. Geteilte Ergebnisse auf dem Server bleiben davon unberührt.",
   "privacy.local.tab":
     "Das Augensymbol blendet die Adressen auf der Startseite für diesen Tab aus. Die Adressabfragen laufen weiter. Bei einem Sprachwechsel speichert der Tab die Messwerte und IP-Adressen des abgeschlossenen Tests kurz im Sitzungsspeicher, auch bei ausgeschaltetem Verlauf. Beim Neuladen entfernt die Seite diese Kopie.",
   "privacy.logs.heading": "Anfrageprotokolle und Limits",

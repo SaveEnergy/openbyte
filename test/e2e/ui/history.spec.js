@@ -258,7 +258,9 @@ test("storage events update other tabs and opt-out removes history, graphs and d
   await other.locator('[name=themeMode][value=dark]').check({ force: true });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator('[name=themeMode][value=dark]')).toBeChecked();
-  await other.locator("#historyPreference").uncheck();
+  await other.locator("#historyPreference").click();
+  await expect(page.locator(".history-item")).toHaveCount(9);
+  await other.getByRole("button", { name: "Delete 9 tests" }).click();
   await expect(other.locator("#idleHistory")).toBeHidden();
   await expect(page.locator("#lastTestTime")).toBeEmpty();
   await expect(page.locator("#historyPreference")).not.toBeChecked();
@@ -293,6 +295,26 @@ test("a language switch during measurement waits for the test to finish", async 
   await expect(page.locator("#resultsState")).toBeVisible();
   await expect(page.locator("#downloadResult")).not.toHaveText("0,0");
   expect(await page.evaluate(() => localStorage.getItem("openbyte-history"))).toBeNull();
+});
+
+test("a newly completed run cancels a pending history deletion even at the ten-test limit", async ({ page }) => {
+  await seedHistory(page);
+  await page.locator(".preferences-trigger").click();
+  await page.getByRole("switch").click();
+  await expect(page.locator("#deleteHistory")).toHaveText("Delete 10 tests");
+  await page.evaluate(async () => {
+    const load = name => import(new URL(name + ".js", document.scripts[0].src));
+    const { state } = await load("state");
+    const { recordRunInHistory } = await load("history");
+    Object.assign(state, { completedAt: Date.now(), downloadResult: 777, uploadResult: 123 });
+    recordRunInHistory();
+  });
+  await expect(page.locator("#historyNotice")).toContainText("The saved tests changed");
+  await expect(page.locator("#deleteHistory")).toBeHidden();
+  await expect(page.getByRole("switch")).toBeChecked();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("openbyte-history")));
+  expect(saved).toHaveLength(10);
+  expect(saved[0].down).toBe(777);
 });
 
 test("blocked session storage keeps the completed test readable on a language change", async ({ page }) => {

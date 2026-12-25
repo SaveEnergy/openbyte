@@ -169,7 +169,11 @@ test("compares only completed tests on this device and removes changes on opt-ou
   await expect(page.locator(".result-secondary .comparison")).toBeVisible();
   await expect(page.locator(".results-extra .comparison").first()).toBeVisible();
   await page.locator(".preferences-trigger").click();
-  await page.locator("#historyPreference").uncheck();
+  await page.locator("#historyPreference").click();
+  await expect(page.locator("#historyConsequence")).toContainText("This result stays on screen.");
+  await page.getByRole("button", { name: "Delete 2 tests" }).click();
+  await expect(page.locator("#resultsState")).toBeVisible();
+  await expect(page.locator("#downloadResult")).not.toBeEmpty();
   await expect(page.locator(".comparison")).toHaveCount(0);
   await expect(page.locator("#historySection")).toBeHidden();
 });

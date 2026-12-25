@@ -66,16 +66,24 @@ saves a result on the server. Closing the preview clears **Include IPs**.
 The two address choices have separate links. Existing links remain unchanged.
 **Shared at** shows when a link was created.
 
-Turn on **Save recent results on this device** in Preferences to keep up to
-ten tests. The start screen shows the last saved test with its time and speeds.
+Open **Preferences** to preview **Light** or **Dark**. **System** follows your
+device and shows the current appearance. The panel adapts to the available
+space, keeping **Close** within reach when large text requires scrolling.
+
+Turn on **Save recent tests** in Preferences to keep up to ten tests in this
+browser. The start screen shows the last saved test with its time and speeds.
 Open **All tests** there or **Recent tests** on the results screen to see tests
 grouped by local date, times down to the second and speed trends. During a run
 or on the results screen, choose an earlier test with the time picker or
 arrows. Differences appear when the test finishes. Wide windows show history
 beside the measurements. The comparison uses displayed precision and hides
 unchanged values.
-Delete individual tests in the list or turn off history to clear all saved
-tests and comparisons across open tabs.
+
+Delete individual tests in the list or turn off **Save recent tests** to
+clear them all. If there are saved tests, Preferences shows the count and
+asks you to confirm. **Keep tests** leaves saving on. Confirming deletion
+clears local tests and comparisons across tabs. The current result and
+shared links stay available.
 
 Language and appearance choices also sync across tabs. Language changes wait
 for an active test to finish. The tab restores the completed measurements

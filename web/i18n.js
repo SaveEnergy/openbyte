@@ -91,7 +91,7 @@ function translateAriaLabels(root) {
   }
 }
 
-function syncLanguageControl(root) {
+function wireLanguageControl(root) {
   const control = root.querySelector("#languageSelect");
   if (!control) return;
   const systemOption = control.querySelector('option[value="auto"]');
@@ -101,13 +101,29 @@ function syncLanguageControl(root) {
     });
   }
   control.value = preference;
+  if (control.dataset.localeWired === "true") return;
+  control.dataset.localeWired = "true";
+  globalThis.addEventListener("storage", (event) => {
+    if (event.key === null || event.key === STORAGE_KEY) syncLanguagePreference();
+  });
+  control.addEventListener("change", () => {
+    const nextPreference = control.value;
+    if (
+      (nextPreference === "auto" || SUPPORTED_LOCALES.has(nextPreference)) &&
+      persistPreference(nextPreference)
+    ) {
+      syncLanguagePreference();
+      return;
+    }
+    control.value = preference;
+  });
 }
 
-function localizeDocument(root = document) {
+export function localizeDocument(root = document) {
   document.documentElement.lang = locale;
   translateText(root, "[data-i18n]", "i18n");
   translateAriaLabels(root);
-  syncLanguageControl(root);
+  wireLanguageControl(root);
 }
 
 function persistPreference(nextPreference) {
@@ -136,30 +152,8 @@ export function syncLanguagePreference() {
   }
 }
 
-function wireLanguageControl() {
-  const control = document.getElementById("languageSelect");
-  if (!control || control.dataset.localeWired === "true") return;
-  control.dataset.localeWired = "true";
-  control.value = preference;
-  globalThis.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === STORAGE_KEY) syncLanguagePreference();
-  });
-  control.addEventListener("change", () => {
-    const nextPreference = control.value;
-    if (
-      (nextPreference === "auto" || SUPPORTED_LOCALES.has(nextPreference)) &&
-      persistPreference(nextPreference)
-    ) {
-      syncLanguagePreference();
-      return;
-    }
-    control.value = preference;
-  });
-}
-
 function init() {
   localizeDocument();
-  wireLanguageControl();
 }
 
 if (document.readyState === "loading") {

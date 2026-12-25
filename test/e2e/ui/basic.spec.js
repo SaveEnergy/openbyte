@@ -133,7 +133,12 @@ test.describe("openByte UI", () => {
     await page.locator(".preferences-trigger").click();
     const preference = page.locator("#historyPreference");
     await expect(preference).toBeChecked();
-    await preference.uncheck();
+    await preference.click();
+    await expect(preference).toBeChecked();
+    await expect(page.getByRole("button", { name: "Keep tests" })).toBeFocused();
+    await expect(page.locator("#historyConsequence")).toHaveText("This deletes 1 saved test from this browser.");
+    await page.getByRole("button", { name: "Delete 1 test" }).click();
+    await expect(preference).not.toBeChecked();
     await expect(page.locator("#historySection")).toBeHidden();
     await expect(page.locator("#historyList .history-item")).toHaveCount(0);
     expect(

@@ -35,6 +35,9 @@ in Git history and pull requests, not release notes.
   shows their times and speed trends. Pick an earlier test to compare or
   remove a single entry. The comparison picker stays available during the run.
   Differences appear at completion and hide unchanged values.
+- Preferences preview light and dark appearances and show which one
+  **System** is using. The panel adapts to short windows and large text.
+  Turning off **Save recent tests** asks for confirmation if tests are saved.
 - Preferences sync across tabs. Changing language keeps the completed result
   and waits for an active test to finish.
 - The start screen shows server readiness and, when history is enabled,

@@ -2,32 +2,11 @@
 
 import { formatDateTime, t } from "./i18n.js";
 import { formatLatency, formatSpeedText, latencyDelta, renderSpeed, speedDelta } from "./presentation.js";
-import { isHistoryEnabled } from "./preferences.js";
+import {
+  isHistoryEnabled, isValidEntry, loadHistory, MAX_STORED_ENTRIES, saveHistory,
+} from "./history-store.js";
 import { elements, state } from "./state.js";
 import { computeBufferbloatGrade } from "./utils.js";
-
-const STORAGE_KEY = "openbyte-history";
-const MAX_STORED_ENTRIES = 10;
-
-function isValidEntry(entry) {
-  return (
-    entry !== null &&
-    typeof entry === "object" &&
-    Number.isFinite(entry.ts) && Number.isFinite(new Date(entry.ts).getTime()) &&
-    Number.isFinite(entry.down) && entry.down >= 0 &&
-    Number.isFinite(entry.up) && entry.up >= 0
-  );
-}
-
-function loadHistory() {
-  if (!isHistoryEnabled()) return [];
-  try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed.filter(isValidEntry).slice(0, MAX_STORED_ENTRIES) : [];
-  } catch {
-    return [];
-  }
-}
 
 function currentEntry() {
   const loaded = Math.max(state.downloadLatency, state.uploadLatency) || null;
@@ -47,7 +26,7 @@ export function recordRunInHistory() {
   if (!isHistoryEnabled() || !isValidEntry(entry)) return;
   try {
     const entries = [entry, ...loadHistory()].slice(0, MAX_STORED_ENTRIES);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    saveHistory(entries);
   } catch {
     // Storage unavailable: history is a convenience, ignore.
   }
@@ -214,8 +193,7 @@ function removeTest(entry, index) {
   if (target < 0) return;
   entries.splice(target, 1);
   try {
-    if (entries.length) localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
-    else localStorage.removeItem(STORAGE_KEY);
+    saveHistory(entries);
   } catch {
     const status = document.getElementById("historySummary");
     if (status) status.textContent = t("history.deleteFailed");
