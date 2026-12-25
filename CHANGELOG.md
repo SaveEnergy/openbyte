@@ -50,8 +50,10 @@ in Git history and pull requests, not release notes.
 - All themes keep download and upload in place through completion. A single
   line and percentage follow the run from ping through upload. Compact
   layouts prioritize Cancel over the live graph.
-- Live and shared results align idle and loaded latency bars and put the
-  change beside the latency heading.
+- Classic gives speeds more space on phones and keeps the direction arrows
+  in color. The progress bar fits between the phase and percentage when
+  space allows. Live and shared results group idle latency, loaded latency,
+  jitter and bufferbloat in two columns, with the change beside Latency.
 - Shared results omit public IP addresses by default. You can include
   them in the Share preview, which groups link and image actions. Closing
   the preview clears the choice. Only Share link or Copy link saves a result

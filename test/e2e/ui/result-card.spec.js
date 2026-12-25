@@ -249,7 +249,7 @@ test("native image sharing sends only the current preview without saving a link"
   })).toBeNull();
 });
 
-test("latency tracks share a scale, align with asymmetric deltas and hide missing measurements", async ({ page }) => {
+test("latency columns stay aligned with asymmetric changes and missing measurements", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#startBtn")).toBeEnabled();
   await page.evaluate(() => {
@@ -259,20 +259,23 @@ test("latency tracks share a scale, align with asymmetric deltas and hide missin
     ]));
   });
   await showResult(page);
-  const widths = () => page.locator(".latency-track").evaluateAll(tracks =>
-    tracks.map(track => track.firstElementChild.getBoundingClientRect().width / track.getBoundingClientRect().width));
-  const [idle, loaded] = await widths();
-  expect(idle).toBeCloseTo(12 / 51, 2);
-  expect(loaded).toBe(1);
-  await expect(page.locator("#latencyResult ~ .comparison")).toHaveText("-6 ms");
+  await expect(page.locator("#latencyResult + .comparison")).toHaveText("-6 ms");
+  await expect(page.locator("#loadedLatencyResult + .comparison")).toHaveCount(0);
   for (const width of [320, 390, 740, 1280]) {
     await page.setViewportSize({ width, height: 720 });
-    const [a, b] = await page.locator(".latency-track").evaluateAll(tracks =>
-      tracks.map(track => track.getBoundingClientRect().toJSON()));
-    expect(a.x).toBeCloseTo(b.x, 0);
-    expect(a.width).toBeCloseTo(b.width, 0);
-    expect(a.width).toBeGreaterThan(0);
-    expect(a.bottom).toBeLessThan(b.top);
+    const [idle, loaded, jitter, grade] = await page.locator(".latency-grid .extra-value")
+      .evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+    expect(idle.y).toBeCloseTo(loaded.y, 0);
+    expect(jitter.y).toBeCloseTo(grade.y, 0);
+    expect(idle.x).toBeCloseTo(jitter.x, 0);
+    expect(loaded.x).toBeCloseTo(grade.x, 0);
+    expect(idle.right).toBeLessThan(loaded.left);
+    const change = await page.locator("#latencyResult + .comparison").boundingBox();
+    expect(change.y + change.height).toBeLessThan(jitter.y);
+    if (width < 992) {
+      expect(idle.x).toBeCloseTo((await page.locator("#downloadResult").boundingBox()).x, 0);
+      expect(loaded.x).toBeCloseTo((await page.locator("#uploadResult").boundingBox()).x, 0);
+    }
   }
   await page.evaluate(async () => {
     const load = (name) => import(new URL(name + ".js", document.scripts[0].src));
@@ -280,8 +283,9 @@ test("latency tracks share a scale, align with asymmetric deltas and hide missin
     state.downloadLatency = state.uploadLatency = 0;
     (await load("ui")).showResults();
   });
-  await expect(page.locator(".latency-track:visible")).toHaveCount(0);
   await expect(page.locator("#loadedLatencyResult")).toHaveText("-");
+  await expect(page.locator("#latencyChangeResult")).toHaveText("—");
+  await expect(page.locator("#resultsAdvisory")).toBeHidden();
 });
 
 test("link-only share sheets leave Save PNG available", async ({ page }) => {

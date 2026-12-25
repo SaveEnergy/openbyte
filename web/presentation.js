@@ -131,14 +131,3 @@ export function formatLoadedLatencyAdvisory({ idleLatency, loadedLatency }) {
     ? t("result.loadedLatencyAdvisory")
     : "";
 }
-
-// Both tracks start at zero and use the larger reading as their shared maximum.
-export function renderLatencyTracks(idle, loaded, root = document) {
-  const valid = Boolean(computeBufferbloatGrade(idle, loaded));
-  for (const [id, value] of [["latencyResult", idle], ["loadedLatencyResult", loaded]]) {
-    const track = root.getElementById(id)?.nextElementSibling;
-    if (!track?.classList.contains("latency-track") || !track.firstElementChild) continue;
-    track.hidden = !valid;
-    if (valid) track.firstElementChild.style.width = (100 * value / Math.max(idle, loaded)) + "%";
-  }
-}

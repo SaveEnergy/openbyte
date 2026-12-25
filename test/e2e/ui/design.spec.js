@@ -54,6 +54,12 @@ test.describe("brand and localized layout", () => {
   }) => {
     await page.goto("/");
     await expect(page.locator(".current-intro")).toBeHidden();
+    await expect(page.locator(".preferences-trigger")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    for (const [direction, color] of [["primary", "rgb(0, 121, 107)"], ["secondary", "rgb(81, 83, 181)"]]) {
+      const card = page.locator(".result-" + direction);
+      await expect(card.locator(".result-icon")).toHaveCSS("color", color);
+      await expect(card.locator(".result-label")).toHaveCSS("color", "rgb(81, 94, 112)");
+    }
     const styles = await page.evaluate(() => {
       const root = getComputedStyle(document.documentElement);
       const read = (selector) => getComputedStyle(document.querySelector(selector));
@@ -552,6 +558,39 @@ test.describe("brand and localized layout", () => {
     await expect(page.locator("#cancelBtn")).toBeFocused();
     await page.locator("#cancelBtn").click();
     await expect(page.locator("#startBtn")).toBeEnabled();
+  });
+
+  test("progress fits between phase and percent or moves below them without covering Cancel", async ({ page }) => {
+    await page.goto("/");
+    await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      ui.showState("testing");
+      ui.setTestPhase("download");
+      ui.updateProgress(60);
+      await document.fonts.ready;
+    });
+    for (const [width, height, size, inline] of [
+      [390, 774, 100, true], [320, 568, 100, false],
+      [802, 390, 200, true], [568, 320, 200, false],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(size => { document.documentElement.style.fontSize = size + "%"; }, size);
+      const [phase, meter, percent, cancel] = await page.evaluate(() =>
+        ["testType", "progressMeter", "progressPercent", "cancelBtn"].map(id =>
+          document.getElementById(id).getBoundingClientRect().toJSON()),
+      );
+      expect(meter.width).toBeGreaterThan(0);
+      if (inline) {
+        expect(phase.right).toBeLessThan(meter.left);
+        expect(meter.right).toBeLessThan(percent.left);
+        expect(meter.top).toBeGreaterThanOrEqual(phase.top);
+        expect(meter.bottom).toBeLessThanOrEqual(phase.bottom);
+      } else {
+        expect(meter.top).toBeGreaterThan(Math.max(phase.bottom, percent.bottom));
+      }
+      expect(meter.bottom <= cancel.top || meter.right <= cancel.left).toBe(true);
+      await expect(page.locator("#cancelBtn")).toBeInViewport({ ratio: 1 });
+    }
   });
 
   test("one progress line spans every phase and reset clears both readings", async ({ page }) => {

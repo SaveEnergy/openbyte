@@ -11,7 +11,6 @@ import {
   formatJitter,
   formatLatency,
   formatLatencyChange,
-  renderLatencyTracks,
   formatLoadedLatencyAdvisory,
   formatSpeed,
   renderIPv6,
@@ -90,7 +89,6 @@ function renderBufferbloatBadge(el, grade) {
 
 function renderAdvisory(d) {
   const advisoryEl = document.getElementById("resultsAdvisory");
-  renderLatencyTracks(d.latency_ms, d.loaded_latency_ms);
   const advisory = formatLoadedLatencyAdvisory({
     idleLatency: d.latency_ms,
     loadedLatency: d.loaded_latency_ms,

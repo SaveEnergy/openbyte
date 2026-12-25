@@ -2,7 +2,7 @@ import "../theme.js";
 import { createSettingsEditor } from "./settings.js";
 import { createLogoEditor } from "./logos.js";
 import { t } from "../i18n.js";
-import { formatLatency, formatLatencyChange, positionReadings, renderProgress, renderSpeed, renderIPv6, renderLatencyTracks } from "../presentation.js";
+import { formatLatency, formatLatencyChange, positionReadings, renderProgress, renderSpeed, renderIPv6 } from "../presentation.js";
 
 const $ = (id) => document.getElementById(id);
 const de = document.documentElement.lang === "de";
@@ -162,7 +162,6 @@ function preparePreview(html, preloaded) {
   set("jitterResult", formatLatency(1.6));
   set("loadedLatencyResult", formatLatency(21.2));
   set("latencyChangeResult", formatLatencyChange(12.4, 21.2));
-  renderLatencyTracks(12.4, 21.2, preview);
   set("bufferbloatResult", "A");
   app.querySelector("#shareBtn").classList.remove("hidden");
   // Canvas shows fallback content in a scriptless frame. Use a static sample.

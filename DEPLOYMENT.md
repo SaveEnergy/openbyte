@@ -184,8 +184,8 @@ again and review the new values before retrying. For compatibility, a
 
 ### Theme studio
 
-Classic is the default. Orbit uses a luminous dial, Bloom changes shape for
-each phase, and Current pairs a ribbon with three progress bars. All designs let
+Classic is the default. Orbit uses a luminous dial, Bloom uses a wave for
+progress, and Current carries a ribbon across the readings. All designs let
 visitors choose a color for their result card. The link carries that choice
 in its fragment. Changing color alone does not save another result.
 

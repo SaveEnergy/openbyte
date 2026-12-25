@@ -17,12 +17,10 @@ Their decorative transitions run only when the measurement phase changes
 and respect reduced motion. The instrument has no continuous rendering loop.
 
 `speedtest.js` coalesces speed and progress updates into one 100 ms tick.
-The dial uses the SVG arc length directly. Bloom clips a wave against the
-same whole-test progress. Current fills a segment per phase.
-`ui.js` limits progress style writes to the instrument, the theme indicator
-and the active phase step. It updates the visually hidden `#progressMeter`
-in 5% increments with `contain: strict` and caches sparkline dimensions,
-stroke colors and gradients while measuring before style writes.
+All designs use the same native progress bar and percentage for the whole
+test. CSS places the bar between the phase and percentage or below them
+in narrow windows. Bloom clips the bar to a wave. `ui.js` caches sparkline
+dimensions, stroke colors and gradients.
 
 The first stream of each ramp and measurement window starts on a microtask.
 This avoids browser delays on nested zero-length timers. Later streams

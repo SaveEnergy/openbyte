@@ -180,7 +180,7 @@ function renderComparison(current, previous, live) {
   for (const { id, text } of notes) {
     const value = section.querySelector("#" + id);
     if (!value) continue;
-    const target = value.closest(".reading") || value.parentElement.querySelector(".latency-track") || value;
+    const target = value.closest(".reading") || value;
     target.after(node("span", "comparison", text));
   }
 }

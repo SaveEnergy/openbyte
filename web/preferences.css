@@ -81,10 +81,11 @@
     grid-area: tools;
     border: 0;
     border-radius: 50%;
-    background: var(--soft);
+    background: transparent;
     color: var(--text-primary);
   }
   .header .preferences-trigger:hover {
+    background: var(--soft);
     color: var(--accent-primary);
   }
 }

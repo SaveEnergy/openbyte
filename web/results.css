@@ -132,14 +132,13 @@
   margin-top: var(--space-xs);
 }
 
-/* Shared and local results use one scale and aligned numeric columns. */
+/* Keep the same reading order and column starts on local and shared results. */
 .results-extra {
   width: 100%;
-  padding-block: 16px;
-  border-block: 1px solid var(--rule);
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
 }
 .latency-heading,
-.latency-details,
 .extra-stat {
   display: flex;
   align-items: baseline;
@@ -148,22 +147,18 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.latency-heading,
-.latency-details {
-  justify-content: space-between;
-}
 .latency-title {
   color: var(--text-primary);
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 570;
   letter-spacing: -.02em;
 }
 .extra-label {
-  font-size: .86rem;
+  font-size: .875rem;
   color: var(--text-secondary);
 }
 .extra-value {
-  font: 600 1.04rem/1.28 var(--font-body);
+  font: 565 1.13rem/1.25 var(--font-body);
   font-variant-numeric: tabular-nums;
   letter-spacing: -.025em;
   color: var(--text-primary);
@@ -171,60 +166,37 @@
 .latency-heading .extra-stat {
   margin-inline-start: auto;
   justify-content: flex-end;
+  column-gap: 6px;
 }
-.latency-rows {
+.latency-heading .extra-value {
+  font-size: .92rem;
+  font-weight: 550;
+}
+.latency-grid {
   display: grid;
-  grid-template-columns: fit-content(36%) minmax(0, 1fr) fit-content(40%);
-  gap: 10px 14px;
-  margin-block: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 14px;
+  gap: 14px var(--column-gap, 16px);
 }
-.latency-rows .extra-stat {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  gap: 2px 14px;
+.latency-grid .extra-stat {
+  flex-flow: column;
+  align-items: flex-start;
+  gap: 3px;
 }
-.latency-rows .extra-value {
-  grid-area: 1 / 3;
-  text-align: end;
-}
-.latency-rows .latency-track {
-  grid-area: 1 / 2;
-}
-.latency-rows .comparison {
-  grid-column: 2 / -1;
-  text-align: end;
-}
-.latency-details {
-  border-top: 1px solid var(--rule);
-  padding-top: 13px;
-}
-.latency-details .extra-stat .bb-badge {
-  background: transparent;
-  padding: 0;
-  font-size: 1.04rem;
-}
-@container aligned (max-width: 34em) {
-  .latency-details .comparison {
-    flex-basis: 100%;
+@container aligned (width < 12em) {
+  .latency-grid {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
   }
-}
-@container aligned (max-width: 19em) {
-  .latency-rows {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .latency-rows .extra-value { grid-column: 2; }
-  .latency-rows .latency-track {
-    grid-area: 2 / 1 / 3 / -1;
-    margin-block: 6px;
-  }
-  .latency-rows .comparison { grid-column: 1 / -1; }
-  .latency-details .extra-stat {
-    flex: 1 0 100%;
+  .latency-grid .extra-stat {
+    flex-flow: row wrap;
+    align-items: baseline;
     justify-content: space-between;
   }
-  .latency-details .comparison { text-align: end; }
+  .latency-grid .comparison {
+    flex-basis: 100%;
+    text-align: end;
+  }
 }
 
 .detail-grid {
@@ -382,34 +354,4 @@
     padding-block: var(--space-sm);
   }
 
-}
-
-.latency-track {
-  width: 100%;
-  height: 5px;
-  margin-block: 3px;
-  border-radius: 5px;
-  background: var(--rule, var(--bg-hover));
-}
-.latency-track > span {
-  position: relative;
-  display: block;
-  height: 100%;
-  background: var(--download-color);
-  border-radius: inherit;
-}
-.latency-track > span::after {
-  content: "";
-  position: absolute;
-  right: -5px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: inherit;
-}
-#loadedLatencyResult + .latency-track > span { background: var(--upload-color); }
-@media (forced-colors: active) {
-  .latency-track > span { background: CanvasText; forced-color-adjust: none; }
 }

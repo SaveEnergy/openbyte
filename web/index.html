@@ -199,11 +199,11 @@
           <div class="live-meter">
             <div class="live-heading">
               <strong id="testType" role="status"></strong>
+              <progress id="progressMeter" max="100" value="0"
+                data-i18n-aria-label="test.progressAria"
+                aria-label="Network measurement in progress"></progress>
               <span id="progressPercent" aria-hidden="true"></span>
             </div>
-            <progress id="progressMeter" max="100" value="0"
-              data-i18n-aria-label="test.progressAria"
-              aria-label="Network measurement in progress"></progress>
             <canvas class="speed-sparkline" id="speedSparkline" width="280"
               height="80" aria-hidden="true"></canvas>
             <div class="live-actions">
@@ -277,23 +277,19 @@
                   <span class="extra-value" id="latencyChangeResult">—</span>
                 </div>
               </div>
-              <div class="latency-rows">
+              <div class="latency-grid">
                 <div class="extra-stat">
                   <span class="extra-label" data-i18n="metric.idleLatency"
                     >Idle</span
                   >
                   <span class="extra-value" id="latencyResult">0 ms</span>
-                  <span class="latency-track" aria-hidden="true" hidden><span></span></span>
                 </div>
                 <div class="extra-stat">
                   <span class="extra-label" data-i18n="metric.loadedLatency"
                     >Under load</span
                   >
                   <span class="extra-value" id="loadedLatencyResult">0 ms</span>
-                  <span class="latency-track" aria-hidden="true" hidden><span></span></span>
                 </div>
-              </div>
-              <div class="latency-details">
                 <div class="extra-stat">
                   <span class="extra-label" data-i18n="metric.jitter">Jitter</span>
                   <span class="extra-value" id="jitterResult">0 ms</span>

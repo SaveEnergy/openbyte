@@ -6,7 +6,6 @@ import {
   formatJitter,
   formatLatency,
   formatLatencyChange,
-  renderLatencyTracks,
   formatLoadedLatencyAdvisory,
   renderSpeed,
   formatSpeedText,
@@ -32,7 +31,6 @@ function renderBufferbloat(grade) {
 }
 
 function renderAdvisory(loadedLatency) {
-  renderLatencyTracks(state.latencyResult, loadedLatency);
   const advisory = formatLoadedLatencyAdvisory({
     idleLatency: state.latencyResult,
     loadedLatency,

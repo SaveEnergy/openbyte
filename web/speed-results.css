@@ -51,25 +51,16 @@
   display: none;
 }
 
-.bb-badge {
-  padding: 0 var(--space-sm);
-  border-radius: 8px;
-  font-weight: 600;
-}
-
 .bb-badge.bb-good {
   color: var(--success);
-  background: var(--success-soft);
 }
 
 .bb-badge.bb-mid {
   color: var(--warning);
-  background: rgba(254, 202, 87, 0.12);
 }
 
 .bb-badge.bb-bad {
   color: var(--error);
-  background: rgba(255, 107, 107, 0.12);
 }
 
 .speed-section details {

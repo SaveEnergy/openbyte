@@ -116,7 +116,7 @@
     padding-block: 12px;
   }
   .results-view .app .main {
-    padding-top: clamp(10px, 1.9dvh, 18px);
+    padding-top: clamp(18px, 3.8dvh, 36px);
     padding-bottom: 0;
   }
   .results-view .app .header {
@@ -192,7 +192,7 @@
     max-width: none;
     gap: var(--column-gap);
     margin: 0;
-    padding-block-end: var(--space);
+    padding-block-end: clamp(20px, 3.8dvh, 36px);
   }
   .results-main .result-card {
     min-width: 0;
@@ -214,11 +214,11 @@
     grid-column: 1/-1;
     grid-row: 1;
     display: flex;
-    gap: 7px;
+    gap: 5px;
     align-items: center;
-    color: inherit;
+    color: var(--text-secondary);
     text-transform: none;
-    font-weight: 600;
+    font-weight: 520;
     letter-spacing: -0.012em;
     font-size: 1rem;
   }
@@ -226,13 +226,14 @@
     flex: none;
     width: 1.16em;
     height: 1.16em;
-    stroke-width: 2.5;
+    stroke-width: 2.2;
+    margin-inline-start: -.13em;
   }
   .result-card .result-value {
     margin: 0;
-    font: 600 clamp(2rem, calc(9.4cqw + 0.24rem), 4.4rem)/1.07 var(--font-body);
+    font: 550 clamp(2rem, calc(9.4cqw + 0.24rem), 4.4rem)/1.07 var(--font-body);
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.058em;
+    letter-spacing: -.052em;
     color: var(--text-primary);
     min-width: 0;
   }
@@ -245,7 +246,7 @@
     margin-top: 8px;
   }
   .result-card .result-unit {
-    font-weight: 500;
+    font-weight: 450;
     letter-spacing: -0.01em;
     color: var(--text-secondary);
     font-size: clamp(0.8125rem, 2.6cqw, 1rem);
@@ -299,9 +300,10 @@
   }
   .app .results-advisory {
     max-width: none;
-    margin: 16px 0 0;
+    margin: 19px 0 0;
     font-size: 0.875rem;
-    color: var(--text-primary);
+    color: var(--text-secondary);
+    text-wrap: balance;
   }
   .app .result-meta {
     margin-top: var(--space);
@@ -312,8 +314,8 @@
   }
   .app #resultsState .results-actions {
     width: 100%;
-    gap: 10px;
-    margin-block: 18px var(--space);
+    gap: 12px;
+    margin-block: 24px;
     justify-content: flex-start;
     flex-wrap: wrap;
   }
@@ -324,7 +326,7 @@
     min-height: 46px;
     padding: 10px 20px;
     flex: 0 1 auto;
-    border-radius: 30px;
+    border-radius: 14px;
     font: 600 0.94rem/1.2 var(--font-body);
     display: flex;
     align-items: center;
@@ -344,11 +346,22 @@
     filter: brightness(1.09);
   }
   .app #resultsState .results-actions button {
-    flex: 1 0 auto;
+    flex: 1 0 0;
+    min-width: max-content;
+    max-width: 100%;
+    min-height: 48px;
+    line-height: 1.3;
     padding-inline: 10px;
+    overflow-wrap: anywhere;
   }
-  .app #resultsState .results-actions .restart-btn {
-    flex-grow: 1.38;
+  /* Let longer translations use the available row before stacking. */
+  @container aligned (width < 23em) {
+    .app #resultsState .results-actions { gap: 8px; }
+    .app #resultsState .results-actions button {
+      flex-basis: auto;
+      min-width: 0;
+    }
+    .app #resultsState .results-actions .restart-btn { flex-grow: 1.26; }
   }
   @container aligned (max-width: 24em) {
     .app #resultsState .results-actions button {
@@ -365,18 +378,20 @@
     max-width: none;
     margin: 0;
     width: 100%;
-    border-top: 1px solid var(--rule);
     padding: 0;
+  }
+  .app .speed-section .stats-help {
+    border-top: 1px solid var(--rule);
   }
   .app .speed-section details summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 52px;
-    font-weight: 500;
-    font-size: 0.9375rem;
-    color: var(--text-primary);
+    min-height: 48px;
+    font-weight: 470;
+    font-size: .90625rem;
+    color: var(--text-secondary);
     cursor: pointer;
     line-height: 1.35;
     text-align: start;
@@ -390,8 +405,8 @@
   .speed-section summary:after {
     content: "";
     display: block;
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
     flex-shrink: 0;
     margin-inline-end: 6px;
     border-bottom: 1.8px solid var(--text-secondary);
@@ -402,7 +417,7 @@
     transform: rotate(45deg);
   }
   .app .speed-section details summary:hover {
-    color: var(--download-color);
+    color: var(--text-primary);
   }
   .app .stats-help-list,
   .app .addresses .detail-grid {
@@ -510,15 +525,9 @@
     justify-content: center;
     align-items: center;
     gap: 4px;
-  }
-  .app .start-btn {
     border: 0;
     box-shadow: none;
-    background: radial-gradient(
-      circle at center,
-      color-mix(in srgb, var(--download-color) 12%, transparent),
-      transparent 68%
-    );
+    background: none;
   }
   .app .start-btn:enabled:hover {
     transform: scale(1.025);
@@ -544,8 +553,8 @@
   .start-btn-hint strong {
     display: block;
     font-size: 1.125rem;
-    font-weight: 600;
-    color: var(--text-primary);
+    font-weight: 500;
+    color: var(--text-secondary);
   }
   .app .start-btn-text {
     font-size: min(calc(var(--dial) * 0.27), 4.6rem);
@@ -578,6 +587,7 @@
     color: var(--text-primary);
     margin: 0;
   }
+  .app .public-ip-title { font-weight: 540; }
   @media (max-height: 650px) {
     .app {
       --space: 14px;
@@ -753,7 +763,6 @@
 :is(#testingState, #resultsState) .result-value {
   font-size: min(30cqw, 5rem);
   line-height: 1.04;
-  letter-spacing: -.052em;
   white-space: nowrap;
 }
 .result-headline .result-unit {
@@ -763,6 +772,7 @@
 }
 @container aligned (max-width: 19em) {
   .app .result-headline .results-main { gap: 12px; }
+  .latency-grid { column-gap: 12px; }
   .app .result-headline .reading { gap: 0; margin: 0; }
   :is(#testingState, #resultsState) .result-value { font-size: clamp(1.7rem, 12.5cqw, 2.4rem); }
   .result-headline .result-unit { font-size: .8rem; }
@@ -778,6 +788,16 @@
   }
   .app .result-headline .result-card:has(.live-trace, .result-trace) .reading {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Shared column starts for the speeds, latency and actions in portrait. */
+@media (min-height: 561px) {
+  @container aligned (19em < width < 32em) {
+    :is(#testingState, #resultsState, #resultView) { --column-gap: 16px; }
+    :is(#testingState, #resultsState) .result-value { font-size: 32cqw; }
+  }
+  @container aligned (23em <= width < 62em) {
+    .app #resultsState .results-actions { gap: var(--column-gap); }
   }
 }
 @container aligned (min-width: 690px) {
@@ -805,12 +825,10 @@
     align-items: start;
   }
   #resultsState .readings { grid-column: 1 / -1; }
-  .app #resultsState .results-extra { border-bottom: 0; }
-  .app #resultsState .results-advisory { margin-top: 0; }
   .app #resultsState .results-actions {
     margin: 0;
     border-top: 1px solid var(--rule);
-    padding-block: 16px;
+    padding-block: 20px;
   }
   #cardPanel:not([hidden]) + #historySlot { display: none; }
   #historySlot #historySection { border-top: 0; }
@@ -821,13 +839,12 @@
 }
 @media (max-height: 650px) {
   .app .results-main { margin-bottom: 0; padding-bottom: 12px; }
-  .app #resultsState .results-extra { padding-block: 12px; margin-bottom: 0; }
+  .app .results-extra { padding-top: 12px; }
   @container aligned (width < 62em) {
-    .app #resultsState .results-actions { margin-top: 12px; }
+    .app #resultsState .results-actions { margin-block: 12px var(--space); }
   }
   .app #resultsState .results-advisory { margin: 9px 0 0; }
-  .latency-rows { margin-block: 8px; row-gap: 6px; }
-  .latency-details { padding-top: 8px; }
+  .latency-grid { margin-top: 8px; row-gap: 8px; }
   #comparisonPicker:not([hidden]) { margin-bottom: 10px; padding-bottom: 6px; }
 }
 /* In a short window, put latency alongside the speeds. */
@@ -861,9 +878,12 @@
     .app :is(#resultsState, #testingState) .result-label { font-size: .85rem; }
     .app #resultsState .result-card .comparison { flex-basis: 100%; text-align: end; }
     .app #resultsState .results-extra { grid-area: 1 / 2; border: 0; padding-block: 0; }
+    .latency-grid { gap: 6px 12px; margin-top: 6px; }
+    .latency-grid .extra-stat { gap: 0; }
+    .latency-grid .extra-value { font-size: 1rem; }
     .app #resultsState .results-advisory { grid-area: 2 / 2; margin: 0; font-size: .83rem; }
     .app #resultsState .results-actions { grid-area: 2 / 1; margin: 0; gap: 8px; }
-    .app #resultsState .results-actions button { padding-inline: 8px; font-size: .86rem; flex-grow: 1; }
+    .app #resultsState .results-actions button { padding-inline: 8px; font-size: .86rem; }
     #comparisonPicker:not([hidden]) { margin-bottom: 5px; padding-bottom: 4px; }
   }
   @container aligned (min-width: 33.5em) and (width < 39em) {
@@ -876,26 +896,31 @@
 #testingState { --instrument-color: var(--accent-primary); }
 #testingState[data-phase="download"] { --instrument-color: var(--download-color); }
 #testingState[data-phase="upload"] { --instrument-color: var(--upload-color); }
-.live-meter {
-  border-top: 1px solid var(--rule);
-  padding-block-start: var(--space);
+.live-meter { padding-top: 6px; }
+.live-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  font-size: 1rem;
+  letter-spacing: -.015em;
 }
-.live-heading, .live-actions, .live-latency {
+.live-actions, .live-latency {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
 }
-.live-heading { font-size: 1rem; letter-spacing: -.015em; }
 #testType { color: var(--instrument-color); font-weight: 600; }
 #progressPercent, .live-latency { color: var(--text-secondary); }
+#progressPercent { min-width: 4ch; text-align: end; }
 #progressMeter {
   display: block;
   appearance: none;
   width: 100%;
-  height: 6px;
-  margin-top: 12px;
+  min-width: 0;
+  height: 4px;
   border: 0;
   border-radius: 6px;
   overflow: hidden;
@@ -909,7 +934,7 @@
   display: block;
   width: 100%;
   height: clamp(64px, 13dvh, 118px);
-  margin: 14px 0 var(--space);
+  margin: 22px 0 8px;
 }
 #testingState[data-phase="ping"] .speed-sparkline { visibility: hidden; }
 /* Opt-in traces take the place of the single canvas during measurement. */
@@ -923,7 +948,7 @@
 }
 #testingState:has(.live-trace) .speed-sparkline { display: none; }
 #testingState:has(.live-trace) .live-actions { margin-top: var(--space); }
-.live-actions { padding-top: 16px; border-top: 1px solid var(--rule); }
+.live-actions { padding-top: 12px; }
 .live-latency { font-size: .94rem; }
 #liveLatency { color: var(--text-primary); font-weight: 600; }
 .app .cancel-btn { cursor: pointer; min-width: 7rem; }
@@ -931,6 +956,18 @@
   .live-latency { flex-basis: 100%; }
   .live-actions #cancelBtn { flex: 1; }
   .live-heading { font-size: .94rem; }
+}
+/* Let the meter take a full second row when the label and percent need room. */
+@container aligned (width < 21em) {
+  .live-meter { padding-top: var(--space); }
+  .live-heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 12px;
+  }
+  #testType { justify-self: start; }
+  #progressPercent { min-width: 0; }
+  #progressMeter { grid-area: 2 / 1 / 3 / -1; }
+  .speed-sparkline { margin: 14px 0 var(--space); }
 }
 @media (max-height: 560px) {
   @container aligned (width < 33.5em) {
@@ -945,7 +982,6 @@
     }
   }
   @container aligned (min-width: 33.5em) {
-    .live-meter { border-top: 0; padding-top: 0; }
     .speed-sparkline { height: 58px; }
   }
 }
@@ -954,14 +990,17 @@
   :is(#testingState, #resultsState) .result-value { font-size: min(30cqw, 1.45rem); }
   .result-headline .result-unit { font-size: .75rem; }
   .speed-sparkline { display: none; }
-  .live-actions { border: 0; padding: 0; margin-top: 12px; }
   .live-latency { font-size: .85rem; }
-  #progressMeter { margin-top: 8px; }
   @container aligned (min-width: 16em) and (width < 33.5em) {
     .app :is(#resultsState, #testingState) .results-main {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
     }
+    #resultsState .latency-grid { column-gap: 12px; }
+    .live-heading { font-size: .9rem; }
+    .live-actions #cancelBtn { min-width: 0; }
+  }
+  @container aligned (min-width: 16em) and (width < 21em) {
     .live-meter {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -969,11 +1008,9 @@
       padding-top: 4px;
       align-items: center;
     }
-    #progressMeter { grid-area: 2 / 1; margin: 0; }
     .live-actions { display: contents; }
-    .live-actions #cancelBtn { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
+    .live-actions #cancelBtn { grid-area: 1 / 2; }
     .live-latency { grid-column: 1 / -1; justify-content: start; }
-    .live-heading { font-size: .9rem; }
   }
 }
 @container aligned (max-width: 19em) {
@@ -981,8 +1018,8 @@
 }
 @container aligned (max-width: 16em) {
   .live-meter { padding-top: 6px; }
-  #progressMeter { margin-top: 8px; }
-  .live-actions, #testingState:has(.live-trace) .live-actions { border: 0; padding: 0; margin-top: 6px; }
+  .live-heading { row-gap: 8px; }
+  .live-actions, #testingState:has(.live-trace) .live-actions { padding: 0; margin-top: 6px; }
   .live-actions #cancelBtn { order: -1; min-width: 100%; padding-inline: .5em; }
 }
 

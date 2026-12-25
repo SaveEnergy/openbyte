@@ -442,12 +442,16 @@ test.describe("openByte UI", () => {
     await expect(page.locator("#loadedLatencyResult")).toHaveText("80.4 ms");
     await expect(page.locator("#bufferbloatResult")).toHaveText("D");
     await expect(page.locator("#latencyChangeResult")).toHaveText("+68.1 ms");
-    await expect(page.locator(".latency-track:visible")).toHaveCount(2);
-    const trackWidths = await page.locator(".latency-track > span").evaluateAll(
-      bars => bars.map(bar => parseFloat(bar.style.width)),
-    );
-    expect(trackWidths[0]).toBeCloseTo(100 * 12.3 / 80.4, 2);
-    expect(trackWidths[1]).toBe(100);
+    await expect(page.locator("#latencyResult")).toHaveText("12.3 ms");
+    await expect(page.locator("#jitterResult")).toHaveText("1.2 ms");
+    for (const [speed, first, second] of [
+      ["#downloadResult", "#latencyResult", "#jitterResult"],
+      ["#uploadResult", "#loadedLatencyResult", "#bufferbloatResult"],
+    ]) {
+      const { x } = await page.locator(speed).boundingBox();
+      expect((await page.locator(first).boundingBox()).x).toBeCloseTo(x, 0);
+      expect((await page.locator(second).boundingBox()).x).toBeCloseTo(x, 0);
+    }
     await expect(page.locator("#resultsAdvisory")).toHaveText(
       "Calls and games may lag when the connection is busy.",
     );
