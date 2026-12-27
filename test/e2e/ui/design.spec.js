@@ -244,8 +244,8 @@ test.describe("brand and localized layout", () => {
       ui.setTestPhase("download");
       await document.fonts.ready;
     });
-    await expect(page.locator(".live-trace")).toHaveCount(0);
-    for (const [width, height, size] of [[375, 580, 100], [320, 568, 200], [740, 360, 135], [1080, 680, 100]]) {
+    await expect(page.locator(".live-trace")).toHaveCount(2);
+    for (const [width, height, size] of [[375, 580, 100], [320, 568, 200], [390, 774, 135], [390, 774, 200], [740, 360, 135], [1080, 680, 100]]) {
       await page.setViewportSize({ width, height });
       const readings = await page.evaluate(async size => {
         document.documentElement.style.fontSize = size + "%";
@@ -452,9 +452,27 @@ test.describe("brand and localized layout", () => {
     }
   });
 
-  test("opt-in graphs share a speed scale through the handoff and completion", async ({ page }) => {
+  test("traces=0 keeps a single live graph and omits completed graphs", async ({ page }) => {
+    await page.goto("/?traces=0");
+    await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      ui.showState("testing");
+      for (const phase of ["download", "upload"]) {
+        ui.setTestPhase(phase);
+        ui.updateSpeed(40, phase);
+        ui.updateSpeed(80, phase);
+        ui.updateProgress(100);
+      }
+    });
+    await expect(page.locator("#speedSparkline")).toBeVisible();
+    await expect(page.locator(".live-trace")).toHaveCount(0);
+    await showSyntheticResult(page);
+    await expect(page.locator(".result-trace")).toHaveCount(0);
+  });
+
+  test("default graphs share a speed scale through the handoff and completion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/?traces=1");
+    await page.goto("/");
     await page.evaluate(async () => {
       const ui = await import(new URL("ui.js", document.scripts[0].src));
       ui.showState("testing");
@@ -468,6 +486,7 @@ test.describe("brand and localized layout", () => {
       ui.updateProgress(50);
     });
     await expect(page.locator("#speedSparkline")).toBeHidden();
+    await expect(page.locator('.live-trace[aria-hidden="true"]')).toHaveCount(2);
     const live = page.locator(".live-trace path:last-child");
     const geometry = () => live.evaluateAll(lines => lines.map(line => {
       const first = line.getPointAtLength(0);
@@ -504,6 +523,8 @@ test.describe("brand and localized layout", () => {
     await expect(live).toHaveCount(0);
     const lines = page.locator(".result-trace path:last-child");
     await expect(lines).toHaveCount(2);
+    await expect(page.getByRole("img", { name: /Download-Verlauf.*40,0 Mbps.*320,0 Mbps/ })).toBeVisible();
+    await expect(page.getByRole("img", { name: /Upload-Verlauf.*40,0 Mbps.*640,0 Mbps/ })).toBeVisible();
     const [download, upload] = await lines.evaluateAll((paths) =>
       paths.map((path) => ({
         start: path.getPointAtLength(0).y,
@@ -513,6 +534,15 @@ test.describe("brand and localized layout", () => {
     expect(download.start).toBe(upload.start);
     expect(download.end).toBeLessThan(upload.end);
 
+    await page.setViewportSize({ width: 390, height: 774 });
+    const digitSize = size => page.locator("#downloadResult").evaluate((el, scale) => {
+      document.documentElement.style.fontSize = scale + "%";
+      return parseFloat(getComputedStyle(el).fontSize);
+    }, size);
+    const normal = await digitSize(100);
+    expect(await digitSize(135)).toBeGreaterThanOrEqual(normal);
+    expect(await digitSize(200)).toBeGreaterThanOrEqual(normal);
+
     await page.setViewportSize({ width: 320, height: 568 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
     for (const card of await page.locator(".result-card:has(.result-trace)").all()) {
@@ -520,6 +550,13 @@ test.describe("brand and localized layout", () => {
       const trace = await card.locator(".result-trace").boundingBox();
       expect(trace.width).toBeGreaterThan(0);
       expect(trace.x).toBeGreaterThanOrEqual(reading.x + reading.width);
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    for (const card of await page.locator(".result-card:has(.result-trace)").all()) {
+      const reading = await card.locator(".reading").boundingBox();
+      const trace = await card.locator(".result-trace").boundingBox();
+      expect(trace.y + trace.height).toBeLessThanOrEqual(reading.y);
+      expect(reading.width).toBeCloseTo((await card.boundingBox()).width, 0);
     }
   });
 

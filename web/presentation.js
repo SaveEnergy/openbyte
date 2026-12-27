@@ -50,6 +50,44 @@ export function renderSpeed(number, speed) {
   if (label?.classList.contains("result-unit") && label.textContent !== unit) label.textContent = unit;
 }
 
+// SVG responds to resizes and palette changes without layout reads on each tick.
+export function createTrace(value, className) {
+  const card = value?.closest?.(".result-card");
+  if (!card) return;
+  const svg = card.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add(className);
+  if (className === "live-trace") svg.setAttribute("aria-hidden", "true");
+  else svg.setAttribute("role", "img");
+  svg.setAttribute("viewBox", "0 0 240 60");
+  svg.setAttribute("preserveAspectRatio", "none");
+  const line = card.ownerDocument.createElementNS(svg.namespaceURI, "path");
+  svg.append(line.cloneNode(), line);
+  card.append(svg);
+  return svg;
+}
+
+export function drawTrace(svg, samples, peak, progress = 100) {
+  if (!svg || !samples.length || peak <= 0) return;
+  const width = 240 * Math.max(0, Math.min(1, progress / 100));
+  const points = samples.map((value, i) => {
+    const x = samples.length === 1 ? width : (width * i) / (samples.length - 1);
+    return x.toFixed(2) + " " + (58 - (value / peak) * 55).toFixed(2);
+  });
+  const path = "M" + points.join("L");
+  svg.lastElementChild.setAttribute("d", path);
+  // A round stroke marks the live endpoint. Only completed results get a fill.
+  if (svg.classList.contains("live-trace")) {
+    svg.firstElementChild.setAttribute("d", "M" + points.at(-1) + "h0");
+    return;
+  }
+  svg.firstElementChild.setAttribute("d", path + "V60H0Z");
+  svg.setAttribute("aria-label", t("result.traceRange", {
+    direction: t(svg.closest(".result-primary") ? "result.download" : "result.upload"),
+    low: formatSpeedText(Math.min(...samples)),
+    high: formatSpeedText(Math.max(...samples)),
+  }));
+}
+
 const phaseBounds = { ping: [0, 10], download: [10, 55], upload: [55, 100] };
 
 export function renderProgress(meter, label, phase, percent) {

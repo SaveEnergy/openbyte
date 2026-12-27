@@ -2,7 +2,7 @@
 
 import { elements, TEST_CONFIG } from "./state.js";
 import { formatNumber, t } from "./i18n.js";
-import { positionReadings, renderProgress, renderSpeed } from "./presentation.js";
+import { createTrace, drawTrace, positionReadings, renderProgress, renderSpeed } from "./presentation.js";
 import { enterResults } from "./ui-results.js";
 import { renderHistory } from "./history.js";
 
@@ -51,9 +51,9 @@ const sparkline = {
   shadeHeight: 0,
   observer: null,
 };
-// In URL mode only, keep the download samples for a shared scale during upload.
+// Keep the single live sparkline available via ?traces=0.
 const showTraces =
-  new URLSearchParams(globalThis.location?.search).get("traces") === "1";
+  new URLSearchParams(globalThis.location?.search).get("traces") !== "0";
 let downloadTrace;
 let liveTraces;
 
@@ -308,36 +308,6 @@ export function showResults() {
   }
   downloadTrace = null;
   sparkline.samples = [];
-}
-
-// SVG responds to resizes and palette changes without layout reads on each tick.
-function createTrace(value, className) {
-  const card = value?.closest?.(".result-card");
-  if (!card) return;
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.classList.add(className);
-  svg.setAttribute("aria-hidden", "true");
-  svg.setAttribute("viewBox", "0 0 240 60");
-  svg.setAttribute("preserveAspectRatio", "none");
-  const line = document.createElementNS(svg.namespaceURI, "path");
-  svg.append(line.cloneNode(), line);
-  card.append(svg);
-  return svg;
-}
-
-function drawTrace(svg, samples, peak, progress = 100) {
-  if (!svg || !samples.length || peak <= 0) return;
-  const width = 240 * Math.max(0, Math.min(1, progress / 100));
-  const points = samples.map((value, i) => {
-    const x = samples.length === 1 ? width : (width * i) / (samples.length - 1);
-    return x.toFixed(2) + " " + (58 - (value / peak) * 55).toFixed(2);
-  });
-  const path = "M" + points.join("L");
-  svg.lastElementChild.setAttribute("d", path);
-  // A round stroke marks the live endpoint. Only completed results get a fill.
-  svg.firstElementChild.setAttribute("d", svg.classList.contains("live-trace")
-    ? "M" + points.at(-1) + "h0"
-    : path + "V60H0Z");
 }
 
 function drawLiveTraces(progress) {

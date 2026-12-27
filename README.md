@@ -49,15 +49,15 @@ current tab while discovery continues. When the server is **Ready**, press
 During a test, download and upload fill in where the finished speeds appear.
 The units stay in place as speeds change. In wide windows the speeds span
 the top row, with latency and actions below when the test finishes.
-The progress bar and percentage track the whole run. Short windows and
-large text can hide live graphs to leave room for **Cancel**. Cancelling
-discards the incomplete test.
+The progress bar and percentage track the whole run. **Cancel** discards
+the incomplete test. **Test again** starts another run immediately.
 
-**Test again** starts another run immediately. Open the test with `/?traces=1`
-to show a graph under each speed during the run and on the results screen.
-The download line stays visible during upload. Both graphs use the same
-speed scale and each follows its own phase. The graphs stay on this page
-and are omitted from recent tests and shared links.
+Each speed has a graph during the test and on the results screen. The
+download line stays visible during upload. Both graphs use the same speed
+scale and each follows its own phase. Short windows can hide live graphs
+to leave room for **Cancel**. The graphs stay on this page and are omitted
+from recent tests, shared links and images. Open `/?traces=0` for a single
+live graph and no graphs on the results screen.
 
 Open **Share** to preview a result, choose a color and control whether to
 include public IP addresses. **Save PNG** and, where supported, **Share

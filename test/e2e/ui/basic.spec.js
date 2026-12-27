@@ -77,7 +77,7 @@ test.describe("openByte UI", () => {
     ).toBeTruthy();
     expect([...scripts]).toEqual([new URL(workerUrls[0]).pathname]);
     await expect(page.locator("#historySection")).toBeHidden();
-    await expect(page.locator(".result-trace")).toHaveCount(0);
+    await expect(page.locator(".result-trace path:last-child[d]")).toHaveCount(2);
     expect(
       await page.evaluate(() => localStorage.getItem("openbyte-history")),
     ).toBeNull();

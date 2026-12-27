@@ -786,12 +786,38 @@
     align-items: baseline;
     column-gap: 4px;
   }
+}
+@container aligned (13em <= width <= 16em) {
   .app .result-headline .result-card:has(.live-trace, .result-trace) .reading {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* At the largest text sizes, put each trace beside its label so the
+   reading and unit fit on one line and Cancel stays within reach. */
+@container aligned (width < 13em) {
+  .results-main .result-card:has(.live-trace, .result-trace) {
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+  }
+  .app .result-headline .result-card :is(.reading, .comparison) { grid-column: 1/-1; }
+  .app .result-card :is(.live-trace, .result-trace) {
+    grid-row: 1;
+    height: 1rem;
+    margin: 0;
+  }
+}
 /* Shared column starts for the speeds, latency and actions in portrait. */
 @media (min-height: 561px) {
+  /* Keep the digits at least as large as in the two-column layout when
+     enlarged text moves the traces beside the readings or labels. */
+  @container aligned (13em <= width <= 19em) {
+    :is(#testingState, #resultsState) .result-card:has(.live-trace, .result-trace) .result-value {
+      font-size: 28cqw;
+    }
+  }
+  @container aligned (width < 13em) {
+    .app .result-headline .reading { grid-template-columns: max(4.85rem, 52%) auto; }
+    :is(#testingState, #resultsState) .result-value { font-size: max(16.25cqw, 1.55rem); }
+  }
   @container aligned (19em < width < 32em) {
     :is(#testingState, #resultsState, #resultView) { --column-gap: 16px; }
     :is(#testingState, #resultsState) .result-value { font-size: 32cqw; }
@@ -937,7 +963,7 @@
   margin: 22px 0 8px;
 }
 #testingState[data-phase="ping"] .speed-sparkline { visibility: hidden; }
-/* Opt-in traces take the place of the single canvas during measurement. */
+/* Paired traces take the place of the single canvas during measurement. */
 .live-trace {
   display: block;
   width: 100%;
@@ -972,13 +998,19 @@
 @media (max-height: 560px) {
   @container aligned (width < 33.5em) {
     .speed-sparkline, .live-trace { display: none; }
+    #testingState:has(.live-trace) .live-actions { margin-top: 0; }
   }
   @container aligned (min-width: 33.5em) and (width < 62em) {
     /* With Cancel beside the speeds, both graphs fit in the first column.
        Keep the same height through completion to anchor the upload row. */
+    .result-headline { --trace-height: clamp(16px, 5dvh, 28px); }
     .app .result-card :is(.live-trace, .result-trace) {
-      height: clamp(16px, 5dvh, 28px);
+      height: var(--trace-height);
       margin-top: 6px;
+    }
+    /* Keep upload in place even if there were too few samples to plot. */
+    .result-headline .result-primary:not(:has(.live-trace, .result-trace)) {
+      margin-bottom: calc(var(--trace-height) + 6px);
     }
   }
   @container aligned (min-width: 33.5em) {

@@ -102,12 +102,17 @@ test("previews, publishes and resets site themes without affecting other visitor
     await expect(page.locator("#save")).toBeDisabled();
     await page.fill("#primaryDark", "#fce29b");
     await page.click('[data-step="download"]');
+    await expect(preview.locator(".live-trace")).toHaveCount(2);
+    await expect(preview.locator(".result-primary .live-trace path:last-child")).toHaveAttribute("d", /L/);
+    await expect(preview.locator(".result-secondary .live-trace path[d]")).toHaveCount(0);
     await expect(preview.locator(".result-primary .result-unit")).toHaveText("Mbps");
     await expect(preview.locator("#liveLatency")).toHaveText("12.4 ms");
     await expect(preview.locator("#testType")).toHaveCSS("color", "rgb(252, 226, 155)");
     await page.click('[data-mode="light"]');
     await expect(preview.locator("#testType")).toHaveCSS("color", "rgb(17, 91, 156)");
     await page.click('[data-step="results"]');
+    await expect(preview.locator(".result-trace path:last-child[d]")).toHaveCount(2);
+    await expect(preview.locator(".live-trace")).toHaveCount(0);
     await expect(preview.locator("#downloadResult")).toHaveCSS("color", "rgb(12, 26, 52)");
     await expect(preview.locator(".result-primary .result-unit")).toHaveCSS("color", "rgb(69, 86, 119)");
     expect(await css()).toBe(original);

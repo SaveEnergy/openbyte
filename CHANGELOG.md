@@ -21,8 +21,10 @@ in Git history and pull requests, not release notes.
 
 - Speed units stay aligned when readings switch between kbps, Mbps and
   Gbps. Wide windows give both speeds the full top row, with latency and
-  actions below. With `?traces=1`, both graphs share a speed scale during
-  upload and on the results screen.
+  actions below.
+- Download and upload graphs now appear by default during the test and
+  on the results screen. Both use the same speed scale. Use `?traces=0`
+  to keep just the single live graph.
 - Classic remains the default. Servers using the retired Nebelwald or
   Feldberg designs fall back to Classic and keep their published logos.
 - Each theme has a completion animation that respects reduced motion.

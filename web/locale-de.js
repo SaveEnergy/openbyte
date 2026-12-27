@@ -81,6 +81,7 @@ const speedTest = {
   "test.cancel": "Abbrechen",
 
   "result.heading": "Test abgeschlossen",
+  "result.traceRange": "{direction}-Verlauf. Die Geschwindigkeit lag zwischen {low} und {high}.",
   "network.hide": "Ausblenden",
   "network.show": "Anzeigen",
   "network.hideIPs": "IP-Adressen ausblenden",

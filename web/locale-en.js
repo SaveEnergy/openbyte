@@ -81,6 +81,7 @@ const speedTest = {
   "test.cancel": "Cancel",
 
   "result.heading": "Test complete",
+  "result.traceRange": "{direction} graph. Speeds ranged from {low} to {high}.",
   "network.hide": "Hide",
   "network.show": "Show",
   "network.hideIPs": "Hide IP addresses",

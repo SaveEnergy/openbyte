@@ -126,7 +126,7 @@ test.describe("visual branding", () => {
       await route.continue();
     });
     await mockBranding(page, logoGate);
-    await page.goto("/?lang=de", { waitUntil: "domcontentloaded" });
+    await page.goto("/?lang=de&traces=0", { waitUntil: "domcontentloaded" });
 
     const logo = page.locator(".brand-logo");
     await expect(page.locator(".brand-wordmark")).toBeHidden();
@@ -322,7 +322,7 @@ test.describe("visual branding", () => {
     const page = await context.newPage();
 
     try {
-      await page.goto("/");
+      await page.goto("/?traces=0");
       const dimensions = await page.evaluate(async () => {
         document.getElementById("idleState").classList.add("hidden");
         document.getElementById("testingState").classList.remove("hidden");

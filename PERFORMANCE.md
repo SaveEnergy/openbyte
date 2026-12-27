@@ -19,8 +19,10 @@ and respect reduced motion. The instrument has no continuous rendering loop.
 `speedtest.js` coalesces speed and progress updates into one 100 ms tick.
 All designs use the same native progress bar and percentage for the whole
 test. CSS places the bar between the phase and percentage or below them
-in narrow windows. Bloom clips the bar to a wave. `ui.js` caches sparkline
-dimensions, stroke colors and gradients.
+in narrow windows. Bloom clips the bar to a wave. The paired SVG traces
+share a speed scale. During upload, the download trace redraws only when
+the peak changes. The single canvas graph (`?traces=0`) caches dimensions,
+stroke colors and gradients.
 
 The first stream of each ramp and measurement window starts on a microtask.
 This avoids browser delays on nested zero-length timers. Later streams

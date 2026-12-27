@@ -2,7 +2,7 @@ import "../theme.js";
 import { createSettingsEditor } from "./settings.js";
 import { createLogoEditor } from "./logos.js";
 import { t } from "../i18n.js";
-import { formatLatency, formatLatencyChange, positionReadings, renderProgress, renderSpeed, renderIPv6 } from "../presentation.js";
+import { createTrace, drawTrace, formatLatency, formatLatencyChange, positionReadings, renderProgress, renderSpeed, renderIPv6 } from "../presentation.js";
 
 const $ = (id) => document.getElementById(id);
 const de = document.documentElement.lang === "de";
@@ -164,18 +164,7 @@ function preparePreview(html, preloaded) {
   set("latencyChangeResult", formatLatencyChange(12.4, 21.2));
   set("bufferbloatResult", "A");
   app.querySelector("#shareBtn").classList.remove("hidden");
-  // Canvas shows fallback content in a scriptless frame. Use a static sample.
-  const svg = preview.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", "speed-sparkline");
-  svg.setAttribute("viewBox", "0 0 280 44");
-  svg.setAttribute("preserveAspectRatio", "none");
-  const line = preview.createElementNS(svg.namespaceURI, "path");
-  line.setAttribute("d", "M0 42L24 36 42 21 55 25 78 9 110 17 130 10 150 14 178 6 198 11 222 4 240 8 265 5 280 7");
-  line.setAttribute("fill", "none");
-  line.setAttribute("stroke", "var(--instrument-color)");
-  line.setAttribute("stroke-width", "2");
-  svg.append(line);
-  app.querySelector("#speedSparkline").replaceWith(svg);
+  app.querySelector("#speedSparkline").remove();
 }
 
 function press(selector, attribute, value) {
@@ -210,6 +199,22 @@ for (const button of document.querySelectorAll("[data-device]")) {
   };
 }
 
+// Use the same graph scale and geometry as the test without running a transfer.
+function previewTraces(state) {
+  for (const trace of preview.querySelectorAll(".live-trace, .result-trace")) trace.remove();
+  if (state === "idle") return;
+  const className = state === "testing" ? "live-trace" : "result-trace";
+  const download = createTrace(preview.getElementById("downloadResult"), className);
+  const upload = createTrace(preview.getElementById("uploadResult"), className);
+  if (step === "ping") return;
+  const speeds = [68, 191, 364, 335, 453, 416, 478, 471, 512, 476, 491, 486];
+  const peak = Math.max(...speeds);
+  drawTrace(download, speeds, peak, step === "download" ? 63 : 100);
+  if (step !== "download") {
+    drawTrace(upload, [12, 34, 72, 81, 74, 81, 89, 84, 83, 87, 85], peak, step === "upload" ? 63 : 100);
+  }
+}
+
 function showPreview() {
   press("[data-mode]", "mode", mode);
   press("[data-step]", "step", step);
@@ -218,6 +223,7 @@ function showPreview() {
   const state = ["idle", "results"].includes(step) ? step : "testing";
   preview.body.classList.toggle("results-view", state !== "idle");
   positionReadings(preview, state === "testing");
+  previewTraces(state);
   renderSpeed(preview.getElementById("downloadResult"), step === "ping" ? null : 486.2);
   renderSpeed(preview.getElementById("uploadResult"), step === "upload" || step === "results" ? 84.6 : null);
   for (const section of preview.querySelectorAll(".speed-section")) {
