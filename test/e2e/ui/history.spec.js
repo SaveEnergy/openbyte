@@ -229,8 +229,10 @@ test("the time picker and the history list stay in sync across window sizes", as
   await page.locator("button.history-reading").nth(2).click();
   await expect(select).toHaveJSProperty("selectedIndex", 2);
   await page.locator("#shareBtn").click();
-  await expect(history).toBeHidden();
-  await page.locator("#shareBtn").click();
+  await expect(page.locator("#cardPanel:modal")).toBeVisible();
+  await chosen.focus();
+  await expect(page.locator("#closeShare")).toBeFocused();
+  await page.locator("#closeShare").click();
   await expect(chosen).toBeVisible();
   page.once("dialog", dialog => dialog.accept());
   await page.locator(".history-item:has([aria-pressed=true]) .history-remove").click();

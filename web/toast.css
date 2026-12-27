@@ -1,4 +1,3 @@
-/* Only transient confirmations float above the page. */
 .inline-error {
   margin-block: 12px;
   max-width: 42ch;
@@ -11,35 +10,4 @@
 }
 #resultsState .inline-error {
   margin-top: 0;
-}
-
-.toast {
-  position: fixed;
-  bottom: var(--space-xl);
-  left: 50%;
-  transform: translateX(-50%);
-  /* Fixed colors: theme text vars would render dark-on-red in light mode. */
-  background: #dc2626;
-  color: #ffffff;
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  font-size: 0.875rem;
-  animation: slideUp var(--motion-duration-medium) var(--ease-out);
-  z-index: 100;
-  max-width: calc(100vw - 2rem);
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-
-.toast-success {
-  background: #00d4aa;
-  color: #04231c;
-}
-
-.toast-icon {
-  font-size: 1rem;
 }

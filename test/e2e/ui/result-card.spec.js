@@ -1,20 +1,21 @@
 const { test, expect } = require("@playwright/test");
 const { readFile } = require("node:fs/promises");
 
-async function showResult(page, jitter = 0) {
-  return page.evaluate(async (jitter) => {
+async function showResult(page, overrides = {}) {
+  return page.evaluate(async (overrides) => {
     const load = (name) => import(new URL(name + ".js", document.scripts[0].src));
     const { state } = await load("state");
     const { showResults } = await load("ui");
     Object.assign(state, {
       phase: "results", downloadResult: 412.4, uploadResult: 97.6,
-      latencyResult: 12, jitterResult: jitter, downloadLatency: 51, uploadLatency: 29,
+      latencyResult: 12, jitterResult: 0, downloadLatency: 51, uploadLatency: 29,
       networkInfo: { ipv4: "192.0.2.1", ipv6: "2001:db8::1", complete: true },
+      ...overrides,
     });
     showResults();
     return document.getElementById("resultsState").getAnimations({ subtree: true })
       .map((a) => a.animationName);
-  }, jitter);
+  }, overrides);
 }
 
 test("the PNG matches the preview, honors address consent and never posts a result", async ({ page }) => {
@@ -31,6 +32,7 @@ test("the PNG matches the preview, honors address consent and never posts a resu
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(preview).toHaveAccessibleName(/412\.4 Mbps/);
+  await expect(preview).toHaveJSProperty("height", 752);
   const png = () => preview.evaluate((el) => el.toDataURL("image/png").split(",")[1]);
   const ocean = await png();
   await page.locator('#cardColors [value="night"]').check();
@@ -38,6 +40,7 @@ test("the PNG matches the preview, honors address consent and never posts a resu
   expect(privateCard === ocean).toBe(false);
   await expect(preview).not.toHaveAccessibleName(/192\.0\.2|2001:db8/);
   await checkbox.check();
+  await expect(preview).toHaveJSProperty("height", 920);
   await expect(preview).toHaveAccessibleName(/192\.0\.2\.1.*2001:db8::1/);
   await expect(page.locator("#downloadCard")).toHaveAccessibleDescription(/public IP addresses/);
   expect((await png()) === privateCard).toBe(false);
@@ -48,6 +51,7 @@ test("the PNG matches the preview, honors address consent and never posts a resu
   expect(file.suggestedFilename()).toBe("openbyte-night.png");
   const bytes = await readFile(await file.path());
   expect(bytes.readUInt32BE(16)).toBe(1200);
+  expect(bytes.readUInt32BE(20)).toBe(752);
   expect(bytes.equals(Buffer.from(privateCard, "base64"))).toBe(true);
   expect(posts).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
@@ -78,21 +82,81 @@ test("opening and closing the card keeps both actions and the viewport in place"
     const before = await positions();
     await toggle.click();
     await expect(panel).toBeVisible();
-    await expect(toggle).toBeFocused();
-    const actions = await page.locator("#resultsState .results-actions").boundingBox();
-    const box = await panel.boundingBox();
-    expect(box.y).toBeGreaterThanOrEqual(actions.y + actions.height);
-    if (width >= 992) {
-      const upload = await page.locator(".result-secondary").boundingBox();
-      expect(actions.x).toBeCloseTo(upload.x, 0);
-      expect(box.x).toBeCloseTo(actions.x, 0);
-      expect(box.width).toBeCloseTo(actions.width, 0);
+    await expect(panel).toHaveAccessibleName("Share result");
+    await expect(page.locator("#closeShare")).toBeFocused();
+    await expect(page.locator("#cardPanel:modal")).toBeVisible();
+    for (const id of ["#shareLink", "#downloadCard", "#cardPreview"]) {
+      // WebKit rounds fractional edges at the bottom of the scrolling area.
+      await expect(page.locator(id)).toBeInViewport({ ratio: .999 });
+    }
+    const preview = await page.locator("#cardPreview").boundingBox();
+    const tools = await page.locator(".card-tools").boundingBox();
+    if (width >= 555) {
+      expect(tools.x).toBeGreaterThan(preview.x + preview.width);
+    } else {
+      expect(tools.y).toBeGreaterThan(preview.y + preview.height);
+      const box = await panel.boundingBox();
+      expect(box.y + box.height).toBeCloseTo(height, 0);
     }
     expect(await positions()).toEqual(before);
-    await toggle.click();
+    if (width === 390) await page.mouse.click(4, 4);
+    else await page.locator("#closeShare").click();
+    await expect(toggle).toBeFocused();
     await expect(panel).toBeHidden();
     expect(await positions()).toEqual(before);
   }
+});
+
+test("the sharing sheet adapts across rotation and large German text without losing the selection", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 774 });
+  await page.addInitScript(() => {
+    localStorage.setItem("openbyte-language", "de");
+    Object.defineProperty(navigator, "share", { value: async () => {} });
+    Object.defineProperty(navigator, "canShare", { value: () => true });
+  });
+  await page.goto("/");
+  await expect(page.locator("#startBtn")).toBeEnabled();
+  await page.evaluate(() => { document.documentElement.style.fontSize = "135%"; });
+  await showResult(page, {
+    serverName: "Hochschwarzwald Breitbandgeschwindigkeitsmessung am Feldberg",
+    networkInfo: { ipv4: "192.0.2.1", ipv6: "2001:0db8:1111:2222:3333:4444:5555:6666", complete: true },
+    downloadResult: 123456.78,
+    uploadResult: .845,
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const toggle = page.locator("#shareBtn");
+  const preview = page.locator("#cardPreview");
+  const include = page.getByRole("switch", { name: "IP-Adressen teilen" });
+  const night = page.locator('#cardColors [value="night"]');
+  await toggle.click();
+  await include.check();
+  await night.check();
+  await expect(preview).toHaveAccessibleName(/am Feldberg.*123,46 Gbps.*845,0 kbps.*2001:0db8:1111:2222:3333:4444:5555:6666/);
+  await expect(page.locator("#shareImage")).toBeEnabled();
+  await night.focus();
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(page.locator(".share-heading #cardColors")).toBeVisible();
+  await expect(night).toBeFocused();
+  for (const id of ["#shareNotice", "#shareLink", "#shareImage", "#downloadCard"]) {
+    await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await page.locator("#downloadCard").scrollIntoViewIfNeeded();
+  await expect(page.locator("#downloadCard")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("#closeShare")).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.locator(".share-tools #cardColors")).toBeVisible();
+  await expect(night).toBeChecked();
+  await expect(include).toBeChecked();
+  expect(await page.locator(".share-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const action = await page.locator("#downloadCard").boundingBox();
+  expect(action.y + action.height).toBeLessThan((await preview.boundingBox()).y);
+  await page.keyboard.press("Escape");
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await expect(include).not.toBeChecked();
+  await expect(preview).not.toHaveAccessibleName(/192\.0\.2|2001:0db8/);
 });
 
 test("enlarged text keeps the primary measurements visible and respects reduced motion", async ({ page }) => {
@@ -185,7 +249,7 @@ test("measured zero jitter and missing jitter remain distinct in a shared result
   for (const [jitter, expected] of [[0, "0.0 ms"], [null, "—"]]) {
     await page.goto("/");
     await expect(page.locator("#startBtn")).toBeEnabled();
-    await showResult(page, jitter);
+    await showResult(page, { jitterResult: jitter });
     await expect(page.locator("#jitterResult")).toHaveText(expected);
     await page.locator("#shareBtn").click();
     await page.locator('#cardColors [value="sunset"]').check();
@@ -242,7 +306,7 @@ test("native image sharing sends only the current preview without saving a link"
   await expect(page.locator("#downloadCard")).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   expect(posts).toEqual([]);
-  await page.locator("#shareBtn").click();
+  await page.locator("#closeShare").click();
   expect(await page.evaluate(async () => {
     const { state } = await import(new URL("state.js", document.scripts[0].src));
     return state.shareImageFile;

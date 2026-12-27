@@ -227,7 +227,7 @@ async function shareLink(url, current) {
 }
 
 async function handleShare() {
-  if (state.phase !== "results" || elements.cardPanel?.hidden || elements.shareLink?.disabled) return;
+  if (state.phase !== "results" || !elements.cardPanel?.open || elements.shareLink?.disabled) return;
 
   const generation = state.runGeneration;
   const includeIPs = elements.includeIPs?.checked === true;

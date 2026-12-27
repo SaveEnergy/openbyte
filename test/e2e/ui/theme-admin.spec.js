@@ -268,7 +268,7 @@ test("optional themes use their own cached artwork, real progress and reduced mo
     async function checkCard(name) {
       await page.locator("#shareBtn").click();
       const card = await page.locator("#cardPreview").evaluate(canvas => {
-        const pixels = canvas.getContext("2d").getImageData(0, 435, canvas.width, 1);
+        const pixels = canvas.getContext("2d").getImageData(0, 493, canvas.width, 1);
         return {
           design: getComputedStyle(canvas).getPropertyValue("--card-design").trim() || "classic",
           divider: pixels.data.join(","),

@@ -329,6 +329,7 @@ test.describe("openByte UI regressions", () => {
     expect(await read(links[1])).toMatchObject({ ipv4: "192.0.2.6", ipv6: "2001:db8::6" });
 
     await include.check();
+    await page.locator("#closeShare").click();
     await page.locator("#restartBtn").click();
     await expect(include).not.toBeChecked();
     await page.locator("#cancelBtn").click();
@@ -358,6 +359,7 @@ test.describe("openByte UI regressions", () => {
     await expect(page.locator(".card-tools + .inline-error")).toBeVisible();
     await copy.click();
     await expect(page.locator(".inline-error")).toBeHidden();
+    await expect(page.locator("#cardPanel #successToast")).toBeVisible();
     await expect(page.locator("#successToast")).toHaveText(/Link copied/);
     expect(await page.evaluate(() => globalThis.copiedURL)).toMatch(/\/results\/[a-zA-Z0-9]{8}$/);
   });

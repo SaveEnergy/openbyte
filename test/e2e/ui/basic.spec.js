@@ -319,6 +319,7 @@ test.describe("openByte UI", () => {
     expect(savePayload).not.toHaveProperty("diagnostics");
     expect(savePayload).not.toHaveProperty("traces");
     await expect(page.locator("#shareLink")).toBeEnabled();
+    await page.locator("#closeShare").click();
     await expect(page.locator("#shareBtn svg:visible")).toBeVisible();
 
     await page.locator(".addresses summary").click();

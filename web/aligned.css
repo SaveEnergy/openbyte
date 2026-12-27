@@ -856,7 +856,6 @@
     border-top: 1px solid var(--rule);
     padding-block: 20px;
   }
-  #cardPanel:not([hidden]) + #historySlot { display: none; }
   #historySlot #historySection { border-top: 0; }
   #historySlot #historySection summary { font-size: 1.08rem; font-weight: 600; padding-top: 0; }
   #historySlot .history-trend svg { max-height: 68px; }

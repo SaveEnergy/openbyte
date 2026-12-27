@@ -59,10 +59,14 @@ to leave room for **Cancel**. The graphs stay on this page and are omitted
 from recent tests, shared links and images. Open `/?traces=0` for a single
 live graph and no graphs on the results screen.
 
-Open **Share** to preview a result, choose a color and control whether to
-include public IP addresses. **Save PNG** and, where supported, **Share
-image** use a locally generated image. Only **Share link** or **Copy link**
-saves a result on the server. Closing the preview clears **Include IPs**.
+Open **Share** to choose a color and preview the image. On phones the
+sheet opens from the bottom. Wider screens show the controls alongside
+the image. **Save PNG** and, where supported, **Share image** use the
+exact image shown in the preview. Only **Share link** or **Copy link**
+saves a result on the server.
+
+Public IP addresses are off by default for both images and links.
+Closing the sheet clears **Include IPs** and returns focus to **Share**.
 The two address choices have separate links. Existing links remain unchanged.
 **Shared at** shows when a link was created.
 

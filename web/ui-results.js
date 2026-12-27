@@ -55,6 +55,7 @@ function announceResults(grade) {
 
 export function setSharePreparing(preparing) {
   const native = typeof navigator.share === "function";
+  elements.shareLink?.classList.toggle("native-share", native);
   if (elements.shareLink) elements.shareLink.disabled = preparing;
   if (elements.includeIPs) elements.includeIPs.disabled = preparing;
   if (elements.cardColors) elements.cardColors.disabled = preparing;
@@ -79,7 +80,7 @@ export function closeSharing() {
   state.shareImageFile = null;
   if (elements.shareImage) elements.shareImage.hidden = true;
   if (elements.includeIPs) elements.includeIPs.checked = false;
-  if (elements.cardPanel) elements.cardPanel.hidden = true;
+  if (elements.cardPanel?.open) elements.cardPanel.close();
   elements.shareBtn?.setAttribute("aria-expanded", "false");
   if (elements.cardPreview) {
     elements.cardPreview.width = 0;

@@ -29,10 +29,11 @@ in Git history and pull requests, not release notes.
   Feldberg designs fall back to Classic and keep their published logos.
 - Each theme has a completion animation that respects reduced motion.
   The theme editor previews phone, tablet and desktop layouts and all test phases.
-- Each theme has a distinct result card. Save the PNG or share the image
-  directly on supported devices. IP addresses remain opt-in for images and links.
-- Opening Share keeps Test again and Share in place. At larger
-  text sizes, speed readings use the full width when graphs are off.
+- Each theme has a distinct result card. The preview and saved PNG show
+  the server on its own line and group larger latency readings in two rows.
+- Share opens a bottom sheet on phones and places actions beside the image
+  on wider screens. Closing the sheet returns you to the same spot in the results.
+- At larger text sizes, speed readings use the full width when graphs are off.
 - The **Recent tests** list groups up to ten saved runs by local date and
   shows their times and speed trends. Pick an earlier test to compare or
   remove a single entry. The comparison picker stays available during the run.

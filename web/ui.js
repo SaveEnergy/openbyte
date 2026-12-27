@@ -19,6 +19,7 @@ function focusStateAction(stateName) {
     const actions = stateName === "results" && target.closest(".results-actions");
     if (actions) {
       // Start at the readings if scrolling to the actions would hide them.
+      if (elements.cardPanel?.open) return;
       const result = elements.resultsState;
       const top = result.getBoundingClientRect().top;
       if (actions.getBoundingClientRect().bottom - top > window.innerHeight - 8) {
@@ -326,7 +327,7 @@ export function showError(key) {
   hideError();
   const inResults = resultsState && !resultsState.classList.contains("hidden");
   const anchor = inResults
-    ? resultsState.querySelector("#cardPanel:not([hidden]) .card-tools") ||
+    ? resultsState.querySelector("#cardPanel[open] .card-tools") ||
       resultsState.querySelector(".results-actions")
     : startBtn;
   anchor?.after(errorToast);
