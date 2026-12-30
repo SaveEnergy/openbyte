@@ -4,6 +4,15 @@ on:
   schedule:
     - cron: "0 4 * * 0"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Log planned deletions without deleting any package versions"
+        type: boolean
+        default: true
+
+concurrency:
+  group: ghcr-cleanup
+  cancel-in-progress: false
 
 jobs:
   cleanup:
@@ -12,15 +21,22 @@ jobs:
       contents: read
       packages: write
     steps:
-      - name: Delete old container versions
-        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          package-name: openbyte
-          package-type: container
-          min-versions-to-keep: 20
-          ignore-versions: |
-            ^latest$
-            ^edge$
-            ^\d+\.\d+\.\d+$
-            ^\d+\.\d+$
-            ^\d+$
+          go-version-file: go.mod
+          cache: false
+
+      - name: Prune old commit-SHA container versions
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          go run ./scripts/ghcr-cleanup \
+            --owner="${{ github.repository_owner }}" \
+            --package="openbyte" \
+            --keep-sha=20 \
+            --min-age=24h \
+            --dry-run="${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}"
