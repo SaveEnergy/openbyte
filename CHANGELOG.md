@@ -5,6 +5,8 @@ in Git history and pull requests, not release notes.
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-30
+
 ### Added
 
 - The existing `/admin` token now also grants access to server settings.
@@ -250,7 +252,8 @@ in Git history and pull requests, not release notes.
 - Moved shared JSON decoding and HTTP client helpers into focused packages and
   upgraded the Go and dependency baselines.
 
-[Unreleased]: https://github.com/SaveEnergy/openbyte/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/SaveEnergy/openbyte/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/SaveEnergy/openbyte/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/SaveEnergy/openbyte/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/SaveEnergy/openbyte/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/SaveEnergy/openbyte/compare/v0.10.0...v0.10.1
