@@ -1,6 +1,15 @@
 /* Responsive layout shared by Classic and the optional server themes. */
 :where(body:not(.legal-view)) {
   container: aligned / inline-size;
+  background: #0e1219;
+}
+:root[data-theme="light"] body:not(.legal-view) {
+  background: #f9fafc;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) body:not(.legal-view) {
+    background: #f9fafc;
+  }
 }
 
 @keyframes alignedFade {
@@ -252,13 +261,14 @@
     font-size: clamp(0.8125rem, 2.6cqw, 1rem);
     margin: 0;
   }
-  .result-card .result-trace {
+  .result-card :is(.live-trace, .result-trace) {
     display: block;
     width: 100%;
-    height: clamp(32px, 10.5cqw, 66px);
+    height: clamp(44px, min(10.5cqw, 9dvh), 72px);
     margin-top: 12px;
     grid-column: 1/-1;
     overflow: visible;
+    border-bottom: 1px solid var(--rule);
   }
   @container aligned (max-width: 21em) {
     .result-card .result-value {
@@ -341,9 +351,19 @@
     background: var(--brand-primary);
     color: var(--on-brand);
   }
-  .app .results-actions :is(button, a):hover,
-  .app .cancel-btn:hover {
-    filter: brightness(1.09);
+  @media (hover: hover) {
+    .app .results-actions :is(button, a):hover,
+    .app .cancel-btn:hover {
+      background: color-mix(in srgb, var(--text-primary) 7%, var(--soft));
+    }
+    .app #resultsState .results-actions .restart-btn:hover,
+    .app #resultView .results-actions .restart-btn:hover {
+      background: color-mix(in srgb, var(--on-brand) 8%, var(--brand-primary));
+    }
+  }
+  .app .cancel-btn:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 3px;
   }
   .app #resultsState .results-actions button {
     flex: 1 0 0;
@@ -412,12 +432,15 @@
     border-bottom: 1.8px solid var(--text-secondary);
     border-right: 1.8px solid var(--text-secondary);
     transform: rotate(-45deg);
+    transition: transform 180ms var(--ease-out);
   }
   .speed-section details[open] summary:after {
     transform: rotate(45deg);
   }
-  .app .speed-section details summary:hover {
-    color: var(--text-primary);
+  @media (hover: hover) {
+    .app .speed-section details summary:hover {
+      color: var(--text-primary);
+    }
   }
   .app .stats-help-list,
   .app .addresses .detail-grid {
@@ -529,8 +552,14 @@
     box-shadow: none;
     background: none;
   }
-  .app .start-btn:enabled:hover {
-    transform: scale(1.025);
+  @media (hover: hover) {
+    .app .start-btn:enabled:hover {
+      transform: scale(1.025);
+    }
+  }
+  .app .start-btn:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 6px;
   }
   .app .start-btn:enabled:active {
     transform: none;
@@ -736,7 +765,13 @@
   cursor: pointer;
   color: var(--text-secondary);
 }
-#addressToggle:hover { background: var(--soft); }
+@media (hover: hover) {
+  #addressToggle:hover { background: var(--soft); }
+}
+#addressToggle:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
+}
 #addressToggle svg {
   width: 20px;
   height: 20px;
@@ -921,6 +956,18 @@
 #testingState { --instrument-color: var(--accent-primary); }
 #testingState[data-phase="download"] { --instrument-color: var(--download-color); }
 #testingState[data-phase="upload"] { --instrument-color: var(--upload-color); }
+#testingState .result-card {
+  transition: opacity 220ms var(--ease-out);
+}
+#testingState[data-phase="ping"] .result-card {
+  opacity: 0.62;
+}
+#testingState[data-phase="ping"] #liveLatency {
+  color: var(--instrument-color);
+}
+#testingState[data-phase="download"] .result-secondary {
+  opacity: 0.62;
+}
 .live-meter { padding-top: 6px; }
 .live-heading {
   display: grid;
@@ -963,14 +1010,6 @@
 }
 #testingState[data-phase="ping"] .speed-sparkline { visibility: hidden; }
 /* Paired traces take the place of the single canvas during measurement. */
-.live-trace {
-  display: block;
-  width: 100%;
-  height: clamp(52px, 11dvh, 102px);
-  margin-top: 14px;
-  overflow: visible;
-  border-bottom: 1px solid var(--rule);
-}
 #testingState:has(.live-trace) .speed-sparkline { display: none; }
 #testingState:has(.live-trace) .live-actions { margin-top: var(--space); }
 .live-actions { padding-top: 12px; }
@@ -996,7 +1035,7 @@
 }
 @media (max-height: 560px) {
   @container aligned (width < 33.5em) {
-    .speed-sparkline, .live-trace { display: none; }
+    .speed-sparkline, .result-card .live-trace { display: none; }
     #testingState:has(.live-trace) .live-actions { margin-top: 0; }
   }
   @container aligned (min-width: 33.5em) and (width < 62em) {

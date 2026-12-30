@@ -43,7 +43,9 @@ html:has(#cardPanel[open][data-gutter]) { scrollbar-gutter: stable; }
 #cardPanel :focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
 #cardPanel button:disabled { opacity: .7; cursor: progress; }
 #cardPanel button:active { opacity: .65; }
-#cardPanel button:hover svg { background: color-mix(in srgb, currentColor 12%, var(--soft)); }
+@media (hover: hover) {
+  #cardPanel button:hover svg { background: color-mix(in srgb, currentColor 12%, var(--soft)); }
+}
 #cardPanel svg {
   flex: none;
   width: 49px;
@@ -246,6 +248,10 @@ html:has(#cardPanel[open][data-gutter]) { scrollbar-gutter: stable; }
 }
 @media (prefers-reduced-motion: no-preference) {
   #cardPanel[open] { animation: shareIn .22s cubic-bezier(.15,.82,.22,1); }
+  #cardPanel::backdrop { transition: opacity .2s ease-out; }
+  @starting-style {
+    #cardPanel::backdrop { opacity: 0; }
+  }
   .share-choice input::before { transition: transform .15s; }
   @keyframes shareIn { from { transform: translateY(12px); opacity: .2; } }
 }

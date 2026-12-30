@@ -22,6 +22,7 @@ function createDirectionProgressModel() {
     rampDurationMs: TEST_CONFIG.ADAPTIVE_RAMP_SECONDS * 1000,
     measureStartedAt: 0,
     measureDurationMs: 0,
+    measureStartProgress: 0,
     highWaterMark: 0,
   };
 }
@@ -39,15 +40,19 @@ function noteRampWindow(model, info) {
 }
 
 function noteMeasureStart(model, duration) {
+  // Anchor the measure stage at the current progress so an early ramp exit
+  // glides smoothly to 100% instead of teleporting forward.
+  directionProgressPercent(model);
+  model.measureStartProgress = model.highWaterMark;
   model.measureStartedAt = performance.now();
   model.measureDurationMs =
     Number.isFinite(duration) && duration > 0 ? duration * 1000 : 0;
 }
 
 /**
- * Progress estimate for a direction phase: the ramp stage advances by
- * completed windows (bounded by maxWindows), the measure stage by elapsed
- * time over its known duration. Monotonic so early ramp exit jumps forward.
+ * Progress estimate for a direction phase: the ramp stage eases across
+ * windows (bounded by maxWindows), and the measure stage advances linearly
+ * from where the ramp ended to 100% over its known duration.
  */
 function directionProgressPercent(model) {
   const now = performance.now();
@@ -57,15 +62,16 @@ function directionProgressPercent(model) {
       (now - model.measureStartedAt) / model.measureDurationMs,
       1,
     );
-    progress = RAMP_PROGRESS_PORTION + (1 - RAMP_PROGRESS_PORTION) * measured;
+    const start = model.measureStartProgress;
+    progress = start + (1 - start) * measured;
   } else {
     const windowElapsed = Math.min(
       (now - model.windowStartedAt) / model.rampDurationMs,
       1,
     );
-    progress =
-      RAMP_PROGRESS_PORTION *
-      Math.min((model.windowIndex + windowElapsed) / model.maxWindows, 1);
+    const raw = Math.min((model.windowIndex + windowElapsed) / model.maxWindows, 1);
+    const eased = 1 - Math.pow(1 - raw, 1.35);
+    progress = RAMP_PROGRESS_PORTION * eased;
   }
   model.highWaterMark = Math.max(model.highWaterMark, Math.min(progress, 1));
   return model.highWaterMark * 100;
@@ -174,29 +180,51 @@ async function runTest(direction, signal) {
 
   const startTime = performance.now();
   let lastUpdate = startTime;
+  let lastTextUpdate = 0;
   let lastBytes = 0;
   let ewmaSpeed = 0;
   const ewmaAlpha = TEST_CONFIG.EWMA_ALPHA;
 
   let pendingSpeed = null;
   const progressModel = createDirectionProgressModel();
-  const progressTick = setInterval(() => {
+  const flushLiveFrame = (now = performance.now()) => {
     if (signal.aborted) return;
     // Coalesce live speed and progress DOM writes into one frame so Blink
     // runs a single style/layout/paint pass instead of two out-of-phase passes.
     if (pendingSpeed !== null) {
-      updateSpeed(pendingSpeed, direction);
+      const renderText =
+        lastTextUpdate === 0 ||
+        now - lastTextUpdate >= TEST_CONFIG.SPEED_UPDATE_MIN_INTERVAL_MS;
+      updateSpeed(pendingSpeed, direction, { renderText });
+      if (renderText) lastTextUpdate = now;
       pendingSpeed = null;
     }
     // Reserve completion for the worker's final measurement.
     updateProgress(Math.min(99, directionProgressPercent(progressModel)));
+  };
+
+  let rafId = 0;
+  const useRaf =
+    typeof requestAnimationFrame === "function" &&
+    globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches !== true;
+  const onFrame = (now) => {
+    rafId = 0;
+    if (signal.aborted) return;
+    flushLiveFrame(now);
+    rafId = requestAnimationFrame(onFrame);
+  };
+  if (useRaf) {
+    rafId = requestAnimationFrame(onFrame);
+  }
+  const progressTick = setInterval(() => {
+    if (!useRaf || document.hidden) flushLiveFrame();
   }, TEST_CONFIG.PROGRESS_TICK_MS);
 
   const onProgress = (bytes) => {
     const now = performance.now();
     const intervalMs = now - lastUpdate;
 
-    if (intervalMs >= TEST_CONFIG.SPEED_UPDATE_MIN_INTERVAL_MS) {
+    if (intervalMs >= TEST_CONFIG.PROGRESS_TICK_MS) {
       if (bytes < lastBytes) {
         lastBytes = bytes;
         ewmaSpeed = 0;
@@ -235,6 +263,9 @@ async function runTest(direction, signal) {
       },
     });
   } finally {
+    if (rafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(rafId);
+    }
     clearInterval(progressTick);
     if (latencyProbe) await latencyProbe.stop();
   }

@@ -17,7 +17,7 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="/favicon.svg" />
-    <meta name="theme-color" content="#0a0a0f" />
+    <meta name="theme-color" content="#0e1219" />
     <title>openByte</title>
     <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/branding.css" />
@@ -90,6 +90,36 @@
         id="preferencesMenu"
         aria-labelledby="preferencesTitle"
       ></dialog>
+      <dialog
+        class="confirm-dialog"
+        id="historyDeleteDialog"
+        aria-labelledby="historyDeleteTitle"
+        aria-describedby="historyDeleteMessage"
+      >
+        <h3 class="confirm-title" id="historyDeleteTitle" data-i18n="history.deleteTitle">
+          Delete saved test?
+        </h3>
+        <p class="confirm-message" id="historyDeleteMessage"></p>
+        <div class="confirm-actions">
+          <button
+            type="button"
+            class="confirm-keep"
+            id="cancelDeleteItem"
+            autofocus
+            data-i18n="history.keepTest"
+          >
+            Keep test
+          </button>
+          <button
+            type="button"
+            class="confirm-delete"
+            id="confirmDeleteItem"
+            data-i18n="history.deleteItem"
+          >
+            Delete test
+          </button>
+        </div>
+      </dialog>
 
       <!-- Main Speed Display -->
       <main class="main" id="mainContent">

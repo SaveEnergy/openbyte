@@ -68,19 +68,18 @@
   vertical-align: middle;
 }
 
-.result-trace {
+.result-trace,
+.live-trace {
   width: 100%;
   height: 3rem;
   margin-top: var(--space-sm);
 }
 
-.result-trace path:first-child {
-  fill: currentColor;
-  fill-opacity: 0.1;
+.trace-fill {
+  stroke: none;
 }
 
-.result-trace path:last-child,
-.live-trace path {
+.trace-line {
   fill: none;
   stroke: currentColor;
   stroke-linejoin: round;
@@ -89,12 +88,43 @@
   vector-effect: non-scaling-stroke;
 }
 
-.live-trace path:first-child {
-  stroke-width: 7;
+.trace-dot {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 6.5;
+  vector-effect: non-scaling-stroke;
 }
 
-#testingState[data-phase="upload"] .result-primary .live-trace path:first-child {
+.trace-halo {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 14;
+  stroke-opacity: 0.2;
+  vector-effect: non-scaling-stroke;
+}
+
+#testingState[data-phase="upload"] .result-primary .live-trace :is(.trace-dot, .trace-halo) {
   display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-trace .trace-halo[d] {
+    animation: tracePulse 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes tracePulse {
+  0%,
+  100% {
+    stroke-opacity: 0.14;
+    stroke-width: 13;
+  }
+  50% {
+    stroke-opacity: 0.34;
+    stroke-width: 18;
+  }
 }
 
 .result-primary .result-icon {
@@ -265,9 +295,11 @@
     var(--motion-delay-4) backwards;
 }
 
-.restart-btn:hover {
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
+@media (hover: hover) {
+  .restart-btn:hover {
+    border-color: var(--accent-primary);
+    color: var(--accent-primary);
+  }
 }
 
 .share-btn {
@@ -288,9 +320,11 @@
     var(--motion-delay-4) backwards;
 }
 
-.share-btn:hover {
-  background: var(--brand-secondary);
-  border-color: var(--accent-primary);
+@media (hover: hover) {
+  .share-btn:hover {
+    background: var(--brand-secondary);
+    border-color: var(--accent-primary);
+  }
 }
 
 .share-btn:focus-visible {

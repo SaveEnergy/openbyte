@@ -1,7 +1,14 @@
 /** Optional recent-results history stored locally on this device. */
 
 import { formatDateTime, t } from "./i18n.js";
-import { formatLatency, formatSpeedText, latencyDelta, renderSpeed, speedDelta } from "./presentation.js";
+import {
+  buildSmoothPath,
+  formatLatency,
+  formatSpeedText,
+  latencyDelta,
+  renderSpeed,
+  speedDelta,
+} from "./presentation.js";
 import {
   isHistoryEnabled, isValidEntry, loadHistory, MAX_STORED_ENTRIES, saveHistory,
 } from "./history-store.js";
@@ -43,27 +50,79 @@ function node(tag, className, text) {
   return el;
 }
 
+let trendGradientId = 0;
+
 // Plot oldest to newest. Each line starts from a zero baseline and includes
 // every saved run, so small fluctuations don't fill the entire chart.
-function drawTrend(entries, key, label) {
-  const series = entries.map((entry) => entry[key]).reverse();
+function drawTrend(entries, key, label, comparedTs = null) {
+  const ordered = entries.slice().reverse();
+  const series = ordered.map((entry) => entry[key]);
   const peak = Math.max(...series) || 1;
   const figure = node("div", "history-trend " + key);
   figure.append(node("span", "trend-label", label));
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("viewBox", "0 0 160 42");
-  const points = series.map((value, i) => [
-    5 + 150 * i / (series.length - 1), 37 - 32 * value / peak,
-  ]);
-  const line = document.createElementNS(svg.namespaceURI, "polyline");
-  line.setAttribute("points", points.join(" "));
+
+  const gradId = `trendGrad${++trendGradientId}`;
+  const defs = document.createElementNS(svgNS, "defs");
+  const grad = document.createElementNS(svgNS, "linearGradient");
+  grad.setAttribute("id", gradId);
+  grad.setAttribute("x1", "0");
+  grad.setAttribute("y1", "0");
+  grad.setAttribute("x2", "0");
+  grad.setAttribute("y2", "1");
+  const topStop = document.createElementNS(svgNS, "stop");
+  topStop.setAttribute("offset", "0%");
+  topStop.setAttribute("stop-color", "currentColor");
+  topStop.setAttribute("stop-opacity", "0.2");
+  const bottomStop = document.createElementNS(svgNS, "stop");
+  bottomStop.setAttribute("offset", "100%");
+  bottomStop.setAttribute("stop-color", "currentColor");
+  bottomStop.setAttribute("stop-opacity", "0");
+  grad.append(topStop, bottomStop);
+  defs.append(grad);
+  svg.append(defs);
+
+  const baseline = document.createElementNS(svgNS, "line");
+  baseline.setAttribute("class", "trend-baseline");
+  baseline.setAttribute("x1", "5");
+  baseline.setAttribute("y1", "37");
+  baseline.setAttribute("x2", "155");
+  baseline.setAttribute("y2", "37");
+  svg.append(baseline);
+
+  const points = series.map((value, i) => ({
+    x: 5 + (150 * i) / (series.length - 1),
+    y: 37 - (32 * value) / peak,
+    ts: ordered[i].ts,
+  }));
+
+  const pathData = buildSmoothPath(points);
+  const fill = document.createElementNS(svgNS, "path");
+  fill.setAttribute("class", "trend-fill");
+  fill.setAttribute("fill", `url(#${gradId})`);
+  fill.setAttribute(
+    "d",
+    `${pathData}L${points.at(-1).x.toFixed(2)} 37L${points[0].x.toFixed(2)} 37Z`,
+  );
+  svg.append(fill);
+
+  const line = document.createElementNS(svgNS, "path");
+  line.setAttribute("class", "trend-line");
+  line.setAttribute("d", pathData);
   svg.append(line);
-  for (const [x, y] of points) {
-    const dot = document.createElementNS(svg.namespaceURI, "circle");
-    dot.setAttribute("cx", x);
-    dot.setAttribute("cy", y);
-    dot.setAttribute("r", x === 155 ? 4 : 2.5);
+
+  for (let i = 0; i < points.length; i++) {
+    const { x, y, ts } = points[i];
+    const dot = document.createElementNS(svgNS, "circle");
+    dot.setAttribute("cx", x.toFixed(2));
+    dot.setAttribute("cy", y.toFixed(2));
+    const isLatest = i === points.length - 1;
+    const isCompared = comparedTs != null && ts === comparedTs;
+    dot.setAttribute("r", isLatest || isCompared ? "3.8" : "2.4");
+    if (isCompared) dot.setAttribute("class", "trend-compared");
     svg.append(dot);
   }
   figure.append(svg);
@@ -185,12 +244,57 @@ function renderComparison(current, previous, live) {
   }
 }
 
-function removeTest(entry, index) {
-  if (!globalThis.confirm(t("history.confirm", { time: timestamp(entry) }))) return;
+function confirmDeleteEntry(entry) {
+  const dialog = document.getElementById("historyDeleteDialog");
+  const message = document.getElementById("historyDeleteMessage");
+  const cancelBtn = document.getElementById("cancelDeleteItem");
+  const confirmBtn = document.getElementById("confirmDeleteItem");
+  const promptText = t("history.confirm", { time: timestamp(entry) });
+  if (
+    !dialog ||
+    !message ||
+    !cancelBtn ||
+    !confirmBtn ||
+    typeof dialog.showModal !== "function"
+  ) {
+    return Promise.resolve(globalThis.confirm(promptText));
+  }
+  if (dialog.open) return Promise.resolve(false);
+
+  message.textContent = promptText;
+  return new Promise((resolve) => {
+    const onCancel = () => dialog.close("cancel");
+    const onConfirm = () => dialog.close("delete");
+    const onBackdrop = (event) => {
+      if (event.target === dialog) dialog.close("cancel");
+    };
+    const onClose = () => {
+      cancelBtn.removeEventListener("click", onCancel);
+      confirmBtn.removeEventListener("click", onConfirm);
+      dialog.removeEventListener("click", onBackdrop);
+      resolve(dialog.returnValue === "delete");
+    };
+    cancelBtn.addEventListener("click", onCancel);
+    confirmBtn.addEventListener("click", onConfirm);
+    dialog.addEventListener("click", onBackdrop);
+    dialog.addEventListener("close", onClose, { once: true });
+    dialog.showModal();
+    cancelBtn.focus();
+  });
+}
+
+async function removeTest(entry, index, trigger) {
+  if (!(await confirmDeleteEntry(entry))) {
+    if (trigger?.isConnected) trigger.focus();
+    return;
+  }
   // Reread in case a second tab saved another test while the dialog was open.
   const entries = loadHistory();
   const target = entries.findIndex((e) => e.ts === entry.ts);
-  if (target < 0) return;
+  if (target < 0) {
+    renderHistory();
+    return;
+  }
   entries.splice(target, 1);
   try {
     saveHistory(entries);
@@ -246,7 +350,7 @@ function historyRow(entry, current, previous, index, live) {
   remove.setAttribute("aria-label", t("history.remove", { time }));
   const icon = document.getElementById("historyDeleteIcon");
   if (icon) remove.append(icon.content.cloneNode(true));
-  remove.addEventListener("click", () => removeTest(entry, index));
+  remove.addEventListener("click", () => removeTest(entry, index, remove));
   item.append(row, remove);
   return item;
 }
@@ -328,8 +432,8 @@ export function renderHistory({ collapse = false } = {}) {
   trends?.replaceChildren();
   if (entries.length > 1) {
     trends?.append(
-      drawTrend(entries, "down", t("result.download")),
-      drawTrend(entries, "up", t("result.upload")),
+      drawTrend(entries, "down", t("result.download"), previous?.ts ?? null),
+      drawTrend(entries, "up", t("result.upload"), previous?.ts ?? null),
     );
   }
   const hint = document.getElementById("historyHint");

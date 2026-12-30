@@ -608,4 +608,52 @@ test.describe("openByte UI regressions", () => {
     expect(audit.preferencesHeight).toBeGreaterThanOrEqual(44);
     expect(audit.preferencesWidth).toBeGreaterThanOrEqual(44);
   });
+
+  test("syncs theme-color across light, dark and system modes and keeps live-to-result trace height continuous", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.goto("/");
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#0e1219");
+
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#f9fafc");
+
+    await page.locator(".preferences-trigger").click();
+    await page.locator('input[name="themeMode"][value="dark"]').check({ force: true });
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#0e1219");
+    await page.locator('input[name="themeMode"][value="light"]').check({ force: true });
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#f9fafc");
+    await page.keyboard.press("Escape");
+
+    // Verify smooth cubic spline paths and zero trace-height jump on completion.
+    const traceMetrics = await page.evaluate(async () => {
+      const ui = await import(new URL("ui.js", document.scripts[0].src));
+      ui.showState("testing");
+      ui.setTestPhase("download");
+      for (const [p, v] of [[10, 120], [35, 340], [65, 310], [95, 355]]) {
+        ui.updateProgress(p);
+        ui.updateSpeed(v, "download");
+      }
+      const liveHeight = document.querySelector(".result-primary .live-trace").getBoundingClientRect().height;
+      const livePath = document.querySelector(".result-primary .live-trace .trace-line").getAttribute("d");
+      ui.setTestPhase("upload");
+      for (const [p, v] of [[10, 45], [50, 90], [95, 88]]) {
+        ui.updateProgress(p);
+        ui.updateSpeed(v, "upload");
+      }
+      ui.showResults();
+      const resultHeight = document.querySelector(".result-primary .result-trace").getBoundingClientRect().height;
+      const resultPath = document.querySelector(".result-primary .result-trace .trace-line").getAttribute("d");
+      return { liveHeight, resultHeight, livePath, resultPath };
+    });
+
+    expect(traceMetrics.livePath).toContain("C");
+    expect(traceMetrics.resultPath).toContain("C");
+    expect(Math.abs(traceMetrics.liveHeight - traceMetrics.resultHeight)).toBeLessThanOrEqual(0.5);
+
+    await page.goto("/privacy");
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#f6f8fb");
+  });
 });

@@ -103,7 +103,7 @@ test("previews, publishes and resets site themes without affecting other visitor
     await page.fill("#primaryDark", "#fce29b");
     await page.click('[data-step="download"]');
     await expect(preview.locator(".live-trace")).toHaveCount(2);
-    await expect(preview.locator(".result-primary .live-trace path:last-child")).toHaveAttribute("d", /L/);
+    await expect(preview.locator(".result-primary .live-trace path:last-child")).toHaveAttribute("d", /[LC]/);
     await expect(preview.locator(".result-secondary .live-trace path[d]")).toHaveCount(0);
     await expect(preview.locator(".result-primary .result-unit")).toHaveText("Mbps");
     await expect(preview.locator("#liveLatency")).toHaveText("12.4 ms");

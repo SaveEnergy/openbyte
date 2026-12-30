@@ -301,7 +301,7 @@ test.describe("openByte UI", () => {
 
     await page.locator("#startBtn").click();
     await expect(page.locator("#testingState .live-trace")).toHaveCount(2);
-    await expect(page.locator(".result-primary .live-trace path:last-child")).toHaveAttribute("d", /L/);
+    await expect(page.locator(".result-primary .live-trace path:last-child")).toHaveAttribute("d", /[LC]/);
     await expect(page.locator("#resultsState")).toBeVisible({
       timeout: 60_000,
     });

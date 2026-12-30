@@ -45,8 +45,10 @@
   transition: color var(--motion-duration-base) ease;
 }
 
-.speed-section details summary:hover {
-  color: var(--text-secondary);
+@media (hover: hover) {
+  .speed-section details summary:hover {
+    color: var(--text-secondary);
+  }
 }
 
 .speed-section details summary:focus-visible {
@@ -181,18 +183,42 @@ button.history-reading, .history-remove { cursor: pointer; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   text-align: start;
 }
+.history-reading:focus-visible,
+.history-remove:focus-visible,
+#comparisonPicker button:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
 .history-trend { font: 600 .875rem/1.35 var(--font-body); }
 .history-trend svg {
   display: block;
   width: 100%;
   margin: 4px 0 12px;
+  overflow: visible;
   fill: currentColor;
 }
-.history-trend polyline {
+.history-trend .trend-baseline {
+  stroke: var(--rule);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.history-trend .trend-fill {
+  stroke: none;
+}
+.history-trend .trend-line {
   stroke: currentColor;
-  stroke-width: 2.25;
+  stroke-width: 2;
   stroke-linejoin: round;
+  stroke-linecap: round;
   fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.history-trend circle.trend-compared {
+  stroke: var(--text-primary);
+  stroke-width: 1.8;
+  vector-effect: non-scaling-stroke;
 }
 .comparison {
   color: var(--text-secondary);
@@ -242,7 +268,11 @@ button.history-reading, .history-remove { cursor: pointer; }
   cursor: pointer;
   font: inherit;
 }
-.comparison-choice:focus-within { outline: 2px solid currentColor; outline-offset: 3px; }
+.comparison-choice:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
 #comparisonPicker button {
   background: none;
   color: inherit;
@@ -254,7 +284,9 @@ button.history-reading, .history-remove { cursor: pointer; }
   place-items: center;
   cursor: pointer;
 }
-#comparisonPicker button:hover:not(:disabled) { background: var(--soft); }
+@media (hover: hover) {
+  #comparisonPicker button:hover:not(:disabled) { background: var(--soft); }
+}
 #comparisonPicker button:disabled { opacity: .35; cursor: default; }
 #comparisonPicker svg {
   width: 19px;
